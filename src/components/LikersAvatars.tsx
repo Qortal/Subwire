@@ -56,7 +56,12 @@ export const LikersAvatars = ({
   const [open, setOpen] = useState(false);
   const titleId = useId();
 
-  if (names.length === 0) return null;
+  if (names.length === 0) {
+    // Close the list when the last like goes (e.g. a failed like), so it
+    // does not reopen by itself when a like comes back
+    if (open) setOpen(false);
+    return null;
+  }
 
   const isHero = variant === 'hero';
   // Show "+N" only when it hides at least two avatars
