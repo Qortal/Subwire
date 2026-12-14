@@ -30,7 +30,7 @@ import {
   AudioFile as AudioFileIcon,
 } from '@mui/icons-material';
 import { useDropzone } from 'react-dropzone';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   useGlobal,
   showError,
@@ -54,7 +54,15 @@ import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
-import { deleteDraft, generateDraftId } from '../utils/draftStorage';
+import {
+  deleteDraft,
+  generateDraftId,
+  getDraft,
+  migrateLegacyDraft,
+  saveDraft,
+  type ArticleDraft,
+} from '../utils/draftStorage';
+import { fileToBase64, base64ToFile } from '../utils/mapHelpers';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import type { ArticleEditorHandle } from '../components/ArticleEditor/ArticleEditor';
 import { EditorSkeleton } from '../components/ArticleEditor/EditorSkeleton';
@@ -65,6 +73,12 @@ import {
   SUBTITLE_MAX_BYTES,
   TITLE_MAX_BYTES,
 } from '../components/ArticleEditor/byteLimit';
+import {
+  draftChangeKey,
+  useDraftAutosave,
+} from '../components/ArticleEditor/useDraftAutosave';
+import { UnsavedChangesDialog } from '../components/ArticleEditor/UnsavedChangesDialog';
+import { EditDraftOffer } from '../components/ArticleEditor/EditDraftOffer';
 
 const ArticleEditor = lazy(
   () => import('../components/ArticleEditor/ArticleEditor')
@@ -205,10 +219,12 @@ interface ArticleData {
   type?: 'essay' | 'episode';
   groupId?: number; // For encrypted articles
   encryptedContent?: string; // Encrypted article payload (private group)
+  timestamp?: number;
 }
 
 export const EditArticlePage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { name, identifier } = useParams<{
     name: string;
     identifier: string;
@@ -219,6 +235,12 @@ export const EditArticlePage = () => {
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [content, setContent] = useState('');
+  // The latest body, also once the editor has gone (saving on leaving).
+  const contentRef = useRef('');
+  const handleContentChange = useCallback((markdown: string) => {
+    contentRef.current = markdown;
+    setContent(markdown);
+  }, []);
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [coverImagePreview, setCoverImagePreview] = useState<string>('');
   const [existingCoverImage, setExistingCoverImage] = useState<string>('');
@@ -245,8 +267,13 @@ export const EditArticlePage = () => {
   );
   const [showMetadataDialog, setShowMetadataDialog] = useState(false);
 
-  // Draft state - only used for cleanup after successful update
+  // Edit draft (edit_<identifier>): saved while editing, deleted on update
   const [draftId, setDraftId] = useState<string>('');
+  const [editorKey, setEditorKey] = useState('');
+  const draftCreatedAtRef = useRef<number | null>(null);
+  // A saved edit draft newer than the article, offered for restoring
+  const [draftOffer, setDraftOffer] = useState<ArticleDraft | null>(null);
+  const [draftChecked, setDraftChecked] = useState(false);
 
   // Fetch the article using usePublish
   const { resource, isLoading, hasResource } = usePublish(2, 'JSON', {
@@ -266,6 +293,8 @@ export const EditArticlePage = () => {
   useEffect(() => {
     hasInitializedRef.current = false;
     setInitialMarkdown(null);
+    setDraftOffer(null);
+    setDraftChecked(false);
   }, [identifier, name]);
 
   useEffect(() => () => imageStore.revokeAll(), [imageStore]);
@@ -392,6 +421,55 @@ export const EditArticlePage = () => {
     noClick: false,
   });
 
+  // Writes the edit draft as it is now (autosave and on leaving)
+  const writeDraft = async () => {
+    if (!auth?.name || !draftId || !identifier) return;
+    const markdown = editorRef.current?.getMarkdown() ?? contentRef.current;
+    const contentImages = await imageStore.toDraftRecord(markdown);
+    // Only a newly chosen cover is kept; the published one stays as it is.
+    const coverImageData = coverImage
+      ? await fileToBase64(coverImage)
+      : undefined;
+    draftCreatedAtRef.current ??= Date.now();
+    await saveDraft(auth.name, {
+      id: draftId,
+      userName: auth.name,
+      type: articleType,
+      version: 2,
+      title,
+      subtitle,
+      content: markdown,
+      coverImageData,
+      coverImageFilename: coverImage?.name,
+      coverImageMimeType: coverImage?.type,
+      contentImages,
+      createdAt: draftCreatedAtRef.current,
+      isEdit: true,
+      originalIdentifier: identifier,
+    });
+  };
+
+  const autosave = useDraftAutosave({
+    // Not while a saved draft is offered, so it is not overwritten.
+    enabled:
+      isAuthor &&
+      !!draftId &&
+      initialMarkdown !== null &&
+      draftChecked &&
+      !draftOffer,
+    changeKey: draftChangeKey(content, title, subtitle, coverImage),
+    isEmpty: !title.trim() && !subtitle.trim() && !content.trim(),
+    save: writeDraft,
+    snapshot: () => {
+      const body = editorRef.current?.getMarkdown() ?? contentRef.current;
+      return {
+        changeKey: draftChangeKey(body, title, subtitle, coverImage),
+        isEmpty: !title.trim() && !subtitle.trim() && !body.trim(),
+      };
+    },
+  });
+  const { setBaseline } = autosave;
+
   // Populate form with existing article data
   useEffect(() => {
     if (!articleData) return;
@@ -416,7 +494,9 @@ export const EditArticlePage = () => {
 
     // Keep content with subwire-image:// references for editing
     setContent(effectiveContent);
+    contentRef.current = effectiveContent;
     setInitialMarkdown(effectiveContent);
+    setEditorKey(identifier || '');
 
     // Cover image: prefer public cover (partial encryption), otherwise use decrypted cover (full encryption)
     const coverSrc =
@@ -443,6 +523,10 @@ export const EditArticlePage = () => {
         generateDraftId(articleData.type || 'essay', true, identifier)
       );
     }
+    // The article as loaded needs no draft.
+    setBaseline(
+      draftChangeKey(effectiveContent, effectiveTitle, effectiveSubtitle, null)
+    );
 
     hasInitializedRef.current = true;
   }, [
@@ -452,7 +536,69 @@ export const EditArticlePage = () => {
     auth?.name,
     identifier,
     name,
+    setBaseline,
   ]);
+
+  // Offer an edit draft saved after the article was last published (or the
+  // one opened from the drafts list).
+  useEffect(() => {
+    if (!draftId || !auth?.name || initialMarkdown === null) return;
+    let cancelled = false;
+    getDraft(auth.name, draftId).then((draft) => {
+      if (cancelled) return;
+      const openedFromDrafts =
+        (location.state as { draftId?: string } | null)?.draftId === draftId;
+      if (
+        draft &&
+        (openedFromDrafts || draft.updatedAt > (articleData?.timestamp ?? 0))
+      ) {
+        setDraftOffer(draft);
+      }
+      setDraftChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Checked once, when the article has loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftId, auth?.name, initialMarkdown !== null]);
+
+  const restoreDraft = () => {
+    if (!draftOffer) return;
+    const draft = migrateLegacyDraft(draftOffer);
+    imageStore.loadDraftRecord(draft.contentImages || {});
+    let restoredCover: File | null = null;
+    if (draft.coverImageData && draft.coverImageMimeType) {
+      restoredCover = base64ToFile(
+        draft.coverImageData,
+        draft.coverImageFilename || 'cover',
+        draft.coverImageMimeType
+      );
+      setCoverImage(restoredCover);
+      setCoverImagePreview(URL.createObjectURL(restoredCover));
+      setCoverImageCompressed(draftOffer.version === 2);
+    }
+    setTitle(draft.title);
+    setSubtitle(draft.subtitle);
+    setContent(draft.content);
+    contentRef.current = draft.content;
+    setInitialMarkdown(draft.content);
+    setEditorKey(`${identifier}:${draft.updatedAt}`);
+    draftCreatedAtRef.current = draft.createdAt;
+    setBaseline(
+      draftChangeKey(draft.content, draft.title, draft.subtitle, restoredCover)
+    );
+    setDraftOffer(null);
+  };
+
+  const discardDraft = () => {
+    if (auth?.name && draftId) {
+      deleteDraft(auth.name, draftId).catch((error) =>
+        console.error('Error deleting draft:', error)
+      );
+    }
+    setDraftOffer(null);
+  };
 
   const handleUpdate = async () => {
     if (!isAuthor) {
@@ -548,6 +694,7 @@ export const EditArticlePage = () => {
 
       // Delete draft after successful update
       // Don't let draft deletion errors prevent showing success
+      autosave.stop();
       if (draftId && auth.name) {
         try {
           await deleteDraft(auth.name, draftId);
@@ -743,6 +890,14 @@ export const EditArticlePage = () => {
       <>
         <Container maxWidth="lg" sx={{ py: 4, pb: 12 }}>
           <Box sx={{ maxWidth: 800, margin: '0 auto' }}>
+            {draftOffer && (
+              <EditDraftOffer
+                updatedAt={draftOffer.updatedAt}
+                onRestore={restoreDraft}
+                onDiscard={discardDraft}
+              />
+            )}
+
             {/* Cover Image */}
             <Box sx={{ mb: 3 }}>
               <Typography variant="subtitle2" gutterBottom fontWeight={600}>
@@ -954,18 +1109,22 @@ export const EditArticlePage = () => {
             <Suspense fallback={<EditorSkeleton />}>
               {initialMarkdown !== null && (
                 <ArticleEditor
-                  key={identifier}
+                  key={editorKey}
                   ref={editorRef}
                   initialMarkdown={initialMarkdown}
                   resolveImage={resolveImage}
                   imageStore={imageStore}
-                  onChange={setContent}
+                  onChange={handleContentChange}
+                  onSaveShortcut={() => void autosave.saveNow(true)}
+                  saveStatus={autosave.statusText}
                 />
               )}
             </Suspense>
           </Box>
         </Container>
       </>
+
+      <UnsavedChangesDialog autosave={autosave} />
 
       <ArticlePreviewDialog
         open={previewOpen}

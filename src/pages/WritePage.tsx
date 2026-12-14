@@ -87,6 +87,11 @@ import {
   SUBTITLE_MAX_BYTES,
   TITLE_MAX_BYTES,
 } from '../components/ArticleEditor/byteLimit';
+import {
+  draftChangeKey,
+  useDraftAutosave,
+} from '../components/ArticleEditor/useDraftAutosave';
+import { UnsavedChangesDialog } from '../components/ArticleEditor/UnsavedChangesDialog';
 
 const ArticleEditor = lazy(
   () => import('../components/ArticleEditor/ArticleEditor')
@@ -284,7 +289,13 @@ export const WritePage = () => {
   const [isPublishing, setIsPublishing] = useState(false);
   const [draftId, setDraftId] = useState<string>('');
   const [isSavingDraft, setIsSavingDraft] = useState(false);
-  const [lastSavedTime, setLastSavedTime] = useState<number | null>(null);
+  const draftCreatedAtRef = useRef<number | null>(null);
+  // The latest body, also once the editor has gone (saving on leaving).
+  const contentRef = useRef('');
+  const handleContentChange = useCallback((markdown: string) => {
+    contentRef.current = markdown;
+    setContent(markdown);
+  }, []);
 
   // Quitter share dialog (post-publish)
   const [quitterDialogOpen, setQuitterDialogOpen] = useState(false);
@@ -413,6 +424,76 @@ export const WritePage = () => {
     }
   };
 
+  // Writes the draft as it is now (autosave, Save Draft and on leaving)
+  const writeDraft = async () => {
+    if (!auth?.name || !draftId || !type) return;
+
+    // Convert cover image to base64 if present
+    let coverImageData: string | undefined;
+    let coverImageFilename: string | undefined;
+    let coverImageMimeType: string | undefined;
+
+    if (coverImage) {
+      coverImageData = await fileToBase64(coverImage);
+      coverImageFilename = coverImage.name;
+      coverImageMimeType = coverImage.type;
+    }
+
+    // The body's images, as base64
+    const markdown = editorRef.current?.getMarkdown() ?? contentRef.current;
+    const contentImages = await imageStore.toDraftRecord(markdown);
+
+    draftCreatedAtRef.current ??= Date.now();
+    await saveDraft(auth.name, {
+      id: draftId,
+      userName: auth.name,
+      type: type as 'essay' | 'episode',
+      version: 2,
+      title,
+      subtitle,
+      content: markdown,
+      coverImageData,
+      coverImageFilename,
+      coverImageMimeType,
+      contentImages,
+      createdAt: draftCreatedAtRef.current,
+    });
+  };
+
+  const autosave = useDraftAutosave({
+    enabled: !!auth?.name && !!draftId && !!type && editorKey !== null,
+    changeKey: draftChangeKey(content, title, subtitle, coverImage),
+    isEmpty:
+      !title.trim() && !subtitle.trim() && !content.trim() && !coverImage,
+    save: writeDraft,
+    snapshot: () => {
+      const body = editorRef.current?.getMarkdown() ?? contentRef.current;
+      return {
+        changeKey: draftChangeKey(body, title, subtitle, coverImage),
+        isEmpty:
+          !title.trim() && !subtitle.trim() && !body.trim() && !coverImage,
+      };
+    },
+  });
+  const { setBaseline } = autosave;
+
+  // Manual save draft function (also Ctrl+S / Cmd+S in the editor)
+  const handleSaveDraft = async () => {
+    if (!auth?.name || !draftId || !type) {
+      showError('Please log in to save drafts');
+      return;
+    }
+
+    setIsSavingDraft(true);
+    const saved = await autosave.saveNow(true);
+    setIsSavingDraft(false);
+    if (saved) {
+      showSuccess('Draft saved successfully');
+    } else {
+      showError('Failed to save draft');
+    }
+  };
+
   // Load draft on mount if draftId is provided in URL state
   useEffect(() => {
     let cancelled = false;
@@ -429,6 +510,9 @@ export const WritePage = () => {
           setTitle(draft.title);
           setSubtitle(draft.subtitle);
           setContent(draft.content);
+          contentRef.current = draft.content;
+          draftCreatedAtRef.current = draft.createdAt;
+          let restoredCover: File | null = null;
 
           // Restore cover image from base64
           if (
@@ -444,11 +528,21 @@ export const WritePage = () => {
             setCoverImage(file);
             setCoverImagePreview(URL.createObjectURL(file));
             setCoverImageCompressed(stored.version === 2);
+            restoredCover = file;
           }
 
           // Restore the images inserted in the body
           imageStore.loadDraftRecord(draft.contentImages || {});
           setEditorKey(draft.id);
+          // What was loaded is already saved.
+          setBaseline(
+            draftChangeKey(
+              draft.content,
+              draft.title,
+              draft.subtitle,
+              restoredCover
+            )
+          );
 
           // Note: Video/audio files are NOT restored from drafts
           // User will need to re-select their media file if any
@@ -465,57 +559,9 @@ export const WritePage = () => {
     return () => {
       cancelled = true;
     };
-  }, [location.state, auth?.name, type, imageStore]);
+  }, [location.state, auth?.name, type, imageStore, setBaseline]);
 
   useEffect(() => () => imageStore.revokeAll(), [imageStore]);
-
-  // Manual save draft function
-  const handleSaveDraft = async () => {
-    if (!auth?.name || !draftId || !type) {
-      showError('Please log in to save drafts');
-      return;
-    }
-
-    setIsSavingDraft(true);
-    try {
-      // Convert cover image to base64 if present
-      let coverImageData: string | undefined;
-      let coverImageFilename: string | undefined;
-      let coverImageMimeType: string | undefined;
-
-      if (coverImage) {
-        coverImageData = await fileToBase64(coverImage);
-        coverImageFilename = coverImage.name;
-        coverImageMimeType = coverImage.type;
-      }
-
-      // The body's images, as base64
-      const markdown = editorRef.current?.getMarkdown() ?? content;
-      const contentImages = await imageStore.toDraftRecord(markdown);
-
-      await saveDraft(auth.name, {
-        id: draftId,
-        userName: auth.name,
-        type: type as 'essay' | 'episode',
-        version: 2,
-        title,
-        subtitle,
-        content: markdown,
-        coverImageData,
-        coverImageFilename,
-        coverImageMimeType,
-        contentImages,
-        createdAt: lastSavedTime || Date.now(),
-      });
-      setLastSavedTime(Date.now());
-      showSuccess('Draft saved successfully');
-    } catch (error) {
-      console.error('Error saving draft:', error);
-      showError('Failed to save draft');
-    } finally {
-      setIsSavingDraft(false);
-    }
-  };
 
   const validatePublish = (): boolean => {
     if (!title.trim()) {
@@ -621,6 +667,7 @@ export const WritePage = () => {
 
       // Delete draft after successful publish
       // Don't let draft deletion errors prevent showing success
+      autosave.stop();
       if (draftId && auth.name) {
         try {
           await deleteDraft(auth.name, draftId);
@@ -1237,14 +1284,17 @@ export const WritePage = () => {
                   initialMarkdown={content}
                   resolveImage={resolveImage}
                   imageStore={imageStore}
-                  onChange={setContent}
+                  onChange={handleContentChange}
                   onSaveShortcut={handleSaveDraft}
+                  saveStatus={autosave.statusText}
                 />
               )}
             </Suspense>
           </Box>
         </Container>
       </>
+
+      <UnsavedChangesDialog autosave={autosave} />
 
       <ArticlePreviewDialog
         open={previewOpen}
