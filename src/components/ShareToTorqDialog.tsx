@@ -70,8 +70,23 @@ export function ShareToTorqDialog({
 
   // The latest name, so a post right after signing in uses it.
   const nameRef = useRef<string | null>(auth?.name ?? null);
+  // The text last filled in for the user, to tell it from their own edits.
+  const defaultTextRef = useRef('');
+
+  // When the name arrives (account details loading, or signing in), the
+  // wording changes from the author's to a reader's. Swap in the new text
+  // only if the user hasn't edited it.
   useEffect(() => {
     nameRef.current = auth?.name ?? null;
+    if (!open || !article) return;
+    const previous = defaultTextRef.current;
+    const next = buildTorqShareText({
+      ...article,
+      sharerName: nameRef.current,
+    });
+    defaultTextRef.current = next;
+    setText((current) => (current === previous ? next : current));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [auth?.name]);
 
   // The text is filled once each time the dialog opens, so typing isn't
@@ -80,7 +95,12 @@ export function ShareToTorqDialog({
     if (!open || !article) return;
     setPhase('compose');
     setPostId(null);
-    setText(buildTorqShareText({ ...article, sharerName: nameRef.current }));
+    const filled = buildTorqShareText({
+      ...article,
+      sharerName: nameRef.current,
+    });
+    defaultTextRef.current = filled;
+    setText(filled);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, article?.identifier]);
 
@@ -88,6 +108,7 @@ export function ShareToTorqDialog({
 
   const handlePost = async () => {
     if (!article || phase === 'posting') return;
+    const unedited = text === defaultTextRef.current;
     if (!nameRef.current) {
       try {
         await auth.authenticateUser();
@@ -101,8 +122,17 @@ export function ShareToTorqDialog({
       return;
     }
 
+    // Text the user didn't edit is rebuilt for the name that posts, so a
+    // reader who only just signed in isn't shown as the author.
+    const body = unedited
+      ? buildTorqShareText({ ...article, sharerName: userName })
+      : text;
+    if (body !== text) {
+      defaultTextRef.current = body;
+      setText(body);
+    }
     const finalText = appendLinkIfMissing(
-      text,
+      body,
       buildArticleLink(article.authorName, article.identifier)
     );
     const subject = article.carryConversation
