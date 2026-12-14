@@ -565,6 +565,8 @@ export const EditArticlePage = () => {
 
   const restoreDraft = () => {
     if (!draftOffer) return;
+    // Take any pending change now, so the old editor hands nothing over later.
+    editorRef.current?.getMarkdown();
     const draft = migrateLegacyDraft(draftOffer);
     imageStore.loadDraftRecord(draft.contentImages || {});
     let restoredCover: File | null = null;
@@ -889,15 +891,24 @@ export const EditArticlePage = () => {
 
       <>
         <Container maxWidth="lg" sx={{ py: 4, pb: 12 }}>
-          <Box sx={{ maxWidth: 800, margin: '0 auto' }}>
-            {draftOffer && (
+          {draftOffer && (
+            <Box sx={{ maxWidth: 800, margin: '0 auto' }}>
               <EditDraftOffer
                 updatedAt={draftOffer.updatedAt}
                 onRestore={restoreDraft}
                 onDiscard={discardDraft}
               />
-            )}
-
+            </Box>
+          )}
+          {/* Locked until the saved changes are restored or discarded */}
+          <Box
+            inert={!!draftOffer}
+            sx={{
+              maxWidth: 800,
+              margin: '0 auto',
+              opacity: draftOffer ? 0.6 : 1,
+            }}
+          >
             {/* Cover Image */}
             <Box sx={{ mb: 3 }}>
               <Typography variant="subtitle2" gutterBottom fontWeight={600}>
