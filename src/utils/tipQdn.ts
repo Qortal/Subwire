@@ -1274,31 +1274,51 @@ function setOwnTip(tip: OwnTip) {
 
 /**
  * Own tips whose record or comment turns out to be out after all (published
- * just before a reload) no longer offer a retry for it.
+ * just before a reload, or though Hub answered with an error) no longer
+ * offer a retry for it. A comment found out this way may have gone without
+ * its thread's subject record: unless the thread's last search lists one,
+ * that is still to send.
  */
-export function settleOwnTips(
+export async function settleOwnTips(
   article: string,
   remote: TipRecord[],
   comments: CommentTip[] = []
-) {
-  const list = ownTips.get(article);
-  if (!list?.some((tip) => tip.status === 'unrecorded' && tip.signature)) {
-    return;
-  }
+): Promise<void> {
+  const unsettled = (list: OwnTip[] | undefined) =>
+    !!list?.some((tip) => tip.status === 'unrecorded' && tip.signature);
+  if (!unsettled(ownTips.get(article))) return;
   const recorded = new Set(remote.map((record) => record.signature));
   const commented = new Set(
     comments.filter((tip) => tip.state === 'ok').map((tip) => tip.signature)
   );
+  const foundOut = (tip: OwnTip) =>
+    tip.status === 'unrecorded' &&
+    !!tip.signature &&
+    !!tip.tipComment &&
+    !tip.tipComment.published &&
+    commented.has(tip.signature);
+  // Read from the thread's last search: no request of its own.
+  const lacking = new Set<string>();
+  for (const tip of ownTips.get(article) ?? []) {
+    if (!foundOut(tip) || tip.tipComment?.subjectSent) continue;
+    const S = await articleThreadKey(tip.article, tip.author);
+    const rows = peekThreadRows(S);
+    if (rows && !(await listsSubjectRecord(S, rows))) lacking.add(tip.key);
+  }
+  const list = ownTips.get(article);
+  if (!list || !unsettled(list)) return;
   let changed = false;
   const next = list.map((tip) => {
     if (tip.status !== 'unrecorded' || !tip.signature) return tip;
     const recordPublished =
       !!tip.recordPublished || recorded.has(tip.signature);
     const tipComment =
-      tip.tipComment &&
-      !tip.tipComment.published &&
-      commented.has(tip.signature)
-        ? { ...tip.tipComment, published: true }
+      tip.tipComment && foundOut(tip)
+        ? {
+            ...tip.tipComment,
+            published: true,
+            ...(lacking.has(tip.key) ? { subjectPending: true } : {}),
+          }
         : tip.tipComment;
     if (
       recordPublished === !!tip.recordPublished &&
@@ -1472,7 +1492,15 @@ async function markWhatIsOut(tip: OwnTip): Promise<OwnTip> {
         const meta = parseDescription(row.metadata?.description);
         return !!meta && !meta.deleted && meta.tip?.sigStart === sigStart;
       });
-      if (out) next = { ...next, tipComment: { ...pending, published: true } };
+      if (out) {
+        const tipComment: TipComment = { ...pending, published: true };
+        // Out though Hub didn't say so: the thread's subject record may not
+        // have gone with it. Unless the thread lists one, it is sent now.
+        if (!pending.subjectSent && !(await listsSubjectRecord(S, rows))) {
+          tipComment.subjectPending = true;
+        }
+        next = { ...next, tipComment };
+      }
     } catch {
       // Unknown: send it.
     }
