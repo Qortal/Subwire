@@ -13,10 +13,52 @@
  *
  * A record counts only once its payment checks out on chain: a PAYMENT of
  * the stated amount from the address that owns the publishing name to the
- * address that owns the author's name. A payment counts once, for its
- * earliest record that checks out.
+ * address that owns the author's name.
+ *
+ * A tip can also come with a comment in the article's shared thread (tqc1):
+ * the comment carries `~tip:{amount}:{first 16 characters of the signature}~`
+ * in its description and `"tip": {signature, amount}` in its body. Record and
+ * comment are published together and share the payment's signature. A
+ * payment counts once, for the subject of its earliest claim (record or
+ * comment) that checks out.
  */
 import { EnumCollisionStrength } from 'qapp-core';
+import {
+  articleSubject,
+  buildTree,
+  commentIdentifier,
+  DELETED_MAX_SIZE,
+  lowerName,
+  parseCommentIdentifier,
+  parseDescription,
+  qortUnits,
+  readBodyTip,
+  subjectFromRows,
+  threadKey,
+  tipAmountText,
+  tipsAgree,
+  TQC1_PREFIX,
+  TQC1_SERVICE,
+  type Tqc1Body,
+  type Tqc1Node,
+  type Tqc1Row,
+} from './tqc1';
+import {
+  addPending,
+  dropPending,
+  fetchMissingBodies,
+  fetchThreadRows,
+  flattenNodes,
+  markPending,
+  prepareComment,
+  readCommentBody,
+  sendResourcesReportingFailures,
+  type PreparedComment,
+  type Resource,
+} from './tqc1Qdn';
+import { hashtagsOf, mentionsOf } from './commentText';
+
+export { tipAmountText };
 
 declare const qortalRequest: (
   params: Record<string, unknown>
@@ -41,6 +83,8 @@ const MAX_PAGES = 5;
 /** Only a tipper's newest records on one article are read. */
 const MAX_PER_TIPPER = 5;
 const MAX_DECIMALS = 8;
+/** The network's fee for a payment or a publish, in QORT. */
+export const UNIT_FEE = 0.01;
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{40,100}$/;
 const AMOUNT = /^\d+(\.\d{1,8})?$/;
 /** A deleted resource is republished as "RA==", which Core reports as 32. */
@@ -52,6 +96,11 @@ const MISSING_PAYMENT_RETRY_MS = 60 * 1000;
 /** A record may come a while after its payment (a retry), never long before. */
 const PAYMENT_BEFORE_RECORD_MS = 24 * 60 * 60 * 1000;
 const PAYMENT_AFTER_RECORD_MS = 10 * 60 * 1000;
+/**
+ * A comment's payment comes before it, so one still missing this long after
+ * the comment never came: the tip is then left out, not shown as checking.
+ */
+const MISSING_PAYMENT_GIVE_UP_MS = 30 * 60 * 1000;
 
 /** One tip as its record describes it. */
 export interface TipRecord {
@@ -66,6 +115,16 @@ export interface TipRecord {
   signature: string;
   amount: number;
   created: number;
+  /** The id (C) of the comment that came with it, in the article's thread. */
+  comment?: string;
+}
+
+/** The comment a tip comes with, kept until it is published. */
+export interface TipComment {
+  /** Its id in the article's thread, chosen before paying. */
+  C: string;
+  text: string;
+  published: boolean;
 }
 
 /** Your own tip from this session, shown before others can see it. */
@@ -84,6 +143,10 @@ export interface OwnTip extends TipRecord {
   recipient: string;
   /** When the send started, to find the payment again. */
   since: number;
+  /** The record is out (the comment may still wait). */
+  recordPublished?: boolean;
+  /** Words sent with the tip, published as a comment on the article. */
+  tipComment?: TipComment;
 }
 
 /** Everything one person tipped an article, under one avatar. */
@@ -96,6 +159,8 @@ export interface Tipper {
   latest: number;
   /** At least one of their tips is your own and not seen by others yet. */
   pending: boolean;
+  /** The id (C) of the comment of their newest tip that has one. */
+  comment?: string;
 }
 
 export type TipRow = {
@@ -109,12 +174,7 @@ export type TipRow = {
 
 // --- Amounts ------------------------------------------------------------------
 
-/** Plain decimal text with up to 8 decimals, never exponent notation. */
-export const tipAmountText = (amount: number): string =>
-  amount.toFixed(MAX_DECIMALS).replace(/\.?0+$/, '');
-
-const toUnits = (amount: number | string): number =>
-  Math.round(Number(amount) * 10 ** MAX_DECIMALS);
+const toUnits = qortUnits;
 
 /** For display: grouped, with up to 8 decimals. */
 export const formatQort = (amount: number): string =>
@@ -319,69 +379,189 @@ async function mapPool<T, R>(
   return results;
 }
 
-/** Records that may share one payment, read back to find the one it counts for. */
+// --- One payment, one tip -----------------------------------------------------
+
+/** Rows that may claim one payment, read back to find the one it counts for. */
 const MAX_SIGNATURE_ROWS = 20;
 const winners = new Map<string, Promise<string | null>>();
+const publishers = new Map<string, Promise<string | null>>();
 
 /**
- * The article one payment counts for: that of its earliest record anywhere
- * whose payment checks out. Without this, a reader could pay once and put
- * the same signature under each of the author's articles. One search per
- * signature per session; null (search failed or found nothing) isn't kept.
+ * Who a subject's tips go to: a QDN subject's name, or a `name:` subject's
+ * name. Transactions, blocks, addresses, groups and app subjects carry no tips.
  */
-function signatureArticle(
+export function subjectPublisher(subject: string): string | null {
+  const line = subject.split('\n')[0];
+  if (line.startsWith('name:')) return line.slice(5).trim() || null;
+  const match = /^[A-Z0-9_]+:(.+)$/.exec(line);
+  return match ? match[1].trim() || null : null;
+}
+
+/** An article's thread key, which tip records and comments are compared by. */
+export const articleThreadKey = (article: string, author: string) =>
+  threadKey(articleSubject(author, article));
+
+/** Tell the claim check who a thread's publisher is, so it needn't search. */
+function knowPublisher(S: string, publisher: string) {
+  if (!publishers.has(S)) publishers.set(S, Promise.resolve(publisher));
+}
+
+/** The publisher of the thread S, from its subject record. Cached. */
+function threadPublisher(S: string): Promise<string | null> {
+  const hit = publishers.get(S);
+  if (hit) return hit;
+  const found = (async () => {
+    const rows = (await qortalRequest({
+      action: 'SEARCH_QDN_RESOURCES',
+      service: TQC1_SERVICE,
+      identifier: `${TQC1_PREFIX}${S}-subject`,
+      mode: 'ALL',
+      includeMetadata: true,
+      excludeBlocked: true,
+      limit: 5,
+    })) as Tqc1Row[] | null;
+    const subject = await subjectFromRows(Array.isArray(rows) ? rows : [], S);
+    return subject ? subjectPublisher(subject) : null;
+  })().catch(() => null);
+  publishers.set(S, found);
+  void found.then((name) => {
+    if (!name && publishers.get(S) === found) publishers.delete(S);
+  });
+  return found;
+}
+
+/** One place a payment is said to be a tip: a record or a comment. */
+interface Claim {
+  /** The thread key of the subject it tips. */
+  S: string;
+  publisher: string;
+  name: string;
+  amount: number;
+  created: number;
+}
+
+/** Whether a claim's payment checks out: right sender, recipient, amount and time. */
+async function claimHolds(claim: Claim, tx: PaymentTx): Promise<boolean> {
+  if (lowerName(claim.name) === lowerName(claim.publisher)) return false;
+  const [sender, recipient] = await Promise.all([
+    nameOwner(claim.name),
+    nameOwner(claim.publisher),
+  ]);
+  return paymentMatches(tx, claim, sender, recipient);
+}
+
+/** The tip records that name a payment, as claims. */
+async function recordClaims(signature: string, hash: HashFn): Promise<Claim[]> {
+  const tipHash = await hash('tip');
+  if (!tipHash) return [];
+  // With prefix set, Core matches the description from its start too.
+  const rows = (await qortalRequest({
+    action: 'SEARCH_QDN_RESOURCES',
+    service: 'DOCUMENT',
+    identifier: tipHash,
+    prefix: true,
+    description: `~sig${signature}~`,
+    includeMetadata: true,
+    mode: 'ALL',
+    excludeBlocked: true,
+    limit: MAX_SIGNATURE_ROWS,
+  })) as TipRow[] | null;
+  if (!Array.isArray(rows)) throw new Error('Tip search failed');
+  const claims: Claim[] = [];
+  for (const row of rows) {
+    const fields = parseTipDescription(row?.metadata?.description || '');
+    if (!fields || fields.signature !== signature) continue;
+    const articleHash = await hash(fields.article);
+    if (!articleHash) continue;
+    const record = parseTipRow(row, tipHash + articleHash);
+    if (!record) continue;
+    claims.push({
+      S: await articleThreadKey(record.article, record.author),
+      publisher: record.author,
+      name: record.name,
+      amount: record.amount,
+      created: record.created,
+    });
+  }
+  return claims;
+}
+
+/** The comments, in any thread, whose tip names a payment, as claims. */
+async function commentClaims(signature: string): Promise<Claim[]> {
+  const sigStart = signature.slice(0, 16);
+  const rows = (await qortalRequest({
+    action: 'SEARCH_QDN_RESOURCES',
+    service: TQC1_SERVICE,
+    identifier: TQC1_PREFIX,
+    description: `:${sigStart}~`,
+    mode: 'ALL',
+    includeMetadata: true,
+    excludeBlocked: true,
+    limit: MAX_SIGNATURE_ROWS,
+  })) as Tqc1Row[] | null;
+  if (!Array.isArray(rows)) throw new Error('Comment search failed');
+  const claims: Claim[] = [];
+  for (const row of rows) {
+    const id = parseCommentIdentifier(row?.identifier);
+    const meta = parseDescription(row?.metadata?.description);
+    if (!id || !meta?.tip || meta.deleted) continue;
+    if ((row.size ?? Infinity) <= DELETED_MAX_SIZE) continue;
+    // Search ignores case: the signature's start must match exactly.
+    if (meta.tip.sigStart !== sigStart) continue;
+    const bodyTip = readBodyTip(await readCommentBody(row));
+    if (!bodyTip || bodyTip.signature !== signature) continue;
+    if (!tipsAgree(meta.tip, bodyTip)) continue;
+    const publisher = await threadPublisher(id.S);
+    if (!publisher) continue;
+    claims.push({
+      S: id.S,
+      publisher,
+      name: row.name,
+      amount: bodyTip.amount,
+      created: row.created || 0,
+    });
+  }
+  return claims;
+}
+
+/**
+ * The subject (thread key) one payment counts for: that of its earliest
+ * claim anywhere, record or comment, whose payment checks out. Without this,
+ * a reader could pay once and claim the same payment under each of the
+ * author's articles. One search of each kind per signature per session;
+ * null (a search failed or found nothing) isn't kept, and then each claim's
+ * own check stands.
+ */
+function signatureSubject(
   signature: string,
   tx: PaymentTx,
-  hash: HashFn
+  hash: HashFn | null
 ): Promise<string | null> {
   const hit = winners.get(signature);
   if (hit) return hit;
   const winner = (async () => {
-    const tipHash = await hash('tip');
-    if (!tipHash) return null;
-    // With prefix set, Core matches the description from its start too.
-    const rows = (await qortalRequest({
-      action: 'SEARCH_QDN_RESOURCES',
-      service: 'DOCUMENT',
-      identifier: tipHash,
-      prefix: true,
-      description: `~sig${signature}~`,
-      includeMetadata: true,
-      mode: 'ALL',
-      excludeBlocked: true,
-      limit: MAX_SIGNATURE_ROWS,
-    })) as TipRow[] | null;
-    const records: TipRecord[] = [];
-    for (const row of Array.isArray(rows) ? rows : []) {
-      const fields = parseTipDescription(row?.metadata?.description || '');
-      if (!fields || fields.signature !== signature) continue;
-      const articleHash = await hash(fields.article);
-      if (!articleHash) continue;
-      const record = parseTipRow(row, tipHash + articleHash);
-      if (record) records.push(record);
-    }
-    records.sort((a, b) => a.created - b.created);
-    for (const record of records) {
-      const [sender, recipient] = await Promise.all([
-        nameOwner(record.name),
-        nameOwner(record.author),
-      ]);
-      if (paymentMatches(tx, record, sender, recipient)) return record.article;
+    const [records, comments] = await Promise.all([
+      hash ? recordClaims(signature, hash) : Promise.resolve([]),
+      commentClaims(signature),
+    ]);
+    const claims = [...records, ...comments].sort(
+      (a, b) => a.created - b.created
+    );
+    for (const claim of claims) {
+      if (await claimHolds(claim, tx)) return claim.S;
     }
     return null;
   })().catch(() => null);
   winners.set(signature, winner);
-  void winner.then((article) => {
-    if (!article && winners.get(signature) === winner) {
-      winners.delete(signature);
-    }
+  void winner.then((S) => {
+    if (!S && winners.get(signature) === winner) winners.delete(signature);
   });
   return winner;
 }
 
 /**
  * The records whose payments check out. A payment counts once, for its
- * earliest valid record, so a record copying someone else's signature can
+ * earliest valid claim, so a record copying someone else's signature can
  * neither count twice nor push the real one out, and a payment can't be
  * shown as a tip on more than one article.
  */
@@ -408,14 +588,188 @@ export async function verifyTips(
   });
   const candidates = [...bySignature.values()];
   const counted = await mapPool(candidates, 4, async ({ record, tx }) => {
-    const article = await signatureArticle(record.signature, tx, hash);
+    const [S, own] = await Promise.all([
+      signatureSubject(record.signature, tx, hash),
+      articleThreadKey(record.article, record.author),
+    ]);
     // Not found (not indexed yet, or the search failed): the record's own
     // check stands.
-    return !article || article === record.article;
+    return !S || S === own;
   });
   return candidates
     .filter((_, index) => counted[index])
     .map(({ record }) => record);
+}
+
+// --- Tips that come with a comment ------------------------------------------------
+
+/** A comment's tip as a reader sees it. */
+export interface CommentTip {
+  name: string;
+  identifier: string;
+  C: string;
+  signature: string;
+  amount: number;
+  created: number;
+  /** ok: the payment checks out. checking: not known yet (not counted). */
+  state: 'ok' | 'checking';
+}
+
+/**
+ * The tips a thread's comments carry, by comment identifier. Comments
+ * missing from the answer carry none that counts (they show as plain ones).
+ * bodyOf gives a comment's body, or undefined while it isn't here.
+ */
+export async function checkCommentTips({
+  S,
+  publisher,
+  nodes,
+  bodyOf,
+  hash,
+}: {
+  S: string;
+  publisher: string;
+  nodes: Tqc1Node[];
+  bodyOf: (node: Tqc1Node) => Tqc1Body | null | undefined;
+  hash: HashFn | null;
+}): Promise<Map<string, CommentTip>> {
+  knowPublisher(S, publisher);
+  const claimed = nodes
+    .filter(
+      (node) =>
+        node.tip &&
+        !node.deleted &&
+        lowerName(node.name) !== lowerName(publisher)
+    )
+    .sort((a, b) => a.created - b.created);
+  const now = Date.now();
+  type Checked = { tip: CommentTip; tx: PaymentTx | null };
+  const checked = await mapPool(
+    claimed,
+    4,
+    async (node): Promise<Checked | null> => {
+      const token = node.tip!;
+      const body = bodyOf(node);
+      const base = {
+        name: node.name,
+        identifier: node.identifier,
+        C: node.C,
+        created: node.created,
+      };
+      if (body === undefined) {
+        return {
+          tip: {
+            ...base,
+            signature: '',
+            amount: Number(token.amountText),
+            state: 'checking',
+          },
+          tx: null,
+        };
+      }
+      const bodyTip = readBodyTip(body);
+      if (!bodyTip || !tipsAgree(token, bodyTip)) return null;
+      const tip = { ...base, ...bodyTip };
+      const [tx, sender, recipient] = await Promise.all([
+        fetchPayment(bodyTip.signature),
+        nameOwner(node.name),
+        nameOwner(publisher),
+      ]);
+      if (!tx) {
+        // Not in a block yet, or never made.
+        return now - node.created < MISSING_PAYMENT_GIVE_UP_MS
+          ? { tip: { ...tip, state: 'checking' }, tx: null }
+          : null;
+      }
+      return paymentMatches(tx, tip, sender, recipient)
+        ? { tip: { ...tip, state: 'ok' }, tx }
+        : null;
+    }
+  );
+  // Within the thread a payment counts once, for its earliest comment.
+  const seen = new Set<string>();
+  const kept: Checked[] = [];
+  for (const item of checked) {
+    if (!item) continue;
+    const { signature } = item.tip;
+    if (signature && seen.has(signature)) continue;
+    if (signature) seen.add(signature);
+    kept.push(item);
+  }
+  // Across threads and tip records, the earliest valid claim decides.
+  const counted = await mapPool(kept, 4, async ({ tip, tx }) => {
+    if (tip.state !== 'ok' || !tx) return true;
+    const winner = await signatureSubject(tip.signature, tx, hash);
+    return !winner || winner === S;
+  });
+  return new Map(
+    kept
+      .filter((_, index) => counted[index])
+      .map(({ tip }) => [tip.identifier, tip])
+  );
+}
+
+/**
+ * The tips that came with comments on an article, for its supporters: one
+ * thread search (shared with the comments) and the bodies of tipped ones.
+ */
+export async function loadCommentTips(
+  article: string,
+  author: string,
+  hash: HashFn | null
+): Promise<CommentTip[]> {
+  const S = await articleThreadKey(article, author);
+  const rows = await fetchThreadRows(S);
+  const tree = buildTree(rows, S, { owner: author });
+  const nodes = flattenNodes(tree.comments).filter(
+    (node) => node.tip && !node.deleted
+  );
+  if (!nodes.length) return [];
+  const bodies = await fetchMissingBodies(nodes);
+  const tips = await checkCommentTips({
+    S,
+    publisher: author,
+    nodes,
+    bodyOf: (node) => bodies.get(`${node.name}|${node.identifier}`),
+    hash,
+  });
+  return [...tips.values()];
+}
+
+/**
+ * An article's tips: its records and its tipped comments, one entry per
+ * payment. A record and a comment with the same signature are one tip,
+ * under the earlier one's name, with the comment's id.
+ */
+export function mergeCommentTips(
+  records: TipRecord[],
+  comments: CommentTip[],
+  article: string,
+  author: string
+): TipRecord[] {
+  const bySignature = new Map(
+    records.map((record) => [record.signature, { ...record }])
+  );
+  for (const tip of comments) {
+    if (tip.state !== 'ok') continue;
+    const record = bySignature.get(tip.signature);
+    if (record) {
+      record.comment = tip.C;
+      if (tip.created < record.created) record.name = tip.name;
+      continue;
+    }
+    bySignature.set(tip.signature, {
+      name: tip.name,
+      identifier: tip.identifier,
+      article,
+      author,
+      signature: tip.signature,
+      amount: tip.amount,
+      created: tip.created,
+      comment: tip.C,
+    });
+  }
+  return [...bySignature.values()];
 }
 
 /** How far a payment may seem to come before the send started. */
@@ -608,7 +962,9 @@ export function groupTippers(
   pending: Set<TipRecord>
 ): Tipper[] {
   const byName = new Map<string, Tipper>();
-  for (const record of records) {
+  // Oldest first, so a tipper's comment ends up that of their newest tip.
+  const ordered = [...records].sort((a, b) => a.created - b.created);
+  for (const record of ordered) {
     const key = record.name.toLowerCase();
     const tipper = byName.get(key);
     if (tipper) {
@@ -616,6 +972,7 @@ export function groupTippers(
       tipper.count += 1;
       tipper.pending ||= pending.has(record);
       if (record.created > tipper.latest) tipper.latest = record.created;
+      if (record.comment) tipper.comment = record.comment;
     } else {
       byName.set(key, {
         name: record.name,
@@ -623,6 +980,7 @@ export function groupTippers(
         count: 1,
         latest: record.created,
         pending: pending.has(record),
+        ...(record.comment ? { comment: record.comment } : {}),
       });
     }
   }
@@ -645,11 +1003,40 @@ const EMPTY: OwnTip[] = [];
  */
 const STORAGE_KEY = 'subwire_unrecorded_tips_by_address';
 
-type StoredTip = Omit<OwnTip, 'identifier' | 'status'>;
+type StoredTip = Omit<OwnTip, 'identifier' | 'status'> & {
+  identifier?: string;
+};
+
+const COMMENT_ID = /^[a-z0-9]{12}$/;
+
+const isTipComment = (value: unknown): value is TipComment => {
+  if (!value || typeof value !== 'object') return false;
+  const comment = value as Record<string, unknown>;
+  return (
+    typeof comment.C === 'string' &&
+    COMMENT_ID.test(comment.C) &&
+    typeof comment.text === 'string' &&
+    comment.text.trim() !== '' &&
+    typeof comment.published === 'boolean'
+  );
+};
 
 const isStoredTip = (value: unknown): value is StoredTip => {
   if (!value || typeof value !== 'object') return false;
   const tip = value as Record<string, unknown>;
+  // Fields added with tip comments: optional, but whole when present.
+  if (tip.tipComment !== undefined && !isTipComment(tip.tipComment)) {
+    return false;
+  }
+  if (
+    tip.recordPublished !== undefined &&
+    typeof tip.recordPublished !== 'boolean'
+  ) {
+    return false;
+  }
+  if (tip.identifier !== undefined && typeof tip.identifier !== 'string') {
+    return false;
+  }
   return (
     ['key', 'name', 'article', 'author', 'sender', 'recipient'].every(
       (field) => typeof tip[field] === 'string' && tip[field] !== ''
@@ -685,7 +1072,12 @@ function restoreOwnTips() {
     if (!Array.isArray(list)) continue;
     for (const tip of list) {
       if (!isStoredTip(tip) || isExpired(tip, now)) continue;
-      const own: OwnTip = { ...tip, identifier: '', status: 'unrecorded' };
+      const own: OwnTip = {
+        ...tip,
+        identifier: tip.identifier ?? '',
+        status: 'unrecorded',
+        ...(tip.tipComment ? { comment: tip.tipComment.C } : {}),
+      };
       ownTips.set(tip.article, [...(ownTips.get(tip.article) ?? []), own]);
     }
   }
@@ -708,6 +1100,9 @@ function saveOwnTips() {
         sender: tip.sender,
         recipient: tip.recipient,
         since: tip.since,
+        ...(tip.identifier ? { identifier: tip.identifier } : {}),
+        ...(tip.recordPublished ? { recordPublished: true } : {}),
+        ...(tip.tipComment ? { tipComment: tip.tipComment } : {}),
       });
     }
   }
@@ -751,28 +1146,49 @@ function setOwnTip(tip: OwnTip) {
 }
 
 /**
- * Own tips whose record turns out to be out after all (published just
- * before a reload) no longer offer a retry.
+ * Own tips whose record or comment turns out to be out after all (published
+ * just before a reload) no longer offer a retry for it.
  */
-export function settleOwnTips(article: string, remote: TipRecord[]) {
+export function settleOwnTips(
+  article: string,
+  remote: TipRecord[],
+  comments: CommentTip[] = []
+) {
   const list = ownTips.get(article);
   if (!list?.some((tip) => tip.status === 'unrecorded' && tip.signature)) {
     return;
   }
-  const seen = new Set(remote.map((record) => record.signature));
-  if (
-    !list.some((tip) => tip.status === 'unrecorded' && seen.has(tip.signature))
-  ) {
-    return;
-  }
-  setOwnTips(
-    article,
-    list.map((tip) =>
-      tip.status === 'unrecorded' && seen.has(tip.signature)
-        ? { ...tip, status: 'recorded' }
-        : tip
-    )
+  const recorded = new Set(remote.map((record) => record.signature));
+  const commented = new Set(
+    comments.filter((tip) => tip.state === 'ok').map((tip) => tip.signature)
   );
+  let changed = false;
+  const next = list.map((tip) => {
+    if (tip.status !== 'unrecorded' || !tip.signature) return tip;
+    const recordPublished =
+      !!tip.recordPublished || recorded.has(tip.signature);
+    const tipComment =
+      tip.tipComment &&
+      !tip.tipComment.published &&
+      commented.has(tip.signature)
+        ? { ...tip.tipComment, published: true }
+        : tip.tipComment;
+    if (
+      recordPublished === !!tip.recordPublished &&
+      tipComment === tip.tipComment
+    ) {
+      return tip;
+    }
+    changed = true;
+    const done = recordPublished && (!tipComment || tipComment.published);
+    return {
+      ...tip,
+      recordPublished,
+      tipComment,
+      status: done ? ('recorded' as const) : tip.status,
+    };
+  });
+  if (changed) setOwnTips(article, next);
 }
 
 /** Signatures your other tips already stand for, so none is used twice. */
@@ -786,16 +1202,12 @@ function usedSignatures(exceptKey: string): Set<string> {
   return used;
 }
 
-async function publishTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
-  const prefix = await articleTipPrefix(hash, tip.article);
-  if (!prefix) throw new Error('Could not name the tip record.');
-  const identifier = prefix + randomId(RANDOM_CHARS);
-  const timestamp = Date.now();
-  await qortalRequest({
-    action: 'PUBLISH_QDN_RESOURCE',
+/** The record's resource: the identifier stays the same on every retry. */
+function tipRecordResource(tip: OwnTip, timestamp: number): Resource {
+  return {
     service: 'DOCUMENT',
     name: tip.name,
-    identifier,
+    identifier: tip.identifier,
     title: 'tip',
     description: tipDescription(tip),
     data64: jsonToBase64({
@@ -805,18 +1217,68 @@ async function publishTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
       amount: tip.amount,
       timestamp,
     }),
+  };
+}
+
+/** The comment a tip comes with, ready to send: the same every time. */
+async function tipCommentPublish(
+  tip: OwnTip,
+  comment: TipComment,
+  hasSubjectRecord: boolean
+): Promise<PreparedComment> {
+  return prepareComment({
+    subject: articleSubject(tip.author, tip.article),
+    myName: tip.name,
+    text: comment.text,
+    parent: null,
+    publisher: tip.author,
+    mentions: mentionsOf(comment.text),
+    tags: hashtagsOf(comment.text),
+    hasSubjectRecord,
+    C: comment.C,
+    tip: { signature: tip.signature, amount: tip.amount },
   });
-  return { ...tip, identifier, created: timestamp, status: 'recorded' };
+}
+
+/** Whether the article's thread has its subject record yet. */
+async function threadHasSubjectRecord(tip: OwnTip): Promise<boolean> {
+  try {
+    const S = await articleThreadKey(tip.article, tip.author);
+    const rows = await fetchThreadRows(S, { fresh: true });
+    return buildTree(rows, S, { owner: tip.author }).hasSubjectRecord;
+  } catch {
+    // Unknown: send it. A second copy under one's own name does no harm.
+    return false;
+  }
+}
+
+/** The comment's identifier in the article's thread. */
+export async function tipCommentIdentifier(
+  tip: Pick<OwnTip, 'article' | 'author'>,
+  C: string
+): Promise<string> {
+  return commentIdentifier(
+    await articleThreadKey(tip.article, tip.author),
+    '0',
+    C
+  );
 }
 
 /**
- * Publish the record for a tip whose payment went through. Never pays: on
- * a retry it only looks the payment up again and publishes the record.
+ * Publish what a paid tip still lacks: its record, and the comment that came
+ * with it (with the thread's subject record when the thread has none), in
+ * one request. Never pays: on a retry it only looks the payment up again and
+ * sends what failed, with the same identifiers and the same words.
  * Resolves with the tip's new state; the store is updated as it goes.
  */
-async function recordTip(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
+async function recordTip(
+  tip: OwnTip,
+  hash: HashFn,
+  known: { hasSubjectRecord?: boolean } = {}
+): Promise<OwnTip> {
   let current: OwnTip = { ...tip, status: 'recording' };
   setOwnTip(current);
+  let comment: PreparedComment | null = null;
   try {
     if (!current.signature) {
       // Core may need a moment before a new payment shows in a search.
@@ -839,18 +1301,91 @@ async function recordTip(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
       if (!current.signature) throw new Error('payment-not-found');
       setOwnTip(current);
     }
-    current = await publishTipRecord(current, hash);
+    if (!current.identifier) {
+      const prefix = await articleTipPrefix(hash, current.article);
+      if (!prefix) throw new Error('Could not name the tip record.');
+      current = { ...current, identifier: prefix + randomId(RANDOM_CHARS) };
+      setOwnTip(current);
+    }
+    const timestamp = Date.now();
+    const resources: Resource[] = [];
+    if (!current.recordPublished) {
+      resources.push(tipRecordResource(current, timestamp));
+    }
+    const pendingComment = current.tipComment?.published
+      ? null
+      : current.tipComment;
+    if (pendingComment) {
+      const hasSubjectRecord =
+        known.hasSubjectRecord ?? (await threadHasSubjectRecord(current));
+      comment = await tipCommentPublish(
+        current,
+        pendingComment,
+        hasSubjectRecord
+      );
+      resources.push(...comment.resources);
+      for (const row of comment.rows) addPending(comment.S, row, 'sending');
+    }
+    const { failed } = resources.length
+      ? await sendResourcesReportingFailures(resources)
+      : { failed: [] };
+    const failedIds = new Set(failed.map((resource) => resource.identifier));
+    const recordOut =
+      !!current.recordPublished || !failedIds.has(current.identifier);
+    const commentOut = !comment || !failedIds.has(comment.identifier);
+    if (comment) {
+      for (const row of comment.rows) {
+        // A subject record that failed alone isn't sent again: the thread
+        // gets one with its next comment.
+        if (!commentOut || failedIds.has(row.identifier)) {
+          dropPending(comment.S, row.identifier);
+        } else {
+          markPending(comment.S, row.identifier, 'syncing');
+        }
+      }
+    }
+    const tipComment =
+      current.tipComment && pendingComment
+        ? { ...current.tipComment, published: commentOut }
+        : current.tipComment;
+    current = {
+      ...current,
+      recordPublished: recordOut,
+      tipComment,
+      created: recordOut && !tip.recordPublished ? timestamp : current.created,
+      status: recordOut && commentOut ? 'recorded' : 'unrecorded',
+    };
     setOwnTip(current);
     forgetArticleTips(current.article, current.author);
+    if (!commentOut) throw new Error('comment-unpublished');
+    if (!recordOut) throw new Error('record-unpublished');
   } catch (error) {
-    current = { ...current, status: 'unrecorded' };
-    setOwnTip(current);
+    if (comment && current.status === 'recording') {
+      // Nothing went out: the comment waits for a retry, not in the thread.
+      for (const row of comment.rows) dropPending(comment.S, row.identifier);
+    }
+    if (current.status === 'recording') {
+      current = { ...current, status: 'unrecorded' };
+      setOwnTip(current);
+      if (
+        current.tipComment &&
+        !current.tipComment.published &&
+        current.signature
+      ) {
+        console.error('Tip comment not published:', error);
+        throw new Error('comment-unpublished');
+      }
+    }
     throw error;
   }
   return current;
 }
 
-/** After a successful payment: show it at once, then publish its record. */
+/**
+ * After a successful payment: show it at once, then publish its record and
+ * the comment that came with it. hasSubjectRecord: what the thread looked
+ * like just before paying.
+ */
 export function startTipRecord(
   input: {
     name: string;
@@ -861,9 +1396,13 @@ export function startTipRecord(
     sender: string;
     recipient: string;
     since: number;
+    /** Words to publish with the tip, and their comment id (chosen before paying). */
+    comment?: { C: string; text: string } | null;
+    hasSubjectRecord?: boolean;
   },
   hash: HashFn
 ): Promise<OwnTip> {
+  const text = input.comment?.text.trim();
   const tip: OwnTip = {
     key: `${input.since}-${randomId(6)}`,
     name: input.name,
@@ -877,23 +1416,43 @@ export function startTipRecord(
     sender: input.sender,
     recipient: input.recipient,
     since: input.since,
+    ...(input.comment && text
+      ? {
+          comment: input.comment.C,
+          tipComment: { C: input.comment.C, text, published: false },
+        }
+      : {}),
   };
-  return recordTip(tip, hash);
+  return recordTip(tip, hash, { hasSubjectRecord: input.hasSubjectRecord });
 }
 
-/** Try the record again for a tip already paid. No second payment. */
+/** Try again what a paid tip still lacks (record, comment). No second payment. */
 export function retryTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
   const latest = getOwnTips(tip.article).find((item) => item.key === tip.key);
   if (!latest) return Promise.reject(new Error('Unknown tip'));
-  // Already on its way or out: don't publish a second record.
+  // Already on its way or out: don't publish it twice.
   if (latest.status !== 'unrecorded') return Promise.resolve(latest);
+  if (isExpired(latest, Date.now())) {
+    setOwnTips(
+      latest.article,
+      getOwnTips(latest.article).filter((item) => item.key !== latest.key)
+    );
+    return Promise.reject(new Error('tip-expired'));
+  }
   return recordTip(latest, hash);
 }
 
-/** Why a record failed, in words for the reader. */
+/** Why a record or comment failed, in words for the reader. */
 export function tipRecordErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message === 'payment-not-found') {
+  const code = error instanceof Error ? error.message : '';
+  if (code === 'payment-not-found') {
     return "Your payment isn't on the network yet. Try again in a minute at the end of the article.";
+  }
+  if (code === 'tip-expired') {
+    return 'Your tip was paid but can no longer be shown on the article.';
+  }
+  if (code === 'comment-unpublished') {
+    return "Your tip was sent. Your comment isn't published yet.";
   }
   return "Your tip was sent, but it isn't shown on the article yet. You can try again at the end of the article within a day.";
 }
