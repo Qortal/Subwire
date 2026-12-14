@@ -124,8 +124,13 @@ export const TipSupporters = ({
   // button keeps focus and shows its spinner.
   const canRetry = (unrecorded.length > 0 && !recording) || isRetrying;
   const kind = isRetrying ? retrying : retryKind(unrecorded);
-  // Only subject records left: the tips already show to others.
-  const unseen = unrecorded.some((tip) => !onlySubjectWaits(tip));
+  // Names with a tip others can't see yet: neither its record nor its
+  // comment is out (one of them is enough to show it).
+  const unseen = new Set(
+    unrecorded
+      .filter((tip) => !tip.recordPublished && !tip.tipComment?.published)
+      .map((tip) => tip.name.toLowerCase())
+  );
 
   const handleRetry = async () => {
     if (!identifierOperations || isRetrying) return;
@@ -317,7 +322,11 @@ export const TipSupporters = ({
                     primary={tipper.name}
                     secondary={tipperDetail(
                       tipper,
-                      recording ? 'recording' : unseen ? 'unrecorded' : null
+                      recording
+                        ? 'recording'
+                        : unseen.has(tipper.name.toLowerCase())
+                          ? 'unrecorded'
+                          : null
                     )}
                     slotProps={{
                       primary: { noWrap: true, sx: { fontWeight: 600 } },
