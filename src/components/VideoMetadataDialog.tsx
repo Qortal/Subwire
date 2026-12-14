@@ -14,6 +14,7 @@ import {
   SelectChangeEvent,
 } from '@mui/material';
 import { TextEditor } from './TextEditor/TextEditor';
+import { extractTextFromHTML } from './TextEditor/utils';
 import { styled } from '@mui/system';
 import { useState, useEffect, useRef } from 'react';
 import CloseIcon from '@mui/icons-material/Close';
@@ -568,7 +569,11 @@ export const VideoMetadataDialog = ({
               >
                 <TextEditor
                   inlineContent={htmlDescription}
-                  setInlineContent={setHtmlDescription}
+                  setInlineContent={(html: string) => {
+                    setHtmlDescription(html);
+                    // Plain text for Q-Tube's search snippet
+                    setDescription(extractTextFromHTML(html, Infinity));
+                  }}
                 />
               </Box>
             </Box>

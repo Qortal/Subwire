@@ -740,7 +740,10 @@ export async function publishArticle({
 
           const videoTitle =
             attachment.videoMetadata.title || attachment.file.name;
-          const videoDescription = attachment.videoMetadata.description || '';
+          const videoDescription =
+            attachment.videoMetadata.htmlDescription ||
+            attachment.videoMetadata.description ||
+            '';
 
           const videoMetadataDoc: VideoMetadataDocument = {
             title: videoTitle,
@@ -1009,7 +1012,10 @@ export async function publishArticle({
             // Use simplified metadata for encrypted videos (no QTube fields)
             const videoTitle =
               attachment.videoMetadata.title || attachment.file.name;
-            const videoDescription = attachment.videoMetadata.description || '';
+            const videoDescription =
+              attachment.videoMetadata.htmlDescription ||
+              attachment.videoMetadata.description ||
+              '';
 
             // Create simplified video metadata document (no QTube-specific fields)
             const videoMetadataDoc: VideoMetadataDocument = {
@@ -1169,9 +1175,9 @@ export async function publishArticle({
 
             // Create metadata description with category info
             const subcategoryStr = attachment.videoMetadata.subcategory || '';
-            const fullDescriptionText = stripHtmlTags(
-              attachment.videoMetadata.description || ''
-            );
+            const fullDescriptionText =
+              attachment.videoMetadata.description ||
+              stripHtmlTags(attachment.videoMetadata.htmlDescription || '');
             const metadescription =
               `**category:${attachment.videoMetadata.category};subcategory:${subcategoryStr};code:${videoCode}**` +
               fullDescriptionText.slice(0, 150);
