@@ -10,6 +10,7 @@ import {
   mergeTips,
   peekArticleTips,
   settleOwnTips,
+  settleTipSubjects,
   subscribeOwnTips,
   tipHashFn,
   type CommentTip,
@@ -103,6 +104,7 @@ export function useArticleTips(
           if (!alive) return;
           setCommentTips({ key, tips });
           settleOwnTips(article, peekArticleTips(article, author) ?? [], tips);
+          settleTipSubjects(article, author).catch(() => {});
           if (tips.some((tip) => tip.state === 'checking')) {
             timer = setTimeout(load, RECHECK_MS);
           }

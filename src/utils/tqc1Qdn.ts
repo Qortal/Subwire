@@ -639,26 +639,61 @@ export async function prepareComment({
   const resources = [commentResource(myName, identifier, body, description)];
   const rows = [row];
   if (!hasSubjectRecord) {
-    const record = buildSubjectRecord(subject, S);
-    resources.push(
+    const record = subjectRecordPublish(subject, S, myName, now);
+    resources.push(...record.resources);
+    rows.push(...record.rows);
+  }
+  return { S, C, identifier, description, body, resources, rows, row };
+}
+
+function subjectRecordPublish(
+  subject: string,
+  S: string,
+  myName: string,
+  now: number
+): PreparedPublish {
+  const record = buildSubjectRecord(subject, S);
+  return {
+    S,
+    resources: [
       commentResource(
         myName,
         record.identifier,
         record.body,
         record.description
-      )
-    );
-    rows.push({
-      name: myName,
-      identifier: record.identifier,
-      service: TQC1_SERVICE,
-      size: listedSize(encoder.encode(record.body).length),
-      created: now,
-      updated: null,
-      metadata: { description: record.description },
-    });
-  }
-  return { S, C, identifier, description, body, resources, rows, row };
+      ),
+    ],
+    rows: [
+      {
+        name: myName,
+        identifier: record.identifier,
+        service: TQC1_SERVICE,
+        size: listedSize(encoder.encode(record.body).length),
+        created: now,
+        updated: null,
+        metadata: { description: record.description },
+      },
+    ],
+  };
+}
+
+/**
+ * The thread's subject record on its own, ready to send: for a thread whose
+ * first comment went out without it. The same as prepareComment's.
+ */
+export async function prepareSubjectRecord({
+  subject,
+  myName,
+}: {
+  subject: string;
+  myName: string;
+}): Promise<PreparedPublish> {
+  return subjectRecordPublish(
+    subject,
+    await threadKey(subject),
+    myName,
+    Date.now()
+  );
 }
 
 /** A resource's key in Hub's answer: service, name and identifier. */

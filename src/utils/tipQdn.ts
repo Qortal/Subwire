@@ -50,10 +50,13 @@ import {
   fetchThreadRows,
   flattenNodes,
   markPending,
+  peekThreadRows,
   prepareComment,
+  prepareSubjectRecord,
   readCommentBodyIfThere,
   sendResourcesReportingFailures,
   type PreparedComment,
+  type PreparedPublish,
   type Resource,
 } from './tqc1Qdn';
 import { hashtagsOf, mentionsOf } from './commentText';
@@ -127,6 +130,11 @@ export interface TipComment {
   published: boolean;
   /** The thread's subject record went out with it: not sent again. */
   subjectSent?: boolean;
+  /**
+   * The comment went out but the thread's subject record with it didn't:
+   * still to send, until a search shows the thread has one (anyone's).
+   */
+  subjectPending?: boolean;
 }
 
 /** Your own tip from this session, shown before others can see it. */
@@ -1088,7 +1096,9 @@ const isTipComment = (value: unknown): value is TipComment => {
     comment.text.trim() !== '' &&
     typeof comment.published === 'boolean' &&
     (comment.subjectSent === undefined ||
-      typeof comment.subjectSent === 'boolean')
+      typeof comment.subjectSent === 'boolean') &&
+    (comment.subjectPending === undefined ||
+      typeof comment.subjectPending === 'boolean')
   );
 };
 
@@ -1216,6 +1226,20 @@ function saveOwnTips() {
   }
 }
 
+/** All that a paid tip still lacks is its thread's subject record. */
+export const onlySubjectWaits = (
+  tip: Pick<OwnTip, 'recordPublished' | 'tipComment'>
+) =>
+  !!tip.recordPublished &&
+  !!tip.tipComment?.published &&
+  !!tip.tipComment.subjectPending;
+
+/** Record, comment and the thread's subject record are all out. */
+const allOut = (tip: Pick<OwnTip, 'recordPublished' | 'tipComment'>) =>
+  !!tip.recordPublished &&
+  (!tip.tipComment ||
+    (tip.tipComment.published && !tip.tipComment.subjectPending));
+
 export function subscribeOwnTips(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -1279,15 +1303,49 @@ export function settleOwnTips(
       return tip;
     }
     changed = true;
-    const done = recordPublished && (!tipComment || tipComment.published);
     return {
       ...tip,
       recordPublished,
       tipComment,
-      status: done ? ('recorded' as const) : tip.status,
+      status: allOut({ recordPublished, tipComment })
+        ? ('recorded' as const)
+        : tip.status,
     };
   });
   if (changed) setOwnTips(article, next);
+}
+
+/**
+ * Own tips waiting only to send their thread's subject record no longer
+ * offer it once the thread's last search lists one, whoever published it.
+ */
+export async function settleTipSubjects(article: string, author: string) {
+  const waiting = (list: OwnTip[] | undefined) =>
+    list?.some(
+      (tip) => tip.status === 'unrecorded' && tip.tipComment?.subjectPending
+    );
+  if (!waiting(ownTips.get(article))) return;
+  const S = await articleThreadKey(article, author);
+  const rows = peekThreadRows(S);
+  if (!rows || !(await subjectFromRows(rows, S))) return;
+  const list = ownTips.get(article);
+  if (!list || !waiting(list)) return;
+  setOwnTips(
+    article,
+    list.map((tip) => {
+      if (
+        tip.status !== 'unrecorded' ||
+        !tip.tipComment?.subjectPending ||
+        tip.author.toLowerCase() !== author.toLowerCase()
+      ) {
+        return tip;
+      }
+      const tipComment = { ...tip.tipComment };
+      delete tipComment.subjectPending;
+      const next = { ...tip, tipComment };
+      return allOut(next) ? { ...next, status: 'recorded' as const } : next;
+    })
+  );
 }
 
 /** Signatures your other tips already stand for, so none is used twice. */
@@ -1410,6 +1468,19 @@ async function markWhatIsOut(tip: OwnTip): Promise<OwnTip> {
     } catch {
       // Unknown: send it.
     }
+  } else if (tip.tipComment?.subjectPending) {
+    // Anyone's subject record will do: someone may have published it since.
+    try {
+      const S = await articleThreadKey(tip.article, tip.author);
+      const rows = await fetchThreadRows(S, { fresh: true });
+      if (await subjectFromRows(rows, S)) {
+        const tipComment = { ...tip.tipComment };
+        delete tipComment.subjectPending;
+        next = { ...next, tipComment };
+      }
+    } catch {
+      // Unknown: send it.
+    }
   }
   return next;
 }
@@ -1418,7 +1489,9 @@ async function markWhatIsOut(tip: OwnTip): Promise<OwnTip> {
  * Publish what a paid tip still lacks: its record, and the comment that came
  * with it (with the thread's subject record when the thread has none), in
  * one request. Never pays: on a retry it only looks the payment up again and
- * sends what failed, with the same identifiers and the same words.
+ * sends what failed, with the same identifiers and the same words. A subject
+ * record that failed while its comment went out is sent on its own on the
+ * next retry, unless the thread has one by then.
  * Resolves with the tip's new state; the store is updated as it goes.
  */
 async function recordTip(
@@ -1429,6 +1502,7 @@ async function recordTip(
   let current: OwnTip = { ...tip, status: 'recording' };
   setOwnTip(current);
   let comment: PreparedComment | null = null;
+  let subjectOnly: PreparedPublish | null = null;
   try {
     if (!current.signature) {
       // Core may need a moment before a new payment shows in a search.
@@ -1478,6 +1552,16 @@ async function recordTip(
       );
       resources.push(...comment.resources);
       for (const row of comment.rows) addPending(comment.S, row, 'sending');
+    } else if (current.tipComment?.subjectPending) {
+      // The comment is out; only the thread's subject record is left.
+      subjectOnly = await prepareSubjectRecord({
+        subject: articleSubject(current.author, current.article),
+        myName: current.name,
+      });
+      resources.push(...subjectOnly.resources);
+      for (const row of subjectOnly.rows) {
+        addPending(subjectOnly.S, row, 'sending');
+      }
     }
     const { failed } = resources.length
       ? await sendResourcesReportingFailures(resources)
@@ -1486,45 +1570,56 @@ async function recordTip(
     const recordOut =
       !!current.recordPublished || !failedIds.has(current.identifier);
     const commentOut = !comment || !failedIds.has(comment.identifier);
-    if (comment) {
-      for (const row of comment.rows) {
-        // A subject record that failed alone isn't sent again: the thread
-        // gets one with its next comment.
+    const sent = comment ?? subjectOnly;
+    if (sent) {
+      for (const row of sent.rows) {
         if (!commentOut || failedIds.has(row.identifier)) {
-          dropPending(comment.S, row.identifier);
+          dropPending(sent.S, row.identifier);
         } else {
-          markPending(comment.S, row.identifier, 'syncing');
+          markPending(sent.S, row.identifier, 'syncing');
         }
       }
     }
-    const subjectRecord = comment?.rows.find(
+    const subjectRecord = (comment ?? subjectOnly)?.rows.find(
       (row) => row.identifier !== comment?.identifier
     );
-    const tipComment =
-      current.tipComment && pendingComment
-        ? {
-            ...current.tipComment,
-            published: commentOut,
-            ...(subjectRecord && !failedIds.has(subjectRecord.identifier)
-              ? { subjectSent: true }
-              : {}),
-          }
-        : current.tipComment;
+    const subjectOut =
+      !!subjectRecord && !failedIds.has(subjectRecord.identifier);
+    let tipComment = current.tipComment;
+    if (tipComment && pendingComment) {
+      tipComment = { ...tipComment, published: commentOut };
+      if (subjectRecord && subjectOut) tipComment.subjectSent = true;
+      // Failed while the comment went out: kept for the next retry. Failed
+      // with the comment: the retry checks the thread again anyway.
+      if (subjectRecord && !subjectOut && commentOut) {
+        tipComment.subjectPending = true;
+      }
+    } else if (tipComment && subjectOnly && subjectOut) {
+      tipComment = { ...tipComment, subjectSent: true };
+      delete tipComment.subjectPending;
+    }
     current = {
       ...current,
       recordPublished: recordOut,
       tipComment,
       created: recordOut && !tip.recordPublished ? timestamp : current.created,
-      status: recordOut && commentOut ? 'recorded' : 'unrecorded',
+      status: allOut({ recordPublished: recordOut, tipComment })
+        ? 'recorded'
+        : 'unrecorded',
     };
     setOwnTip(current);
     forgetArticleTips(current.article, current.author);
     if (!commentOut) throw new Error('comment-unpublished');
     if (!recordOut) throw new Error('record-unpublished');
+    // The tip and its words are out: only a retry asked for says so.
+    if (known.retry && tipComment?.subjectPending) {
+      throw new Error('subject-unpublished');
+    }
   } catch (error) {
-    if (comment && current.status === 'recording') {
+    const sent = comment ?? subjectOnly;
+    if (sent && current.status === 'recording') {
       // Nothing went out: the comment waits for a retry, not in the thread.
-      for (const row of comment.rows) dropPending(comment.S, row.identifier);
+      for (const row of sent.rows) dropPending(sent.S, row.identifier);
     }
     if (current.status === 'recording') {
       current = { ...current, status: 'unrecorded' };
@@ -1536,6 +1631,10 @@ async function recordTip(
       ) {
         console.error('Tip comment not published:', error);
         throw new Error('comment-unpublished');
+      }
+      if (onlySubjectWaits(current)) {
+        console.error('Subject record not published:', error);
+        throw new Error('subject-unpublished');
       }
     }
     throw error;
@@ -1594,7 +1693,8 @@ export function retryTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
   if (!latest) return Promise.reject(new Error('Unknown tip'));
   // Already on its way or out: don't publish it twice.
   if (latest.status !== 'unrecorded') return Promise.resolve(latest);
-  if (isExpired(latest, Date.now())) {
+  // A subject record isn't tied to the payment's window.
+  if (!onlySubjectWaits(latest) && isExpired(latest, Date.now())) {
     setOwnTips(
       latest.article,
       getOwnTips(latest.article).filter((item) => item.key !== latest.key)
@@ -1615,6 +1715,9 @@ export function tipRecordErrorMessage(error: unknown): string {
   }
   if (code === 'comment-unpublished') {
     return "Your tip was sent. Your comment isn't published yet.";
+  }
+  if (code === 'subject-unpublished') {
+    return "Your tip and comment are published, but other apps can't tell yet which article your comment is on. Try again later.";
   }
   return "Your tip was sent, but it isn't shown on the article yet. You can try again at the end of the article within a day.";
 }
