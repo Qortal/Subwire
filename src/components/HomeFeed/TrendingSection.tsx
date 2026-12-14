@@ -85,6 +85,8 @@ interface TrendingSectionProps {
   quietOnError?: boolean;
   /** Wraps the section when it shows, e.g. in the page's layout */
   frame?: (section: ReactNode) => ReactNode;
+  /** See all; by default it opens Discover in the Trending order */
+  onSeeAll?: () => void;
 }
 
 /**
@@ -97,6 +99,7 @@ export const TrendingSection = ({
   limit = 6,
   quietOnError = false,
   frame = (section) => section,
+  onSeeAll,
 }: TrendingSectionProps) => {
   const navigate = useNavigate();
   const { isHidden } = useHiddenPublishers();
@@ -140,7 +143,9 @@ export const TrendingSection = ({
       }
       actionLabel="See all"
       // The same public publications as here, in the same order
-      onAction={() => navigate('/discover?tab=public&sort=trending')}
+      onAction={
+        onSeeAll ?? (() => navigate('/discover?tab=public&sort=trending'))
+      }
     >
       {status === 'error' && !quietOnError ? (
         <Box

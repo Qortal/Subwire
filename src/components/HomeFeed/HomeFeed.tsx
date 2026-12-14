@@ -1,10 +1,15 @@
+import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { styled } from '@mui/material/styles';
 import { Box, Button, Container, Typography } from '@mui/material';
 import { ArrowForward } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { PUBLICATIONS_STATE, wantsPublications } from '../../utils/homeLinks';
+import { ScrollToTop } from '../ScrollToTop';
+import { SearchBox } from '../search/SearchBox';
+import { WritersOnSubWire } from '../search/WritersOnSubWire';
+import { PublicationsFeed } from '../feed/PublicationsFeed';
 import { ContinueReadingSection } from './ContinueReadingSection';
 import { DraftsPreviewSection } from './DraftsPreviewSection';
-import { LatestPublicationsSection } from './LatestPublicationsSection';
 import { TrendingSection } from './TrendingSection';
 
 const WelcomeHeader = styled(Box)(({ theme }) => ({
@@ -23,13 +28,65 @@ const ActionButton = styled(Button)(({ theme }) => ({
   textTransform: 'none',
 }));
 
+/**
+ * Scrolls to the publications when a link asked for them (Explore, See all
+ * or an old Discover link), and moves focus to their heading.
+ */
+function useScrollToPublications(
+  headingRef: RefObject<HTMLHeadingElement | null>
+) {
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const isAsked = wantsPublications(location.state);
+  // The navigation that opened Home: it jumps to the list, while a link on
+  // Home itself scrolls there, so the reader sees where the list is
+  const [arrivalKey] = useState(location.key);
+  const isArrival = location.key === arrivalKey;
+
+  useEffect(() => {
+    // Back and Forward return to where the reader was
+    if (!isAsked || navigationType === 'POP') return;
+    // After the app has put a new page at its top
+    const frame = requestAnimationFrame(() => {
+      const heading = headingRef.current;
+      if (!heading) return;
+      const reduceMotion = window.matchMedia?.(
+        '(prefers-reduced-motion: reduce)'
+      ).matches;
+      heading.scrollIntoView({
+        block: 'start',
+        behavior: isArrival || reduceMotion ? 'auto' : 'smooth',
+      });
+      heading.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location.key, isAsked, navigationType, isArrival, headingRef]);
+}
+
 interface HomeFeedProps {
   userName: string;
 }
 
-/** Home page for signed-in users: what to read and write next */
+/**
+ * Home for readers with a name: what to read and write next, and every
+ * publication below, with search and the writers to find more.
+ */
 export const HomeFeed = ({ userName }: HomeFeedProps) => {
   const navigate = useNavigate();
+  const publicationsRef = useRef<HTMLHeadingElement>(null);
+  useScrollToPublications(publicationsRef);
+
+  // The same public publications as Trending, in the same order. It changes
+  // the list on this page, as its tabs do, so it adds no history entry: Back
+  // would stay where the list is
+  const seeAllTrending = useCallback(
+    () =>
+      navigate('/?tab=public&sort=trending', {
+        state: PUBLICATIONS_STATE,
+        replace: true,
+      }),
+    [navigate]
+  );
 
   return (
     <>
@@ -52,23 +109,30 @@ export const HomeFeed = ({ userName }: HomeFeedProps) => {
             color="text.secondary"
             sx={{ mb: 3, fontSize: { xs: '1rem', sm: '1.25rem' } }}
           >
-            Pick up where you left off, or see what's new.
+            Pick up where you left off, or find something new to read.
           </Typography>
-          <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1.5,
+            }}
+          >
+            <Box sx={{ flex: '1 1 320px', maxWidth: 640, minWidth: 0 }}>
+              <SearchBox variant="hero" />
+            </Box>
             <ActionButton
               variant="contained"
               endIcon={<ArrowForward />}
               onClick={() => navigate('/write')}
+              // As tall as the search field beside it
+              sx={{ height: 56, flexShrink: 0 }}
             >
               Start Writing
             </ActionButton>
-            <ActionButton
-              variant="outlined"
-              onClick={() => navigate('/discover')}
-            >
-              Explore Publications
-            </ActionButton>
           </Box>
+          <WritersOnSubWire sx={{ mt: 2.5 }} />
         </Container>
       </WelcomeHeader>
 
@@ -79,10 +143,11 @@ export const HomeFeed = ({ userName }: HomeFeedProps) => {
         <Box sx={{ maxWidth: 900, mx: 'auto', width: '100%' }}>
           <ContinueReadingSection />
           <DraftsPreviewSection userName={userName} />
-          <TrendingSection />
-          <LatestPublicationsSection />
+          <TrendingSection onSeeAll={seeAllTrending} />
+          <PublicationsFeed headingRef={publicationsRef} />
         </Box>
       </Container>
+      <ScrollToTop />
     </>
   );
 };

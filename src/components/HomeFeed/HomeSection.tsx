@@ -1,6 +1,40 @@
-import { ReactNode } from 'react';
+import { ReactNode, Ref } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { ArrowForward } from '@mui/icons-material';
+
+interface SectionHeadingProps {
+  id?: string;
+  ref?: Ref<HTMLHeadingElement | null>;
+  children: ReactNode;
+}
+
+/** A Home section's heading, which focus can land on */
+export const SectionHeading = ({ id, ref, children }: SectionHeadingProps) => (
+  <Typography
+    ref={ref}
+    id={id}
+    variant="h5"
+    component="h2"
+    fontWeight={700}
+    // Focus lands here when a section above or below it goes away, or when
+    // a link scrolls to it
+    tabIndex={-1}
+    sx={{
+      fontSize: { xs: '1.25rem', sm: '1.5rem' },
+      // Clears the sticky header when focus scrolls the heading in
+      scrollMarginTop: 88,
+      '&:focus': { outline: 'none' },
+      '&:focus-visible': {
+        outline: '2px solid',
+        outlineColor: 'primary.main',
+        outlineOffset: 2,
+        borderRadius: 1,
+      },
+    }}
+  >
+    {children}
+  </Typography>
+);
 
 interface HomeSectionProps {
   title: string;
@@ -32,27 +66,7 @@ export const HomeSection = ({
       }}
     >
       <Box>
-        <Typography
-          variant="h5"
-          component="h2"
-          fontWeight={700}
-          // Focus lands here when a section above or below it goes away
-          tabIndex={-1}
-          sx={{
-            fontSize: { xs: '1.25rem', sm: '1.5rem' },
-            // Clears the sticky header when focus scrolls the heading in
-            scrollMarginTop: 88,
-            '&:focus': { outline: 'none' },
-            '&:focus-visible': {
-              outline: '2px solid',
-              outlineColor: 'primary.main',
-              outlineOffset: 2,
-              borderRadius: 1,
-            },
-          }}
-        >
-          {title}
-        </Typography>
+        <SectionHeading>{title}</SectionHeading>
         {subtitle && (
           <Typography variant="body2" color="text.secondary">
             {subtitle}

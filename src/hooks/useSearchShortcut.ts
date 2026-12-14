@@ -2,16 +2,27 @@ import { useEffect } from 'react';
 import { useSetAtom } from 'jotai';
 import { searchDialogOpenAtom } from '../state/global/search';
 
-/** Focuses a visible search field. Returns false if there is none. */
+/**
+ * Focuses a search field the reader can see. Returns false if there is none,
+ * including when the page's own field is scrolled away: focusing it would
+ * pull the page back up to it, so the search dialog opens instead.
+ */
 export function focusVisibleSearchInput(): boolean {
   const fields = document.querySelectorAll<HTMLElement>(
     '[data-subwire-search-input]'
   );
+  // The sticky header covers the top of the page
+  const headerBottom =
+    document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
   for (const field of fields) {
-    if (field.offsetParent !== null) {
-      field.focus();
-      return true;
-    }
+    if (field.offsetParent === null) continue;
+    const { top, bottom } = field.getBoundingClientRect();
+    const isInView =
+      field.closest('header') !== null ||
+      (bottom > headerBottom && top < window.innerHeight);
+    if (!isInView) continue;
+    field.focus();
+    return true;
   }
   return false;
 }

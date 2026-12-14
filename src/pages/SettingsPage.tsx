@@ -220,13 +220,13 @@ const DiscoverSection = () => {
   const orientation = isPhone ? 'vertical' : 'horizontal';
 
   return (
-    <SettingsSection title="Discover" icon={<DiscoverIcon />}>
+    <SettingsSection title="Publications" icon={<DiscoverIcon />}>
       <SettingRow
         stacked
-        label="Discover opens on"
+        label="The list opens on"
         labelId={ids.labelId}
         descriptionId={ids.descriptionId}
-        description="Discover also remembers the tab you used last."
+        description="It also remembers the tab you used last."
         control={
           <ToggleButtonGroup
             exclusive
@@ -258,13 +258,13 @@ const DiscoverSection = () => {
       />
       <SettingRow
         stacked
-        label="Discover sorts by"
+        label="The list is sorted by"
         labelId={sortIds.labelId}
         descriptionId={sortIds.descriptionId}
         description={
           hasAccount || isAccountLoading
-            ? `Trending, Most liked and Most commented rank the newest ${WINDOW_SIZE} publications. Discover also remembers the order you used last.`
-            : 'Sign in to keep an order for Discover.'
+            ? `Trending, Most liked and Most commented rank the newest ${WINDOW_SIZE} publications. The list also remembers the order you used last.`
+            : 'Sign in to keep an order for the list.'
         }
         control={
           <ToggleButtonGroup
@@ -508,7 +508,7 @@ export const SettingsPage = () => {
           sx={{ textAlign: 'center', px: 2 }}
         >
           Settings are saved in this browser. Hidden publishers, alerts, the
-          progress bar and the Discover order are kept for each account.
+          progress bar and the publications' order are kept for each account.
         </Typography>
       </Container>
 
