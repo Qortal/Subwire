@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { base64ToObject, usePublish } from 'qapp-core';
+import { rememberMediaDuration } from '../utils/mediaDurations';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -139,6 +140,12 @@ export function useAudioMetadata(
 
               // Construct the audio URL from the audioReference
               const audioUrl = `/arbitrary/${metadata.audioReference.service}/${metadata.audioReference.name}/${metadata.audioReference.identifier}`;
+
+              rememberMediaDuration(
+                audio.name,
+                audio.identifier,
+                metadata.duration
+              );
 
               results.push({
                 audioUrl,
