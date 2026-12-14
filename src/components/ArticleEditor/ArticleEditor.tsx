@@ -494,7 +494,7 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
     ].filter(Boolean);
 
     return (
-      <Box sx={{ pb: { xs: 9, sm: 11 }, px: 1.75 }}>
+      <Box sx={{ pb: { xs: 9, sm: 11 } }}>
         <Box
           sx={(theme) => ({
             ...editorContentStyles(theme),
