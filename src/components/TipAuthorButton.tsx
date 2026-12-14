@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -142,33 +142,41 @@ export const TipAuthorButton = ({
   const isSignedIn = !!auth?.address;
   const isOwnName = !!name && auth?.name === name;
 
+  // Only the latest lookup may set the owner, so a slow answer for a previous
+  // author can't replace the current one.
+  const lookupIdRef = useRef(0);
+
   const loadOwner = useCallback(() => {
-    if (!name) return () => {};
-    let cancelled = false;
+    if (!name) return;
+    const lookupId = ++lookupIdRef.current;
+    const isCurrent = () => lookupIdRef.current === lookupId;
     setIsLoadingOwner(true);
     setOwnerError(null);
     getNameOwner(name)
       .then((address) => {
-        if (!cancelled) setOwner(address);
+        if (isCurrent()) setOwner(address);
       })
       .catch((error) => {
-        if (!cancelled) {
+        if (isCurrent()) {
           setOwner(null);
           setOwnerError(getErrorMessage(error));
         }
       })
       .finally(() => {
-        if (!cancelled) setIsLoadingOwner(false);
+        if (isCurrent()) setIsLoadingOwner(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, [name]);
 
   useEffect(() => {
+    setOpen(false);
     setOwner(null);
+    setOwnerError(null);
+    setIsLoadingOwner(false);
     if (!isSignedIn || isOwnName) return;
-    return loadOwner();
+    loadOwner();
+    return () => {
+      lookupIdRef.current += 1;
+    };
   }, [isSignedIn, isOwnName, loadOwner]);
 
   const amount =
