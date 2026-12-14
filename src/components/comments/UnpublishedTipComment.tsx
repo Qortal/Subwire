@@ -58,7 +58,7 @@ export function UnpublishedTipComment({
         borderStyle: 'dashed',
         borderColor: alpha(theme.palette.primary.main, 0.5),
         '@keyframes tipCommentGlow': {
-          from: { backgroundColor: alpha(theme.palette.primary.main, 0.3) },
+          from: { backgroundColor: alpha(theme.palette.primary.main, 0.32) },
           to: { backgroundColor: alpha(theme.palette.primary.main, 0.12) },
         },
         ...(glowing ? { animation: 'tipCommentGlow 2s ease-out' } : {}),

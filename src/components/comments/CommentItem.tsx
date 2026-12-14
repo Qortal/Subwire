@@ -448,9 +448,13 @@ export function CommentItem({
           },
           opacity: pending === 'sending' ? 0.6 : 1,
           transition: 'opacity 0.2s ease',
+          // A tipped comment rests tinted: it glows from further up.
           '@keyframes commentGlow': {
             from: {
-              backgroundColor: alpha(theme.palette.primary.main, 0.2),
+              backgroundColor: alpha(
+                theme.palette.primary.main,
+                tinted ? 0.32 : 0.2
+              ),
             },
             to: {
               backgroundColor: tinted
