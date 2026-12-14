@@ -8,10 +8,50 @@ declare const qortalRequest: (
 // Start loading a little before the card scrolls into view
 const ROOT_MARGIN = '300px 0px';
 
-// Covers already looked up this session: the data URL, or null for none.
-// Only the cover is kept, not the article.
+// Covers already looked up this session: a small data URL, or null for none.
+// Only a downscaled cover is kept, not the article, and only the latest few.
+const MAX_COVERS = 60;
 const covers = new Map<string, string | null>();
+// Lookups still in flight, so each article is fetched once
 const requests = new Map<string, Promise<string | null>>();
+
+// Wide enough for a blurred card background
+const THUMB_WIDTH = 400;
+
+const remember = (key: string, url: string | null) => {
+  covers.delete(key);
+  covers.set(key, url);
+  // A Map keeps insertion order, so the first key is the oldest
+  while (covers.size > MAX_COVERS) {
+    covers.delete(covers.keys().next().value as string);
+  }
+};
+
+/**
+ * Redraws a cover at most THUMB_WIDTH wide, so the session keeps a few KB per
+ * card instead of the full image. Falls back to the original if that fails.
+ */
+const downscale = async (src: string): Promise<string> => {
+  try {
+    const image = new Image();
+    image.src = src;
+    await image.decode();
+    if (image.naturalWidth <= THUMB_WIDTH) return src;
+    const canvas = document.createElement('canvas');
+    canvas.width = THUMB_WIDTH;
+    canvas.height = Math.max(
+      1,
+      Math.round((image.naturalHeight * THUMB_WIDTH) / image.naturalWidth)
+    );
+    const context = canvas.getContext('2d');
+    if (!context) return src;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const thumb = canvas.toDataURL('image/webp', 0.7);
+    return thumb.length < src.length ? thumb : src;
+  } catch {
+    return src;
+  }
+};
 
 const coverKey = (name: string, identifier: string) => `${name}/${identifier}`;
 
@@ -46,14 +86,15 @@ const loadCover = (
         const cover = parseArticle(response)?.coverImage as
           | { src?: unknown }
           | undefined;
-        return typeof cover?.src === 'string'
-          ? (ensureImageDataUrl(cover.src) ?? null)
-          : null;
+        const src =
+          typeof cover?.src === 'string' ? ensureImageDataUrl(cover.src) : null;
+        return src ? downscale(src) : null;
       })
       // A failed fetch counts as no cover, and isn't tried again
       .catch(() => null)
       .then((url) => {
-        covers.set(key, url);
+        remember(key, url);
+        requests.delete(key);
         return url;
       });
     requests.set(key, request);
@@ -63,7 +104,7 @@ const loadCover = (
 
 /**
  * An article's cover image, fetched once the element is near the viewport.
- * Each article is fetched at most once per session.
+ * Each article is fetched once, and its cover kept among the latest few.
  *
  * @param name - The article's author
  * @param identifier - The article's identifier
