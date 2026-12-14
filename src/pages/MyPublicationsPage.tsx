@@ -71,6 +71,7 @@ export const MyPublicationsPage = () => {
     useState<PublicationToDelete | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [detailsLoadFailed, setDetailsLoadFailed] = useState(false);
   const [resources, setResources] = useState<QortalMetadata[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const isLoadingProfile = useAtomValue(isLoadingProfileAtom);
@@ -174,7 +175,7 @@ export const MyPublicationsPage = () => {
     isLoadingProfile,
   ]);
 
-  const handleDeleteConfirm = async () => {
+  const handleDeleteConfirm = async (postOnly = false) => {
     if (!selectedArticle || !lists) return;
 
     const { metadata } = selectedArticle;
@@ -185,6 +186,11 @@ export const MyPublicationsPage = () => {
       // Same as the article page: also deletes attached video and audio
       const articleData =
         selectedArticle.data ?? (await loadArticleJson(metadata));
+      if (!articleData && !postOnly) {
+        // Without the post's details its media can't be found, so ask first
+        setDetailsLoadFailed(true);
+        return;
+      }
       await deleteArticle(
         metadata,
         articleData ?? ({} as Article),
@@ -194,6 +200,7 @@ export const MyPublicationsPage = () => {
       showSuccess('Article deleted successfully');
       setDeleteDialogOpen(false);
       setSelectedArticle(null);
+      setDetailsLoadFailed(false);
 
       // Core may still list it for a while, so drop it here instead of refetching
       markPublicationDeleted(metadata);
@@ -216,6 +223,7 @@ export const MyPublicationsPage = () => {
     if (deletingId) return;
     setDeleteDialogOpen(false);
     setSelectedArticle(null);
+    setDetailsLoadFailed(false);
   };
 
   const handleCardClick = useCallback(
@@ -237,6 +245,7 @@ export const MyPublicationsPage = () => {
   const handleDeleteRequest = useCallback(
     (publication: PublicationToDelete) => {
       setSelectedArticle(publication);
+      setDetailsLoadFailed(false);
       setDeleteDialogOpen(true);
     },
     []
@@ -354,13 +363,36 @@ export const MyPublicationsPage = () => {
             Any video or audio attached to it will be deleted too. This action
             cannot be undone.
           </Typography>
+          {detailsLoadFailed && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              We couldn't load this post's details, so any video or audio
+              attached to it can't be found. You can try again, or delete just
+              the post and leave its video or audio published.
+            </Alert>
+          )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions
+          sx={{
+            flexWrap: 'wrap',
+            gap: 1,
+            '& > :not(style) ~ :not(style)': { ml: 0 },
+            '& .MuiButton-root': { whiteSpace: 'nowrap' },
+          }}
+        >
           <Button onClick={handleDeleteCancel} disabled={!!deletingId}>
             Cancel
           </Button>
+          {detailsLoadFailed && (
+            <Button
+              onClick={() => handleDeleteConfirm(true)}
+              color="error"
+              disabled={!!deletingId}
+            >
+              Delete post only
+            </Button>
+          )}
           <Button
-            onClick={handleDeleteConfirm}
+            onClick={() => handleDeleteConfirm()}
             color="error"
             variant="contained"
             disabled={!!deletingId}
@@ -368,7 +400,11 @@ export const MyPublicationsPage = () => {
               deletingId ? <CircularProgress size={16} /> : <DeleteIcon />
             }
           >
-            {deletingId ? 'Deleting...' : 'Delete'}
+            {deletingId
+              ? 'Deleting...'
+              : detailsLoadFailed
+                ? 'Try again'
+                : 'Delete'}
           </Button>
         </DialogActions>
       </Dialog>
