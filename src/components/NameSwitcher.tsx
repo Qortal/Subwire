@@ -82,6 +82,7 @@ export function NameSwitcher() {
   const setIsLoadingUserNames = useSetAtom(isLoadingUserNamesAtom);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const menuActionRef = useRef<PopoverActions>(null);
+  const menuPaperRef = useRef<HTMLDivElement>(null);
   const [isSwitching, setIsSwitching] = useState(false);
   const menuOpen = Boolean(anchorEl);
 
@@ -123,11 +124,21 @@ export function NameSwitcher() {
     setAnchorEl(null);
   };
 
-  // The menu opens above the button: when the list grows or shrinks, move it
-  // so it stays attached to the button.
-  const updateMenuPosition = useCallback(() => {
-    menuActionRef.current?.updatePosition();
+  // The menu opens above the button and keeps the tallest height it has had
+  // while open. Searching only shrinks the list, and a shorter menu would
+  // move its top, with the search field, down on every keystroke. When the
+  // list grows (names loaded), the menu moves to stay attached to the button.
+  const lockMenuHeight = useCallback(() => {
+    const paper = menuPaperRef.current;
+    if (paper) {
+      paper.style.minHeight = `min(${paper.offsetHeight}px, calc(100% - 32px))`;
+    }
   }, []);
+
+  const updateMenuPosition = useCallback(() => {
+    lockMenuHeight();
+    menuActionRef.current?.updatePosition();
+  }, [lockMenuHeight]);
 
   const handleNameSwitch = async (name: string) => {
     if (!switchName || name === auth?.name) {
@@ -325,6 +336,7 @@ export function NameSwitcher() {
         open={menuOpen}
         onClose={handleMenuClose}
         action={menuActionRef}
+        TransitionProps={{ onEntering: lockMenuHeight }}
         anchorOrigin={{
           vertical: 'top',
           horizontal: 'center',
@@ -334,6 +346,7 @@ export function NameSwitcher() {
           horizontal: 'center',
         }}
         PaperProps={{
+          ref: menuPaperRef,
           sx: {
             borderRadius: '10px',
             boxShadow: (theme) =>
