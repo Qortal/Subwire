@@ -4,6 +4,15 @@ import { atomWithStorage } from 'jotai/utils';
 /** Discover's tabs, in order. The index is what gets stored. */
 export const DISCOVER_TABS = ['All', 'Only public', 'Your Subscriptions'];
 
+/** How a link names each tab (`/discover?tab=public`), in the same order. */
+const DISCOVER_TAB_PARAMS = ['all', 'public', 'subscriptions'];
+
+/** The tab a link names, or null. */
+export const linkedDiscoverTab = (param: string | null) => {
+  const index = param ? DISCOVER_TAB_PARAMS.indexOf(param) : -1;
+  return index >= 0 ? index : null;
+};
+
 // Remembers the tab last chosen on Discover; Settings changes it too
 export const discoverSelectedTabAtom = atomWithStorage<number>(
   'discover_page_selected_tab',

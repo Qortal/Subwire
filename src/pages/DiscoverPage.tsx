@@ -52,6 +52,7 @@ import {
   DiscoverSort,
   discoverSelectedTabAtom as selectedTabAtom,
   isDiscoverSort,
+  linkedDiscoverTab,
 } from '../state/global/discover';
 import { useDiscoverSort } from '../hooks/useDiscoverSort';
 
@@ -124,27 +125,38 @@ export const DiscoverPage = () => {
   const showWriters = searchIndex
     ? activeWriters.length > 0
     : searchIndexStatus !== 'error';
-  const [selectedTab, setSelectedTab] = useAtom(selectedTabAtom);
+  const [storedTab, storeTab] = useAtom(selectedTabAtom);
   const [storedSort, storeSort] = useDiscoverSort();
-  // A link (Home's "See all" under Trending) can open Discover in an order
-  // for this visit; choosing one here stores it and drops the link's
+  // A link (Home's "See all" under Trending) can open Discover on a tab and
+  // in an order for this visit; choosing one here stores it and drops the
+  // link's
   const [searchParams, setSearchParams] = useSearchParams();
+  const linkedTab = linkedDiscoverTab(searchParams.get('tab'));
+  const selectedTab = linkedTab ?? storedTab;
   const linkedSort = searchParams.get('sort');
   const sort = isDiscoverSort(linkedSort) ? linkedSort : storedSort;
+  const dropLinked = useCallback(
+    (name: 'tab' | 'sort') => {
+      setSearchParams(
+        (params) => {
+          params.delete(name);
+          return params;
+        },
+        { replace: true }
+      );
+    },
+    [setSearchParams]
+  );
+  const changeTab = (next: number) => {
+    storeTab(next);
+    if (searchParams.has('tab')) dropLinked('tab');
+  };
   const changeSort = useCallback(
     (next: DiscoverSort) => {
       storeSort(next);
-      if (linkedSort !== null) {
-        setSearchParams(
-          (params) => {
-            params.delete('sort');
-            return params;
-          },
-          { replace: true }
-        );
-      }
+      if (linkedSort !== null) dropLinked('sort');
     },
-    [storeSort, linkedSort, setSearchParams]
+    [storeSort, linkedSort, dropLinked]
   );
   const showNewest = useCallback(() => changeSort('newest'), [changeSort]);
   const [searchPrefix, setSearchPrefix] = useState<string | null>(null);
@@ -417,7 +429,7 @@ export const DiscoverPage = () => {
           <Tabs
             value={selectedTab}
             onChange={(_, newValue) => {
-              setSelectedTab(newValue);
+              changeTab(newValue);
             }}
             variant="scrollable"
             scrollButtons="auto"

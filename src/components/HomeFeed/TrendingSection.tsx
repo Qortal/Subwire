@@ -234,7 +234,8 @@ export const TrendingSection = ({
           : 'Most liked and discussed lately'
       }
       actionLabel="See all"
-      onAction={() => navigate('/discover?sort=trending')}
+      // The same public publications as here, in the same order
+      onAction={() => navigate('/discover?tab=public&sort=trending')}
     >
       {status === 'error' ? (
         <Box
