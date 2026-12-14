@@ -7,13 +7,15 @@ const EDITED_THRESHOLD_MS = 60 * 60 * 1000;
 /**
  * Drops Markdown emphasis markers (`**bold**`, `__bold__`, `*it*`, `_it_`)
  * so a subtitle written with them reads as plain text on a card. Underscores
- * inside words, like snake_case, are kept.
+ * inside words, like snake_case, are kept. A lone `**` or `__` that opens a
+ * word but is never closed, as in a subtitle cut short, is dropped too.
  */
 export function stripInlineMarkdown(text: string | undefined) {
   if (!text) return text;
   return text
     .replace(/(\*\*|__)(\S(?:.*?\S)?)\1/g, '$2')
-    .replace(/(^|[^\w*])([*_])(\S(?:.*?\S)?)\2(?![\w*])/g, '$1$3');
+    .replace(/(^|[^\w*])([*_])(\S(?:.*?\S)?)\2(?![\w*])/g, '$1$3')
+    .replace(/(^|\s)(\*\*|__)(?=\S)(?![\s\S]*\2)/g, '$1');
 }
 
 /** Minutes needed to read a Markdown body, at least 1. */
