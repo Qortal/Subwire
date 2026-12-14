@@ -37,6 +37,7 @@ import {
 import { ArticleCard } from '../components/ArticleCard';
 import { LoaderState, LoaderItem } from '../components/LoaderState';
 import { useFetchProfile } from '../hooks/useFetchProfile';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import {
   ENTITY_ROOT,
   ENTITY_ARTICLE,
@@ -267,6 +268,7 @@ export const DiscoverPage = () => {
 
   // Access group data from atoms
   const isLoadingGroupOwnerNames = useAtomValue(isLoadingGroupOwnerNamesAtom);
+  const isAccountLoading = useIsAccountLoading();
   const groupOwnerNames = useAtomValue(groupOwnerPrimaryNamesAtom);
   const memberGroups = useAtomValue(mySubscriptionGroupsAtom);
   const [primaryNamesGroup, setPrimaryNamesGroup] = useState<string[] | null>(
@@ -811,7 +813,10 @@ export const DiscoverPage = () => {
                   !searchPrefix ||
                   !episodeSearchPrefix ||
                   !groupEpisodeSearchPrefixes ||
-                  !groupArticleSearchPrefixes
+                  !groupArticleSearchPrefixes ||
+                  // Tabs with subscription content wait for the account's groups
+                  (selectedTab !== 1 &&
+                    (isAccountLoading || isLoadingGroupOwnerNames))
                 }
                 retryAttempts={3}
                 listName={`${tabs[selectedTab].toUpperCase().replace(/\s+/g, '_')}_ARTICLES`}

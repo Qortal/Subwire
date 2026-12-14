@@ -1,6 +1,7 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { AppWrapper } from '../AppWrapper';
 import { Layout } from '../components/Layout';
+import { AccountGate } from '../components/AccountGate';
 import {
   HomePage,
   DiscoverPage,
@@ -38,19 +39,35 @@ export function Routes() {
               },
               {
                 path: 'edit/:name/:identifier',
-                element: <EditArticlePage />,
+                element: (
+                  <AccountGate>
+                    <EditArticlePage />
+                  </AccountGate>
+                ),
               },
               {
                 path: 'my-publications',
-                element: <MyPublicationsPage />,
+                element: (
+                  <AccountGate>
+                    <MyPublicationsPage />
+                  </AccountGate>
+                ),
               },
               {
                 path: 'write',
-                element: <PostTypeSelectionPage />,
+                element: (
+                  <AccountGate>
+                    <PostTypeSelectionPage />
+                  </AccountGate>
+                ),
               },
               {
                 path: 'write/:type',
-                element: <WritePage />,
+                element: (
+                  <AccountGate>
+                    <WritePage />
+                  </AccountGate>
+                ),
               },
             ],
           },

@@ -14,6 +14,7 @@ import { LazyImage } from './LazyImage';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
@@ -122,6 +123,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
   const location = useLocation();
   const { auth } = useGlobal();
   const ownedGroupsMap = useAtomValue(ownedGroupsMapAtom);
+  const isAccountLoading = useIsAccountLoading();
 
   // ALL hooks must be called before any early returns (React Rules of Hooks)
   // Decrypt encrypted content inside the component (like example-app does)
@@ -137,7 +139,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
     ? ownedGroupsMap && data?.groupId
       ? ownedGroupsMap.has(data.groupId)
       : false
-    : auth?.name && qortalMetadata?.name
+    : !isAccountLoading && auth?.name && qortalMetadata?.name
       ? auth.name === qortalMetadata.name
       : false;
 

@@ -55,6 +55,7 @@ import { useHasLiked } from '../hooks/useHasLiked';
 import { useLikeCount } from '../hooks/useLikeCount';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
@@ -436,11 +437,13 @@ export const ArticlePage = () => {
     identifier: identifier || '',
   });
 
-  // Use the like hooks
-  const { hasLiked, isLoading: isLikeLoading } = useHasLiked(
+  // Use the like hooks (the like check waits until the account's name is known)
+  const isAccountLoading = useIsAccountLoading();
+  const { hasLiked, isLoading: isLikeCheckLoading } = useHasLiked(
     identifier || '',
-    !!identifier
+    !!identifier && !isAccountLoading
   );
+  const isLikeLoading = isLikeCheckLoading || isAccountLoading;
   const likeCount = useLikeCount(identifier || '', !!identifier);
 
   const articleData = resource?.data as ArticleData | undefined;
@@ -536,7 +539,7 @@ export const ArticlePage = () => {
     useAudioMetadata(audioFiles, articleData?.groupId);
 
   // Check if current user is the author
-  const isAuthor = auth?.name === name;
+  const isAuthor = !isAccountLoading && auth?.name === name;
 
   // Disable like button if user is not logged in or is the article author (can't like your own article)
   const cannotLike = !auth?.name || auth?.name === name;
