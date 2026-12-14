@@ -1023,13 +1023,9 @@ export const ArticlePage = () => {
                 />
               </VideoPlayerContainer>
             )}
-          {videosWithMetadata[0]?.metadata?.fileSize && (
+          {(videosWithMetadata[0]?.metadata?.fileSize ?? 0) > 0 && (
             <Box sx={{ mt: 1, textAlign: 'center' }}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontSize: '18px' }}
-              >
+              <Typography variant="caption" color="text.secondary">
                 File size:{' '}
                 {formatBytes(videosWithMetadata[0].metadata.fileSize)}
               </Typography>
@@ -1059,13 +1055,9 @@ export const ArticlePage = () => {
                 />
               </Box>
             )}
-          {audiosWithMetadata[0]?.metadata?.fileSize && (
+          {(audiosWithMetadata[0]?.metadata?.fileSize ?? 0) > 0 && (
             <Box sx={{ mt: 1, textAlign: 'center' }}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontSize: '18px' }}
-              >
+              <Typography variant="caption" color="text.secondary">
                 File size:{' '}
                 {formatBytes(audiosWithMetadata[0].metadata.fileSize)}
               </Typography>

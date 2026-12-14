@@ -363,13 +363,15 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
             <>
               <AudioIcon sx={{ fontSize: 16 }} />
               <Box sx={{ marginLeft: '5px' }}>Audio</Box>
-              {audioFileSize && <span>{formatBytes(audioFileSize)}</span>}
+              {!!audioFileSize && audioFileSize > 0 && (
+                <span>{formatBytes(audioFileSize)}</span>
+              )}
             </>
           ) : (
             <>
               <VideoIcon sx={{ fontSize: 16 }} />
               <span>Video</span>
-              {videoFileSize && (
+              {!!videoFileSize && videoFileSize > 0 && (
                 <Box sx={{ marginLeft: '5px' }}>
                   {formatBytes(videoFileSize)}
                 </Box>

@@ -304,7 +304,7 @@ export function AudioPlayerDisplay({
                 <Typography variant="body1" fontWeight={600}>
                   {articleTitle}
                 </Typography>
-                {audioMetadata.duration && (
+                {!!audioMetadata.duration && audioMetadata.duration > 0 && (
                   <Chip
                     label={formatTime(audioMetadata.duration)}
                     size="small"
