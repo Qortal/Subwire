@@ -19,6 +19,7 @@ import { formatBytes } from '../utils/videoUtils';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { LazyAvatar } from './LazyAvatar';
 import { ownedGroupsMapAtom } from '../state/global/profile';
+import { CommentCount } from './comments/CommentCount';
 
 const StyledCard = styled(Card)(({ theme }) => ({
   display: 'flex',
@@ -525,6 +526,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
               }}
             >
               {timeAgo}
+              <CommentCount article={isEncrypted ? null : qortalMetadata} />
             </Typography>
           </Box>
         </AuthorSection>
