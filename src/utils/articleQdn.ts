@@ -108,6 +108,9 @@ export function extractImageReferences(content: string): string[] {
   return matches;
 }
 
+/** Images inserted in the editor and not yet published. */
+export const DRAFT_IMAGE_PREFIX = 'subwire-draft-image://';
+
 /**
  * Process images from markdown content
  * Extracts images, compresses them, and replaces blob URLs with permanent references
