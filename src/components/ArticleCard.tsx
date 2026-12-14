@@ -111,6 +111,18 @@ const publisherMenuSx = {
   },
 } as const;
 
+// Hover devices show the menu button on hover or focus; touch always shows it
+const badgeBesideMenuSx = {
+  right: 48,
+  '@media (hover: hover)': {
+    right: 12,
+    transition: 'right 0.15s ease',
+    '*:hover > &, *:focus-within > &, *:has([aria-expanded="true"]) > &': {
+      right: 48,
+    },
+  },
+} as const;
+
 const publisherMenuButtonSx = {
   width: 30,
   height: 30,
@@ -347,7 +359,9 @@ export const ArticleCard = ({
           sx={{
             position: 'absolute',
             top: 12,
-            right: showsPublisherMenu ? 48 : 12,
+            right: 12,
+            // Make room for the menu button only while it shows
+            ...(showsPublisherMenu && badgeBesideMenuSx),
             backgroundColor: isOwnedPublication ? '#29B6F6' : 'rgba(255, 193, 7, 0.9)',
             backdropFilter: 'blur(4px)',
             borderRadius: '8px',
