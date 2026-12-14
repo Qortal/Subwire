@@ -348,6 +348,48 @@ function emojiText(img: Element): string | null {
   return /emoji/i.test(img.getAttribute('class') || '') ? alt : null;
 }
 
+// Lazy-loading pages keep the real picture's address in one of these until
+// it scrolls into view; src holds a blank or blurred stand-in.
+const LAZY_SOURCES = [
+  'data-src',
+  'data-lazy-src',
+  'data-original',
+  'data-srcset',
+  'data-lazy-srcset',
+];
+
+// A spacer: a GIF or PNG of 2×2 pixels or less, or an SVG with nothing in it.
+function isBlankImage(src: string): boolean {
+  const m = /^data:image\/(gif|png|svg\+xml)(;base64)?,(.*)$/is.exec(src);
+  if (!m) return false;
+  try {
+    const type = m[1].toLowerCase();
+    if (type === 'svg+xml') {
+      const svg = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+      return /^\s*(<\?xml[^>]*>\s*)?<svg\b[^>]*?(\/>|>\s*<\/svg>)\s*$/i.test(
+        svg
+      );
+    }
+    if (!m[2]) return false;
+    const b = atob(m[3].slice(0, 40));
+    const at = (i: number) => b.charCodeAt(i);
+    const be32 = (i: number) =>
+      ((at(i) << 24) | (at(i + 1) << 16) | (at(i + 2) << 8) | at(i + 3)) >>> 0;
+    // GIF: little-endian width and height at 6; PNG: big-endian at 16.
+    const [w, h] =
+      type === 'gif'
+        ? b.startsWith('GIF8') && b.length >= 10
+          ? [at(6) | (at(7) << 8), at(8) | (at(9) << 8)]
+          : [Infinity, Infinity]
+        : b.startsWith('\x89PNG') && b.length >= 24
+          ? [be32(16), be32(20)]
+          : [Infinity, Infinity];
+    return w <= 2 && h <= 2;
+  } catch {
+    return false;
+  }
+}
+
 function dropRemoteImages(doc: Document): number {
   let dropped = 0;
   doc.body.querySelectorAll('img').forEach((img) => {
@@ -357,6 +399,14 @@ function dropRemoteImages(doc: Document): number {
       return;
     }
     const src = img.getAttribute('src') || '';
+    // The real picture of a lazy-loading page is on the web; a spacer is
+    // not a picture at all.
+    const lazy = LAZY_SOURCES.some((a) => img.hasAttribute(a));
+    if ((lazy && (!src || /^data:/i.test(src))) || isBlankImage(src)) {
+      if (lazy) dropped++;
+      img.remove();
+      return;
+    }
     if (/^data:image\//i.test(src) || /^blob:/i.test(src)) return;
     if (src && !/^data:/i.test(src)) dropped++;
     img.remove();
