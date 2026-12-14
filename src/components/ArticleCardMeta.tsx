@@ -26,9 +26,13 @@ interface ArticleCardMetaProps {
   type?: 'essay' | 'episode';
   content?: string;
   media?: CardMedia[];
-  // Keeps the text clear of the media badge in the card's corner.
+  // Keeps the text clear of the media badge in the card's bottom corner.
   reserveRight?: boolean;
 }
+
+// Room for the Video/Audio badge (up to about 160px wide with its size,
+// 31px high, 12px from the card's corner), past the card's own padding.
+const BADGE_SPACE = { width: 160, height: 28 };
 
 /**
  * The card's small print: "Essay · 6 min read · 3 days ago · edited · ♡ 4".
@@ -98,7 +102,6 @@ export const ArticleCardMeta = ({
         columnGap: 0.5,
         fontSize: '0.75rem',
         whiteSpace: 'nowrap',
-        pr: reserveRight ? '115px' : 0,
       }}
     >
       {items.map((item, index) => (
@@ -107,6 +110,16 @@ export const ArticleCardMeta = ({
           {item}
         </Fragment>
       ))}
+      {reserveRight && (
+        // Holds the badge's place on the last row. When the text leaves too
+        // little room, it wraps to a row of its own below the text, however
+        // wide the badge is with its file size.
+        <Box
+          component="span"
+          aria-hidden="true"
+          sx={{ width: BADGE_SPACE.width, height: BADGE_SPACE.height }}
+        />
+      )}
     </Typography>
   );
 };
