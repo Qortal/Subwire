@@ -49,6 +49,13 @@ const SUBSCRIPTION_EPISODE_NOTIFICATION_MESSAGE: NotificationMessage = {
   zh: '你有一集新的订阅内容',
 };
 
+// Keep the current array when the new one holds the same prefixes, so pages
+// using it don't re-render or reload their lists for nothing.
+const keepIfSame =
+  (next: string[]) =>
+  (prev: string[] | null): string[] =>
+    prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+
 /**
  * Global hook: builds subscription search prefixes into atoms and, when
  * notification permission is granted, registers NOTIFICATION_ADD for
@@ -73,40 +80,27 @@ export function useSubscriptionNotificationRegistration() {
     groupEpisodeSearchPrefixesAtom
   );
 
-  // Track previous values to detect when they actually change
-  const prevMemberGroupsRef = useRef<string>('');
-  const prevGroupArticlePrefixesRef = useRef<string>('');
-  const prevGroupEpisodePrefixesRef = useRef<string>('');
-  
+  // The member group ids as a string, so the effect below re-runs when the
+  // groups really change, not when a new Map holds the same ids
+  const memberGroupIdsKey = memberGroups
+    ? JSON.stringify(Array.from(memberGroups.keys()))
+    : null;
+
   // Build group subscription prefixes and store in global atoms
   useEffect(() => {
     if (
       isLoadingGroupOwnerNames ||
       !identifierOperations ||
-      memberGroups === null
+      memberGroupIdsKey === null
     ) {
       return;
     }
 
-    const groupIds = Array.from(memberGroups.keys());
-    const groupIdsString = JSON.stringify(groupIds);
-    
-    // Only rebuild if groupIds actually changed
-    if (groupIdsString === prevMemberGroupsRef.current) {
-      return;
-    }
-    
-    prevMemberGroupsRef.current = groupIdsString;
-    
+    const groupIds: number[] = JSON.parse(memberGroupIdsKey);
+
     if (groupIds.length === 0) {
-      if (prevGroupArticlePrefixesRef.current !== '[]') {
-        prevGroupArticlePrefixesRef.current = '[]';
-        setGroupArticleSearchPrefixes([]);
-      }
-      if (prevGroupEpisodePrefixesRef.current !== '[]') {
-        prevGroupEpisodePrefixesRef.current = '[]';
-        setGroupEpisodeSearchPrefixes([]);
-      }
+      setGroupArticleSearchPrefixes(keepIfSame([]));
+      setGroupEpisodeSearchPrefixes(keepIfSame([]));
       return;
     }
     let cancelled = false;
@@ -122,12 +116,7 @@ export function useSubscriptionNotificationRegistration() {
           )
         );
         if (cancelled) return;
-        
-        const articlePrefixesString = JSON.stringify(groupArticlePrefixes);
-        if (articlePrefixesString !== prevGroupArticlePrefixesRef.current) {
-          prevGroupArticlePrefixesRef.current = articlePrefixesString;
-          setGroupArticleSearchPrefixes(groupArticlePrefixes);
-        }
+        setGroupArticleSearchPrefixes(keepIfSame(groupArticlePrefixes));
 
         const groupEpisodePrefixes = await Promise.all(
           groupIds.map((groupId) =>
@@ -139,12 +128,7 @@ export function useSubscriptionNotificationRegistration() {
           )
         );
         if (cancelled) return;
-        
-        const episodePrefixesString = JSON.stringify(groupEpisodePrefixes);
-        if (episodePrefixesString !== prevGroupEpisodePrefixesRef.current) {
-          prevGroupEpisodePrefixesRef.current = episodePrefixesString;
-          setGroupEpisodeSearchPrefixes(groupEpisodePrefixes);
-        }
+        setGroupEpisodeSearchPrefixes(keepIfSame(groupEpisodePrefixes));
       } catch (err) {
         console.error('Failed to build subscription prefixes:', err);
         if (!cancelled) {
@@ -159,7 +143,7 @@ export function useSubscriptionNotificationRegistration() {
   }, [
     identifierOperations,
     isLoadingGroupOwnerNames,
-    memberGroups,
+    memberGroupIdsKey,
     setGroupArticleSearchPrefixes,
     setGroupEpisodeSearchPrefixes,
   ]);
@@ -179,12 +163,13 @@ export function useSubscriptionNotificationRegistration() {
       return;
     }
     
-    // Create a string representation of all dependencies to detect actual changes
+    // Compare the actual groups, owner names and prefixes, so switching
+    // account or group re-registers even when the counts stay the same
     const currentValues = JSON.stringify({
-      memberGroupsSize: memberGroups.size,
-      primaryNamesGroupLength: primaryNamesGroup.length,
-      groupArticleSearchPrefixesLength: groupArticleSearchPrefixes.length,
-      groupEpisodeSearchPrefixesLength: groupEpisodeSearchPrefixes.length,
+      groupIds: Array.from(memberGroups.keys()),
+      primaryNamesGroup,
+      groupArticleSearchPrefixes,
+      groupEpisodeSearchPrefixes,
     });
     
     // Only register if values actually changed
