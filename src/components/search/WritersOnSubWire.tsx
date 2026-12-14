@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Avatar,
   Box,
   Button,
   Skeleton,
@@ -7,76 +8,345 @@ import {
   Theme,
   Typography,
 } from '@mui/material';
-import { ArrowForward } from '@mui/icons-material';
+import { alpha, keyframes } from '@mui/material/styles';
+import { ArrowForward, Favorite } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useIndexLikes } from '../../hooks/useIndexLikes';
 import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
-import { popularAuthors } from '../../utils/searchWriters';
+import {
+  avatarUrl,
+  fetchAvatarNames,
+  rankedAuthors,
+} from '../../utils/searchWriters';
 import { likesByWriter } from '../../utils/writerLikes';
-import { WriterChips } from './WriterResultCard';
+import type { AuthorStats } from '../../utils/searchIndex';
 import { WriterRankInfo } from '../writers/WriterRankInfo';
+import { rankColors } from '../writers/rankColors';
 
-const WRITER_CHIPS = 10;
-// Roughly the widths of real name chips, so the placeholder wraps like them.
-const WRITER_CHIP_WIDTHS = [128, 104, 150, 116, 96, 138, 112, 124, 100, 144];
+const TOP_WRITERS = 10;
+// Fewer than this fit on screen at once, so they stand still
+const MIN_TO_MOVE = 5;
+// How long one writer takes to pass, so the banner drifts at one speed
+const SECONDS_PER_WRITER = 4.5;
+const CARD_HEIGHT = 64;
+const GAP = 12;
 
-// One row that scrolls sideways on phones, like the card rows below it,
-// so the names don't push the page down
-const chipRowSx = {
-  flexWrap: { xs: 'nowrap', sm: 'wrap' },
-  overflowX: { xs: 'auto', sm: 'visible' },
-  // Edge to edge on phones, the chips still lined up with the text
-  mx: { xs: -2, sm: 0 },
-  px: { xs: 2, sm: 0 },
-  scrollbarWidth: 'none',
-  '&::-webkit-scrollbar': { display: 'none' },
-  '& > *': { flexShrink: 0 },
-} as const;
+// The track holds the writers twice, so moving it by half loops seamlessly
+const drift = keyframes`
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+`;
 
-const WriterChipsSkeleton = () => (
-  <Box sx={{ display: 'flex', gap: 1, ...chipRowSx }} aria-hidden>
-    {WRITER_CHIP_WIDTHS.slice(0, WRITER_CHIPS).map((width, i) => (
-      <Skeleton
-        key={i}
-        variant="rounded"
-        width={width}
-        height={32}
-        sx={{ borderRadius: '8px' }}
-      />
-    ))}
-  </Box>
-);
+// Fades the banner out at both ends instead of cutting the cards off
+const edgeFade =
+  'linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent 100%)';
 
-/** The quiet link at the end of the row, to every writer */
+interface TopWriter {
+  rank: number;
+  author: AuthorStats;
+  likes: number;
+}
+
+const posts = (a: AuthorStats) => a.essays + a.episodes + a.groupPosts;
+
+/** A writer in the banner: avatar in a ring of their rank's colour, the rank, name and likes */
+const WriterCard = ({
+  writer,
+  hasAvatar,
+  isCopy,
+}: {
+  writer: TopWriter;
+  hasAvatar: boolean;
+  /** The banner's second copy, for the loop: hidden from screen readers and Tab */
+  isCopy?: boolean;
+}) => {
+  const navigate = useNavigate();
+  const { rank, author, likes } = writer;
+  const count = posts(author);
+  const detail =
+    likes > 0
+      ? `${likes} ${likes === 1 ? 'like' : 'likes'}`
+      : `${count} ${count === 1 ? 'publication' : 'publications'}`;
+
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={() => navigate(`/author/${encodeURIComponent(author.name)}`)}
+      tabIndex={isCopy ? -1 : undefined}
+      aria-hidden={isCopy || undefined}
+      aria-label={
+        isCopy ? undefined : `Number ${rank}, ${author.name}, ${detail}`
+      }
+      sx={({ palette }) => {
+        const ring = rankColors(rank, palette.primary.main).bg;
+        return {
+          all: 'unset',
+          boxSizing: 'border-box',
+          cursor: 'pointer',
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1.25,
+          height: CARD_HEIGHT,
+          pl: 1,
+          pr: 2,
+          borderRadius: '18px',
+          border: `1px solid ${alpha(ring, rank <= 3 ? 0.55 : 0.28)}`,
+          background: `linear-gradient(135deg, ${alpha(ring, palette.mode === 'dark' ? 0.16 : 0.12)} 0%, ${alpha(palette.background.paper, 0)} 70%)`,
+          transition:
+            'transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease',
+          '&:hover, &:focus-visible': {
+            transform: 'translateY(-2px)',
+            borderColor: ring,
+            boxShadow: `0 6px 18px ${alpha(ring, 0.28)}`,
+          },
+          '&:focus-visible': {
+            outline: `2px solid ${palette.primary.main}`,
+            outlineOffset: 2,
+          },
+        };
+      }}
+    >
+      <Box sx={{ position: 'relative', flexShrink: 0 }}>
+        <Box
+          sx={({ palette }) => {
+            const ring = rankColors(rank, palette.primary.main).bg;
+            return {
+              p: '2px',
+              borderRadius: '50%',
+              background: `conic-gradient(from 210deg, ${ring}, ${alpha(ring, 0.35)}, ${ring})`,
+            };
+          }}
+        >
+          <Avatar
+            src={hasAvatar ? avatarUrl(author.name) : undefined}
+            alt=""
+            sx={({ palette }) => ({
+              width: 44,
+              height: 44,
+              fontSize: 18,
+              fontWeight: 700,
+              border: `2px solid ${palette.background.paper}`,
+            })}
+          >
+            {author.name.charAt(0).toUpperCase()}
+          </Avatar>
+        </Box>
+        <Box
+          aria-hidden
+          sx={({ palette }) => {
+            const { bg, fg } = rankColors(rank, palette.primary.main);
+            return {
+              position: 'absolute',
+              right: -6,
+              bottom: -4,
+              minWidth: 22,
+              height: 18,
+              px: 0.5,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 9,
+              bgcolor: bg,
+              color: fg,
+              fontSize: 10,
+              fontWeight: 800,
+              lineHeight: 1,
+              border: `2px solid ${palette.background.paper}`,
+            };
+          }}
+        >
+          #{rank}
+        </Box>
+      </Box>
+      <Box sx={{ minWidth: 0, textAlign: 'left' }}>
+        <Typography
+          noWrap
+          sx={{
+            fontSize: 14,
+            fontWeight: 700,
+            lineHeight: 1.3,
+            maxWidth: 150,
+            color: 'text.primary',
+          }}
+        >
+          {author.name}
+        </Typography>
+        <Typography
+          noWrap
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.5,
+            fontSize: 12,
+            lineHeight: 1.4,
+            color: 'text.secondary',
+          }}
+        >
+          {likes > 0 && (
+            <Favorite sx={{ fontSize: 12, color: 'error.main' }} aria-hidden />
+          )}
+          {detail}
+        </Typography>
+      </Box>
+    </Box>
+  );
+};
+
+/** The way to every writer, beside the banner */
 const SeeMoreWriters = () => {
   const navigate = useNavigate();
   return (
     <Button
-      size="small"
-      endIcon={<ArrowForward sx={{ fontSize: '16px !important' }} />}
       onClick={() => navigate('/writers')}
-      sx={{
-        height: 32,
-        px: 1.25,
-        borderRadius: '8px',
-        color: 'text.secondary',
-        fontWeight: 500,
+      endIcon={<ArrowForward />}
+      sx={({ palette }) => ({
+        flexShrink: 0,
+        height: CARD_HEIGHT,
+        px: { xs: 1.75, sm: 2.5 },
+        borderRadius: '18px',
         textTransform: 'none',
+        fontWeight: 700,
+        fontSize: { xs: 13, sm: 14 },
         whiteSpace: 'nowrap',
-        '&:hover': { color: 'primary.main' },
-      }}
+        color:
+          palette.mode === 'dark'
+            ? palette.primary.light
+            : palette.primary.dark,
+        bgcolor: alpha(palette.primary.main, 0.12),
+        border: `1px solid ${alpha(palette.primary.main, 0.35)}`,
+        '& .MuiButton-endIcon': { transition: 'transform 0.2s ease' },
+        '&:hover': {
+          bgcolor: alpha(palette.primary.main, 0.2),
+          borderColor: palette.primary.main,
+        },
+        '&:hover .MuiButton-endIcon': { transform: 'translateX(3px)' },
+      })}
     >
       See more
     </Button>
   );
 };
 
+/** The banner: the writers drifting sideways in a loop, still on hover or focus */
+const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
+  const [avatarNames, setAvatarNames] = useState<Set<string>>(new Set());
+  const key = useMemo(
+    () => writers.map((w) => w.author.name).join('\n'),
+    [writers]
+  );
+  const moves = writers.length >= MIN_TO_MOVE;
+
+  // Only names with an avatar get one, so the others show their letter
+  // instead of a broken image
+  useEffect(() => {
+    if (!key) return;
+    const ctrl = new AbortController();
+    fetchAvatarNames(key.split('\n'), ctrl.signal)
+      .then(setAvatarNames)
+      .catch(() => {
+        // Letters instead of avatars.
+      });
+    return () => ctrl.abort();
+  }, [key]);
+
+  const copy = (isCopy: boolean) => (
+    <Box
+      sx={{
+        display: 'flex',
+        gap: `${GAP}px`,
+        // The gap after the last card too, so both copies are the same width
+        pr: `${GAP}px`,
+        flexShrink: 0,
+        ...(isCopy && {
+          '@media (prefers-reduced-motion: reduce)': { display: 'none' },
+        }),
+      }}
+    >
+      {writers.map((writer) => (
+        <WriterCard
+          key={writer.author.name}
+          writer={writer}
+          hasAvatar={avatarNames.has(writer.author.name)}
+          isCopy={isCopy}
+        />
+      ))}
+    </Box>
+  );
+
+  return (
+    <Box
+      sx={{
+        flex: 1,
+        minWidth: 0,
+        // Room for the lift and shadow on hover
+        py: 1,
+        my: -1,
+        overflow: 'hidden',
+        maskImage: moves ? edgeFade : undefined,
+        WebkitMaskImage: moves ? edgeFade : undefined,
+        '&:hover .writers-track, &:focus-within .writers-track': {
+          animationPlayState: 'paused',
+        },
+        // Without motion, a row to scroll by hand
+        '@media (prefers-reduced-motion: reduce)': {
+          overflowX: 'auto',
+          maskImage: 'none',
+          WebkitMaskImage: 'none',
+          scrollbarWidth: 'none',
+          '&::-webkit-scrollbar': { display: 'none' },
+        },
+      }}
+    >
+      <Box
+        className="writers-track"
+        sx={{
+          display: 'flex',
+          width: 'max-content',
+          ...(moves && {
+            animation: `${drift} ${writers.length * SECONDS_PER_WRITER}s linear infinite`,
+            '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+          }),
+        }}
+      >
+        {copy(false)}
+        {moves && copy(true)}
+      </Box>
+    </Box>
+  );
+};
+
+const BannerSkeleton = () => (
+  <Box
+    aria-hidden
+    sx={{
+      display: 'flex',
+      gap: `${GAP}px`,
+      flex: 1,
+      minWidth: 0,
+      overflow: 'hidden',
+    }}
+  >
+    {[150, 170, 140, 160, 150, 170].map((width, i) => (
+      <Skeleton
+        key={i}
+        variant="rounded"
+        width={width}
+        height={CARD_HEIGHT}
+        sx={{ borderRadius: '18px', flexShrink: 0 }}
+      />
+    ))}
+  </Box>
+);
+
 /**
  * "Top 10 writers on SubWire": the most liked writers, by the likes their
- * publications got from other readers, each opening their page. It keeps its
- * space while the search index and the likes load, so what is below doesn't
- * jump and the names don't change places when the likes arrive, and leaves
- * itself out when there are none.
+ * publications got from other readers, as a banner that drifts sideways,
+ * each opening their page, with See more beside it. It keeps its space
+ * while the search index and the likes load, so what is below doesn't jump
+ * and the names don't change places when the likes arrive, and leaves itself
+ * out when there are none.
  */
 export const WritersOnSubWire = ({ sx }: { sx?: SxProps<Theme> }) => {
   const {
@@ -85,17 +355,22 @@ export const WritersOnSubWire = ({ sx }: { sx?: SxProps<Theme> }) => {
     likes,
     isLoading: isLoadingLikes,
   } = useIndexLikes();
-  const { hidden, isHidden } = useHiddenPublishers();
+  const { isHidden } = useHiddenPublishers();
   const writerLikes = useMemo(
     () => (searchIndex && likes ? likesByWriter(searchIndex, likes) : null),
     [searchIndex, likes]
   );
-  const writers = useMemo(
+  const writers = useMemo<TopWriter[]>(
     () =>
-      popularAuthors(searchIndex, writerLikes, WRITER_CHIPS + hidden.length)
-        .filter((author) => !isHidden(author.name))
-        .slice(0, WRITER_CHIPS),
-    [searchIndex, writerLikes, hidden.length, isHidden]
+      rankedAuthors(searchIndex, writerLikes)
+        .filter(({ author }) => !isHidden(author.name))
+        .slice(0, TOP_WRITERS)
+        .map(({ key, author }, index) => ({
+          rank: index + 1,
+          author,
+          likes: writerLikes?.get(key)?.likes ?? 0,
+        })),
+    [searchIndex, writerLikes, isHidden]
   );
   // Without likes (their search failed), the most active writers
   const isReady = !!searchIndex && !isLoadingLikes;
@@ -114,15 +389,12 @@ export const WritersOnSubWire = ({ sx }: { sx?: SxProps<Theme> }) => {
         </Typography>
         <WriterRankInfo size={15} />
       </Box>
-      {isReady ? (
-        <WriterChips
-          authors={writers}
-          rowSx={chipRowSx}
-          trailing={<SeeMoreWriters />}
-        />
-      ) : (
-        <WriterChipsSkeleton />
-      )}
+      <Box
+        sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 1.5 } }}
+      >
+        {isReady ? <WritersBanner writers={writers} /> : <BannerSkeleton />}
+        <SeeMoreWriters />
+      </Box>
     </Box>
   );
 };
