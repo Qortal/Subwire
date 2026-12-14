@@ -22,8 +22,8 @@ const byNewestFirst = (a: ArticleDraft, b: ArticleDraft) =>
 /**
  * Removes a draft from the list right away and shows a "Draft deleted · Undo"
  * snackbar. The draft is only removed from storage once the snackbar closes,
- * another draft is deleted, or the page is left, so Undo can simply put it
- * back in the list.
+ * another draft is deleted, or the page or app is left, so Undo can simply put
+ * it back in the list.
  */
 export function useDraftDeleteWithUndo(
   setDrafts: Dispatch<SetStateAction<ArticleDraft[]>>
@@ -73,8 +73,20 @@ export function useDraftDeleteWithUndo(
     [commitPending]
   );
 
-  // Leaving the page finishes a delete that is still waiting for Undo
-  useEffect(() => commitPending, [commitPending]);
+  // Leaving the page finishes a delete that is still waiting for Undo.
+  // Unmount cleanups don't run when the whole app is closed or reloaded,
+  // so pagehide covers that case.
+  useEffect(() => {
+    const onPageHide = () => {
+      commitPending();
+      setPending(null);
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      commitPending();
+    };
+  }, [commitPending]);
 
   const undoSnackbar = (
     <Snackbar
