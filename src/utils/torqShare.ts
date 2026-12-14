@@ -49,7 +49,8 @@ export interface TorqIdentifierOperations {
     publicSalt: string,
     entityType: string,
     parentId: string | null,
-    includeHash?: boolean
+    /** Keep false: true drops the unique part, so every post would share one identifier. */
+    noUniqueId?: boolean
   ) => Promise<string | null | undefined>;
   hashString: (
     value: string,
@@ -254,7 +255,7 @@ export async function publishTorqPost(p: {
     TORQ_PUBLIC_SALT,
     TORQ_ENTITY_POST,
     TORQ_ENTITY_ROOT,
-    false
+    false // noUniqueId: each post gets its own identifier
   );
   if (!identifier) throw new Error('Could not create the Torq post');
 
