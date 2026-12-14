@@ -305,7 +305,6 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
     <StyledCard
       onClick={handleClick}
       {...keyboardLinkProps(handleClick)}
-      aria-label={displayTitle}
       elevation={0}
     >
       {/* Media/Subscription indicator badges - positioned on card */}
