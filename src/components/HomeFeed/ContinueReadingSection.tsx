@@ -268,7 +268,10 @@ export const ContinueReadingSection = () => {
         open={undoOpen}
         autoHideDuration={undoHasFocus ? null : 6000}
         onClose={handleSnackbarClose}
-        onFocus={() => setUndoHasFocus(true)}
+        // Only keyboard focus holds it open; after a click it hides as usual
+        onFocus={(event) =>
+          setUndoHasFocus(event.target.matches(':focus-visible'))
+        }
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) {
             setUndoHasFocus(false);
