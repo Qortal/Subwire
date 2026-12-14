@@ -172,6 +172,12 @@ export const HomePage = () => {
   const { auth } = useGlobal();
   const isAccountLoading = useIsAccountLoading();
 
+  // Wait for the account before choosing between the landing page and the
+  // feed, so returning readers don't see the signed-out page flash first
+  if (isAccountLoading) {
+    return <PageFallback />;
+  }
+
   if (auth?.name) {
     return (
       <LoadErrorBoundary>
