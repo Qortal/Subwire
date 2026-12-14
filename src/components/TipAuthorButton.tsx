@@ -25,6 +25,7 @@ import {
   tipHashFn,
   tipRecordErrorMessage,
 } from '../utils/tipQdn';
+import { possessive } from '../utils/possessive';
 
 const PRESET_AMOUNTS = [1, 5, 10];
 const CUSTOM = 'custom';
@@ -369,16 +370,16 @@ export const TipAuthorButton = ({
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <CircularProgress size={14} />
                 <Typography variant="caption" color="text.secondary">
-                  Finding {name}&apos;s wallet…
+                  Finding {possessive(name)} wallet…
                 </Typography>
               </Box>
             ) : ownerError ? (
               <Typography variant="caption" color="error">
-                Couldn&apos;t find {name}&apos;s wallet. {ownerError}
+                Couldn&apos;t find {possessive(name)} wallet. {ownerError}
               </Typography>
             ) : owner ? (
               <Typography variant="caption" color="text.secondary">
-                Goes to {name}&apos;s wallet ({shortAddress(owner)}).{' '}
+                Goes to {possessive(name)} wallet ({shortAddress(owner)}).{' '}
                 {canRecord
                   ? 'Hub will ask you to confirm the payment (a small network fee applies), then a public note so your tip shows on this article.'
                   : 'Hub will ask you to confirm, and a small network fee applies.'}
