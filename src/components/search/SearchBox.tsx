@@ -26,6 +26,7 @@ import {
   recentSearchesAtom,
 } from '../../state/global/search';
 import { IndexedPublication } from '../../utils/searchIndex';
+import { parseSubwireLink } from '../../utils/searchText';
 import { WriterHit } from '../../utils/searchWriters';
 import { PubOption, WriterOption } from './SearchOptionRow';
 
@@ -277,7 +278,10 @@ export function SearchBox({
   ) => {
     if (value === null) return;
     if (typeof value === 'string') {
-      submit(value);
+      // A pasted SubWire link opens straight away, highlighted or not.
+      const link = parseSubwireLink(value);
+      if (link) go(`/publication/${link.name}/${link.identifier}`, true);
+      else submit(value);
       return;
     }
     switch (value.kind) {
