@@ -16,6 +16,7 @@ import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
+import { keyboardLinkProps } from '../utils/keyboardLink';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -41,6 +42,10 @@ const StyledCard = styled(Card)(({ theme }) => ({
         ? '0 8px 16px rgba(0, 0, 0, 0.1)'
         : '0 8px 16px rgba(0, 0, 0, 0.5)',
     borderColor: theme.palette.primary.main,
+  },
+  '&:focus-visible': {
+    outline: `2px solid ${theme.palette.primary.main}`,
+    outlineOffset: 2,
   },
   // Mobile: vertical layout (only on true mobile < 600px)
   [theme.breakpoints.down('sm')]: {
@@ -191,14 +196,15 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
       'ArticleCard: No data provided for',
       qortalMetadata.identifier
     );
+    const openPublication = () =>
+      navigate(
+        `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
+        { state: { from: location.pathname } }
+      );
     return (
       <StyledCard
-        onClick={() =>
-          navigate(
-            `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
-            { state: { from: location.pathname } }
-          )
-        }
+        onClick={openPublication}
+        {...keyboardLinkProps(openPublication)}
         elevation={0}
       >
         <CoverImageContainer>
@@ -296,7 +302,12 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
   const audioFileSize = audiosWithMetadata.length > 0 ? audiosWithMetadata[0].metadata.fileSize : undefined;
 
   return (
-    <StyledCard onClick={handleClick} elevation={0}>
+    <StyledCard
+      onClick={handleClick}
+      {...keyboardLinkProps(handleClick)}
+      aria-label={displayTitle}
+      elevation={0}
+    >
       {/* Media/Subscription indicator badges - positioned on card */}
       {(isEncrypted || isOwnedPublication) && (
         <Box

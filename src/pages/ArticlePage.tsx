@@ -6,6 +6,7 @@ import {
   Box,
   Avatar,
   IconButton,
+  type IconButtonProps,
   Button,
   CircularProgress,
   Dialog,
@@ -59,6 +60,7 @@ import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
+import { keyboardLinkProps } from '../utils/keyboardLink';
 
 declare const qortalRequest: (params: {
   action: string;
@@ -75,7 +77,9 @@ const MinimalHeader = styled(Box)(({ theme }) => ({
   zIndex: 100,
 }));
 
-const BackButton = styled(IconButton)(({ theme }) => ({
+const BackButton = styled((props: IconButtonProps) => (
+  <IconButton aria-label="Go back" {...props} />
+))(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
   boxShadow:
     theme.palette.mode === 'light'
@@ -864,8 +868,11 @@ export const ArticlePage = () => {
 
           {/* Author and Actions */}
           <AuthorSection>
-            <AuthorInfo onClick={() => navigate(`/author/${name}`)}>
-              <StyledAvatar src={avatarUrl}>
+            <AuthorInfo
+              onClick={() => navigate(`/author/${name}`)}
+              {...keyboardLinkProps(() => navigate(`/author/${name}`))}
+            >
+              <StyledAvatar src={avatarUrl} alt={name}>
                 {name?.[0]?.toUpperCase()}
               </StyledAvatar>
               <Box>
@@ -932,6 +939,7 @@ export const ArticlePage = () => {
               <IconButton
                 onClick={handleLike}
                 disabled={cannotLike || isLikeLoading}
+                aria-label={hasLiked ? 'Unlike' : 'Like'}
                 sx={{
                   color: hasLiked ? '#f91880' : 'white',
                   bgcolor: hasLiked
@@ -958,6 +966,7 @@ export const ArticlePage = () => {
               </IconButton>
               <IconButton
                 onClick={handleShare}
+                aria-label="Copy link"
                 sx={{
                   color: 'white',
                   bgcolor: 'rgba(255, 255, 255, 0.1)',
@@ -1185,6 +1194,7 @@ export const ArticlePage = () => {
                 <IconButton
                   onClick={handleLike}
                   disabled={cannotLike || isLikeLoading}
+                  aria-label={hasLiked ? 'Unlike' : 'Like'}
                   size="large"
                   sx={
                     hasLiked

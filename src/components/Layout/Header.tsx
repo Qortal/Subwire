@@ -364,6 +364,7 @@ export const Header = () => {
                   variant="outlined"
                   startIcon={<ExploreIcon />}
                   onClick={() => navigate('/discover')}
+                  aria-label="Explore"
                   sx={{
                     textTransform: 'none',
                     fontWeight: 600,
@@ -402,6 +403,7 @@ export const Header = () => {
                     startIcon={<EditIcon />}
                     onClick={handleWriteClick}
                     disabled={!auth?.name}
+                    aria-label="Start Writing"
                   >
                     <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
                       Start Writing
@@ -418,6 +420,7 @@ export const Header = () => {
                   variant="outlined"
                   startIcon={<ExploreIcon />}
                   onClick={() => navigate('/discover')}
+                  aria-label="Explore"
                   sx={{
                     textTransform: 'none',
                     fontWeight: 600,
@@ -443,6 +446,7 @@ export const Header = () => {
                     startIcon={<EditIcon />}
                     onClick={handleWriteClick}
                     disabled={!auth?.name}
+                    aria-label="Write"
                   >
                     <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
                       Write
@@ -450,7 +454,7 @@ export const Header = () => {
                   </WriteButton>
                 </span>
               </Tooltip>
-              <ProfileButton onClick={handleMenuOpen}>
+              <ProfileButton onClick={handleMenuOpen} aria-label="Account menu">
                 <Avatar
                   src={
                     auth?.name

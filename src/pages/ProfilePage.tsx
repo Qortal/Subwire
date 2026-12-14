@@ -718,7 +718,11 @@ export const ProfilePage = () => {
     <>
       {/* Minimal header with just home button */}
       <MinimalHeader>
-        <HomeButton onClick={() => navigate('/')} size="large">
+        <HomeButton
+          onClick={() => navigate('/')}
+          aria-label="Home"
+          size="large"
+        >
           <HomeIcon />
         </HomeButton>
       </MinimalHeader>
@@ -897,6 +901,7 @@ export const ProfilePage = () => {
                   </Button>
                   <IconButton
                     onClick={handleShare}
+                    aria-label="Copy profile link"
                     sx={{
                       color: 'white',
                       bgcolor: 'rgba(255, 255, 255, 0.2)',
@@ -1002,6 +1007,7 @@ export const ProfilePage = () => {
                 )}
                 <IconButton
                   onClick={handleShare}
+                  aria-label="Copy profile link"
                   sx={{
                     color: 'white',
                     bgcolor: 'rgba(255, 255, 255, 0.2)',
