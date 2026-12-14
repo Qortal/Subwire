@@ -1,4 +1,12 @@
-import { useState, useRef, useEffect } from 'react';
+import {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+  lazy,
+  Suspense,
+} from 'react';
 import { styled } from '@mui/material/styles';
 import {
   Container,
@@ -8,8 +16,6 @@ import {
   Button,
   IconButton,
   Paper,
-  Tabs,
-  Tab,
   Chip,
   CircularProgress,
   Alert,
@@ -23,18 +29,9 @@ import {
   DialogActions,
 } from '@mui/material';
 import {
-  FormatBold,
-  FormatItalic,
-  FormatUnderlined,
-  FormatListBulleted,
-  FormatListNumbered,
-  FormatQuote,
-  Code,
-  Image as ImageIcon,
   Publish,
   Save as SaveIcon,
-  Undo,
-  Redo,
+  Visibility as PreviewIcon,
   Close as CloseIcon,
   CloudUpload as UploadIcon,
   Videocam as VideocamIcon,
@@ -54,6 +51,7 @@ import {
 } from 'qapp-core';
 import {
   publishArticle,
+  compressImage,
   VideoMetadata,
   MediaAttachment,
 } from '../utils/articleQdn';
@@ -63,6 +61,7 @@ import {
   deleteDraft,
   generateDraftId,
   getDraft,
+  migrateLegacyDraft,
 } from '../utils/draftStorage';
 import { fileToBase64, base64ToFile } from '../utils/mapHelpers';
 import { useAtomValue } from 'jotai';
@@ -79,7 +78,19 @@ import {
   publishQuitterPost,
 } from '../utils/quitterQdn';
 import quitterLogo from '../assets/quitter.webp';
-import { marked } from 'marked';
+import type { ArticleEditorHandle } from '../components/ArticleEditor/ArticleEditor';
+import { EditorSkeleton } from '../components/ArticleEditor/EditorSkeleton';
+import { ArticlePreviewDialog } from '../components/ArticleEditor/ArticlePreviewDialog';
+import { createImageStore } from '../components/ArticleEditor/imageStore';
+import {
+  byteLimitProps,
+  SUBTITLE_MAX_BYTES,
+  TITLE_MAX_BYTES,
+} from '../components/ArticleEditor/byteLimit';
+
+const ArticleEditor = lazy(
+  () => import('../components/ArticleEditor/ArticleEditor')
+);
 
 const EditorContainer = styled(Box)(({ theme }) => ({
   minHeight: '100vh',
@@ -98,45 +109,6 @@ const EditorHeader = styled(Box)(({ theme }) => ({
   alignItems: 'center',
   [theme.breakpoints.down('sm')]: {
     padding: theme.spacing(1.5, 2),
-  },
-}));
-
-const EditorToolbar = styled(Paper)(({ theme }) => ({
-  position: 'fixed',
-  bottom: theme.spacing(3),
-  left: '50%',
-  transform: 'translateX(-50%)',
-  padding: theme.spacing(1, 2),
-  display: 'flex',
-  gap: theme.spacing(0.5),
-  alignItems: 'center',
-  flexWrap: 'nowrap',
-  borderRadius: 10,
-  border: `1px solid ${theme.palette.divider}`,
-  backgroundColor: theme.palette.background.paper,
-  zIndex: 1000,
-  boxShadow:
-    theme.palette.mode === 'light'
-      ? '0 4px 20px rgba(0, 0, 0, 0.15)'
-      : '0 4px 20px rgba(0, 0, 0, 0.6)',
-  maxWidth: 'calc(100vw - 32px)',
-  [theme.breakpoints.down('sm')]: {
-    bottom: theme.spacing(2),
-    padding: theme.spacing(0.75, 1),
-    gap: theme.spacing(0.25),
-    maxWidth: 'calc(100vw - 16px)',
-    overflowX: 'auto',
-    overflowY: 'hidden',
-    '&::-webkit-scrollbar': {
-      height: 4,
-    },
-    '&::-webkit-scrollbar-track': {
-      background: 'transparent',
-    },
-    '&::-webkit-scrollbar-thumb': {
-      background: theme.palette.divider,
-      borderRadius: 2,
-    },
   },
 }));
 
@@ -172,21 +144,6 @@ const SubtitleField = styled(TextField)(({ theme }) => ({
   [theme.breakpoints.down('sm')]: {
     '& .MuiInputBase-root': {
       fontSize: '1.1rem',
-    },
-  },
-}));
-
-const ContentField = styled(TextField)(({ theme }) => ({
-  '& .MuiInputBase-root': {
-    fontSize: '1.125rem',
-    lineHeight: 1.8,
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-  [theme.breakpoints.down('sm')]: {
-    '& .MuiInputBase-root': {
-      fontSize: '1rem',
     },
   },
 }));
@@ -273,84 +230,6 @@ const MediaPreview = styled(Box)(({ theme }) => ({
   border: `1px solid ${theme.palette.divider}`,
 }));
 
-const PreviewContainer = styled(Box)(({ theme }) => ({
-  maxWidth: 680,
-  margin: '0 auto',
-  padding: theme.spacing(4, 0),
-  '& h1': {
-    fontSize: '2.5rem',
-    fontWeight: 700,
-    marginBottom: theme.spacing(2),
-  },
-  '& h2': {
-    fontSize: '1.25rem',
-    color: theme.palette.text.secondary,
-    marginBottom: theme.spacing(4),
-  },
-  '& p': {
-    fontSize: '1.125rem',
-    lineHeight: 1.8,
-    whiteSpace: 'pre-wrap',
-  },
-  '& blockquote': {
-    borderLeft: `4px solid ${theme.palette.primary.main}`,
-    paddingLeft: theme.spacing(3),
-    marginLeft: 0,
-    marginBottom: theme.spacing(3),
-    fontStyle: 'italic',
-    color: theme.palette.text.secondary,
-  },
-  '& img': {
-    maxWidth: '100%',
-    height: 'auto',
-    borderRadius: theme.shape.borderRadius,
-    margin: theme.spacing(2, 0),
-  },
-  '& code': {
-    backgroundColor: theme.palette.mode === 'light' ? '#f5f5f5' : '#2a2a2a',
-    padding: '2px 6px',
-    borderRadius: 4,
-    fontFamily: 'monospace',
-    fontSize: '0.9em',
-  },
-  '& pre': {
-    backgroundColor: theme.palette.mode === 'light' ? '#f5f5f5' : '#2a2a2a',
-    padding: theme.spacing(2),
-    borderRadius: theme.shape.borderRadius,
-    overflow: 'auto',
-    margin: theme.spacing(3, 0),
-    fontSize: '0.9rem',
-    lineHeight: 1.5,
-  },
-  '& pre code': {
-    padding: 0,
-    backgroundColor: 'transparent',
-    fontSize: 'inherit',
-  },
-  '& a': {
-    color: theme.palette.mode === 'light' ? '#0f7ae5' : '#5eaeff',
-    textDecoration: 'none',
-    borderBottom: `1px solid ${theme.palette.mode === 'light' ? 'rgba(15, 122, 229, 0.4)' : 'rgba(94, 174, 255, 0.4)'}`,
-    transition: 'color 0.2s ease, border-color 0.2s ease',
-    '&:hover': {
-      color: theme.palette.mode === 'light' ? '#0a5cb8' : '#91c8ff',
-      borderBottomColor: theme.palette.mode === 'light' ? '#0a5cb8' : '#91c8ff',
-    },
-  },
-  [theme.breakpoints.down('sm')]: {
-    padding: theme.spacing(2, 0),
-    '& h1': {
-      fontSize: '1.75rem',
-    },
-    '& h2': {
-      fontSize: '1.1rem',
-    },
-    '& p': {
-      fontSize: '1rem',
-    },
-  },
-}));
-
 const VideoPreviewStyled = styled('video')(({ theme }) => ({
   width: '100%',
   maxHeight: '500px',
@@ -358,17 +237,6 @@ const VideoPreviewStyled = styled('video')(({ theme }) => ({
   marginBottom: theme.spacing(3),
   backgroundColor: theme.palette.background.default,
   border: `1px solid ${theme.palette.divider}`,
-}));
-
-const ToolbarDivider = styled(Box)(({ theme }) => ({
-  width: 1,
-  height: 24,
-  backgroundColor: theme.palette.divider,
-  margin: theme.spacing(0, 1),
-  [theme.breakpoints.down('sm')]: {
-    margin: theme.spacing(0, 0.5),
-    height: 20,
-  },
 }));
 
 // Helper function to get file extension
@@ -386,12 +254,14 @@ export const WritePage = () => {
   const { isHEVC } = useMediaInfo();
   const { auth, identifierOperations, lists } = useGlobal();
   const { publishMultipleResources } = usePublish();
-  const [currentTab, setCurrentTab] = useState(0);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [content, setContent] = useState('');
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [coverImagePreview, setCoverImagePreview] = useState<string>('');
+  // The cover is compressed once when chosen, so drafts stay small.
+  const [coverImageCompressed, setCoverImageCompressed] = useState(false);
   const [mediaFile, setMediaFile] = useState<{
     file: File;
     name: string;
@@ -401,20 +271,16 @@ export const WritePage = () => {
     null
   );
   const [showMetadataDialog, setShowMetadataDialog] = useState(false);
-  const contentRef = useRef<HTMLTextAreaElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<ArticleEditorHandle>(null);
+  const imageStore = useMemo(() => createImageStore(), []);
+  const resolveImage = useCallback(
+    (ref: string) => imageStore.resolve(ref),
+    [imageStore]
+  );
+  // The editor mounts once the draft (if any) is loaded.
+  const [editorKey, setEditorKey] = useState<string | null>(null);
   const coverImageInputRef = useRef<HTMLInputElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
-  const [uploadedImages, setUploadedImages] = useState<Map<string, string>>(
-    new Map()
-  );
-  const [uploadedImageFiles, setUploadedImageFiles] = useState<
-    Map<string, File>
-  >(new Map());
-  const [history, setHistory] = useState<string[]>(['']);
-  const [historyIndex, setHistoryIndex] = useState(0);
-  const typingTimeoutRef = useRef<number | null>(null);
-  const lastSavedContentRef = useRef('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [draftId, setDraftId] = useState<string>('');
   const [isSavingDraft, setIsSavingDraft] = useState(false);
@@ -549,20 +415,22 @@ export const WritePage = () => {
 
   // Load draft on mount if draftId is provided in URL state
   useEffect(() => {
+    let cancelled = false;
     const loadDraftData = async () => {
       const state = location.state as { draftId?: string };
       if (state?.draftId && auth?.name) {
-        const draft = await getDraft(auth.name, state.draftId);
-        if (draft) {
+        const stored = await getDraft(auth.name, state.draftId);
+        if (cancelled) return;
+        if (stored) {
+          // Old drafts point at dead blob: URLs; their images move to
+          // draft refs here.
+          const draft = migrateLegacyDraft(stored);
           setDraftId(draft.id);
           setTitle(draft.title);
           setSubtitle(draft.subtitle);
           setContent(draft.content);
 
           // Restore cover image from base64
-          if (draft.coverImagePreview) {
-            setCoverImagePreview(draft.coverImagePreview);
-          }
           if (
             draft.coverImageData &&
             draft.coverImageFilename &&
@@ -574,36 +442,32 @@ export const WritePage = () => {
               draft.coverImageMimeType
             );
             setCoverImage(file);
+            setCoverImagePreview(URL.createObjectURL(file));
+            setCoverImageCompressed(stored.version === 2);
           }
 
-          // Restore uploaded images from base64
-          if (draft.uploadedImages) {
-            const imageMap = new Map<string, string>();
-            const fileMap = new Map<string, File>();
-            Object.entries(draft.uploadedImages).forEach(([name, imgData]) => {
-              const file = base64ToFile(
-                imgData.data,
-                imgData.filename,
-                imgData.mimeType
-              );
-              const url = URL.createObjectURL(file);
-              imageMap.set(name, url);
-              fileMap.set(name, file);
-            });
-            setUploadedImages(imageMap);
-            setUploadedImageFiles(fileMap);
-          }
+          // Restore the images inserted in the body
+          imageStore.loadDraftRecord(draft.contentImages || {});
+          setEditorKey(draft.id);
 
           // Note: Video/audio files are NOT restored from drafts
           // User will need to re-select their media file if any
+          return;
         }
-      } else if (auth?.name && type) {
-        // Generate new draft ID
-        setDraftId(generateDraftId(type));
       }
+      if (auth?.name && type) {
+        // Generate new draft ID
+        setDraftId((prev) => prev || generateDraftId(type));
+      }
+      setEditorKey((prev) => prev ?? 'new');
     };
     loadDraftData();
-  }, [location.state, auth?.name, type]);
+    return () => {
+      cancelled = true;
+    };
+  }, [location.state, auth?.name, type, imageStore]);
+
+  useEffect(() => () => imageStore.revokeAll(), [imageStore]);
 
   // Manual save draft function
   const handleSaveDraft = async () => {
@@ -625,32 +489,22 @@ export const WritePage = () => {
         coverImageMimeType = coverImage.type;
       }
 
-      // Convert uploaded images to base64
-      const uploadedImagesData: Record<
-        string,
-        { data: string; filename: string; mimeType: string }
-      > = {};
-      for (const [name, file] of uploadedImageFiles.entries()) {
-        const data = await fileToBase64(file);
-        uploadedImagesData[name] = {
-          data,
-          filename: file.name,
-          mimeType: file.type,
-        };
-      }
+      // The body's images, as base64
+      const markdown = editorRef.current?.getMarkdown() ?? content;
+      const contentImages = await imageStore.toDraftRecord(markdown);
 
       await saveDraft(auth.name, {
         id: draftId,
         userName: auth.name,
         type: type as 'essay' | 'episode',
+        version: 2,
         title,
         subtitle,
-        content,
-        coverImagePreview,
+        content: markdown,
         coverImageData,
         coverImageFilename,
         coverImageMimeType,
-        uploadedImages: uploadedImagesData,
+        contentImages,
         createdAt: lastSavedTime || Date.now(),
       });
       setLastSavedTime(Date.now());
@@ -669,7 +523,7 @@ export const WritePage = () => {
       return false;
     }
 
-    if (!content.trim()) {
+    if (editorRef.current ? editorRef.current.isEmpty() : !content.trim()) {
       showError('Please add content to your article');
       return false;
     }
@@ -746,15 +600,17 @@ export const WritePage = () => {
         ];
       }
 
+      const markdown = editorRef.current?.getMarkdown() ?? content;
       const identifier = await publishArticle({
         title,
         subtitle,
-        content,
+        content: markdown,
         coverImage,
+        coverImageCompressed,
         media,
         identifierOperations,
         userName: auth.name,
-        uploadedImages,
+        newImages: imageStore,
         type: (type as 'essay' | 'episode') || 'essay',
         publishMultipleResources,
         addNewResources: lists.addNewResources,
@@ -851,94 +707,16 @@ export const WritePage = () => {
     }
   };
 
-  const applyFormatting = (before: string, after: string = '') => {
-    const textarea = contentRef.current;
-    if (!textarea) return;
-
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = content.substring(start, end);
-    const beforeText = content.substring(0, start);
-    const afterText = content.substring(end);
-
-    const newText = beforeText + before + selectedText + after + afterText;
-    setContent(newText);
-
-    // Set cursor position after formatting
-    setTimeout(() => {
-      textarea.focus();
-      const newCursorPos =
-        start + before.length + selectedText.length + after.length;
-      textarea.setSelectionRange(newCursorPos, newCursorPos);
-    }, 0);
-  };
-
-  const handleBold = () => applyFormatting('**', '**');
-  const handleItalic = () => applyFormatting('*', '*');
-  const handleUnderline = () => applyFormatting('<u>', '</u>');
-  const handleBulletList = () => applyFormatting('\n- ', '');
-  const handleNumberedList = () => applyFormatting('\n1. ', '');
-  const handleQuote = () => {
-    const textarea = contentRef.current;
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = content.substring(start, end);
-    const beforeText = content.substring(0, start);
-    const afterText = content.substring(end);
-    const needNewlineBefore = start > 0 && !beforeText.endsWith('\n');
-    const quoted =
-      selectedText.indexOf('\n') === -1
-        ? '> ' + selectedText
-        : selectedText.split('\n').map((line) => '> ' + line).join('\n');
-    const newText =
-      beforeText + (needNewlineBefore ? '\n' : '') + quoted + afterText;
-    setContent(newText);
-    setTimeout(() => {
-      textarea.focus();
-      const newEnd = start + (needNewlineBefore ? 1 : 0) + quoted.length;
-      textarea.setSelectionRange(newEnd, newEnd);
-    }, 0);
-  };
-  const handleCode = () => {
-    const textarea = contentRef.current;
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = content.substring(start, end);
-    const beforeText = content.substring(0, start);
-    const afterText = content.substring(end);
-    const fence = '\n```\n';
-    const newText = beforeText + fence + selectedText + fence + afterText;
-    setContent(newText);
-    setTimeout(() => {
-      textarea.focus();
-      const cursorInside = start + fence.length;
-      const cursorEnd = cursorInside + selectedText.length + fence.length;
-      textarea.setSelectionRange(
-        selectedText.length > 0 ? cursorEnd : cursorInside,
-        selectedText.length > 0 ? cursorEnd : cursorInside
-      );
-    }, 0);
-  };
-
-  const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      // Create a temporary URL for the image
-      const imageUrl = URL.createObjectURL(file);
-      const imageName = file.name;
-
-      // Store both the URL mapping and the File object
-      setUploadedImages((prev) => new Map(prev).set(imageName, imageUrl));
-      setUploadedImageFiles((prev) => new Map(prev).set(imageName, file));
-
-      // Insert markdown with the temporary URL
-      applyFormatting(`![${imageName}](${imageUrl})`, '');
-
-      // Reset the input
-      event.target.value = '';
-    }
+  // Compress the cover once, when chosen (publish then uses it as is).
+  const setCover = async (file: File) => {
+    const blob = await compressImage(file, 0.8, 1920);
+    const compressed = blob !== file;
+    const cover = compressed
+      ? new File([blob], file.name, { type: blob.type || 'image/webp' })
+      : file;
+    setCoverImage(cover);
+    setCoverImagePreview(URL.createObjectURL(cover));
+    setCoverImageCompressed(compressed);
   };
 
   const handleCoverImageUpload = (
@@ -946,9 +724,7 @@ export const WritePage = () => {
   ) => {
     const file = event.target.files?.[0];
     if (file && file.type.startsWith('image/')) {
-      setCoverImage(file);
-      const imageUrl = URL.createObjectURL(file);
-      setCoverImagePreview(imageUrl);
+      void setCover(file);
       event.target.value = '';
     }
   };
@@ -956,9 +732,7 @@ export const WritePage = () => {
   const handleCoverImageDrop = (files: File[]) => {
     const file = files[0];
     if (file && file.type.startsWith('image/')) {
-      setCoverImage(file);
-      const imageUrl = URL.createObjectURL(file);
-      setCoverImagePreview(imageUrl);
+      void setCover(file);
     }
   };
 
@@ -1042,64 +816,6 @@ export const WritePage = () => {
     setShowMetadataDialog(false);
   };
 
-  const handleImageClick = () => {
-    imageInputRef.current?.click();
-  };
-
-  const updateContent = (newContent: string) => {
-    setContent(newContent);
-
-    // Clear existing timeout
-    if (typingTimeoutRef.current) {
-      clearTimeout(typingTimeoutRef.current);
-    }
-
-    // Set new timeout to save to history after 500ms of no typing
-    typingTimeoutRef.current = setTimeout(() => {
-      if (newContent !== lastSavedContentRef.current) {
-        const newHistory = history.slice(0, historyIndex + 1);
-        newHistory.push(newContent);
-        setHistory(newHistory);
-        setHistoryIndex(newHistory.length - 1);
-        lastSavedContentRef.current = newContent;
-      }
-    }, 500);
-  };
-
-  const saveToHistory = () => {
-    if (content !== lastSavedContentRef.current) {
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push(content);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-      lastSavedContentRef.current = content;
-    }
-  };
-
-  const handleUndo = () => {
-    if (historyIndex > 0) {
-      setHistoryIndex(historyIndex - 1);
-      setContent(history[historyIndex - 1]);
-    }
-  };
-
-  const handleRedo = () => {
-    if (historyIndex < history.length - 1) {
-      setHistoryIndex(historyIndex + 1);
-      setContent(history[historyIndex + 1]);
-      lastSavedContentRef.current = history[historyIndex + 1];
-    }
-  };
-
-  // Cleanup timeout on unmount
-  useEffect(() => {
-    return () => {
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-    };
-  }, []);
-
   // Dropzone for cover image
   const {
     getRootProps: getCoverImageRootProps,
@@ -1173,26 +889,13 @@ export const WritePage = () => {
           <Box
             sx={{
               display: 'flex',
-              justifyContent: 'space-between',
+              justifyContent: 'flex-end',
               alignItems: 'center',
               flexDirection: { xs: 'column', sm: 'row' },
               gap: { xs: 1, sm: 0 },
               py: { xs: 1, sm: 0 },
             }}
           >
-            <Tabs
-              value={currentTab}
-              onChange={(_, newValue) => setCurrentTab(newValue)}
-            >
-              <Tab
-                label="Write"
-                sx={{ textTransform: 'none', fontSize: '1rem' }}
-              />
-              <Tab
-                label="Preview"
-                sx={{ textTransform: 'none', fontSize: '1rem' }}
-              />
-            </Tabs>
             <Box
               sx={{
                 display: 'flex',
@@ -1201,6 +904,22 @@ export const WritePage = () => {
                 px: { xs: 2, sm: 0 },
               }}
             >
+              <PublishButton
+                variant="outlined"
+                startIcon={<PreviewIcon />}
+                onClick={() => {
+                  editorRef.current?.getMarkdown(); // hands over pending typing
+                  setPreviewOpen(true);
+                }}
+                sx={{
+                  my: 1,
+                  flex: { xs: 1, sm: 'none' },
+                  fontSize: { xs: '0.875rem', sm: '1rem' },
+                  px: { xs: 1.5, sm: 3 },
+                }}
+              >
+                Preview
+              </PublishButton>
               <PublishButton
                 variant="outlined"
                 startIcon={
@@ -1239,7 +958,7 @@ export const WritePage = () => {
       </Box>
 
       {/* Editor Content */}
-      {currentTab === 0 && (
+      <>
         <Container
           maxWidth="lg"
           sx={{
@@ -1249,112 +968,6 @@ export const WritePage = () => {
           }}
         >
           <Box sx={{ maxWidth: 800, margin: '0 auto' }}>
-            {/* Toolbar */}
-            <EditorToolbar elevation={0}>
-              <IconButton
-                size="small"
-                title="Undo (Ctrl+Z)"
-                onClick={handleUndo}
-                disabled={historyIndex === 0}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <Undo sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Redo (Ctrl+Y)"
-                onClick={handleRedo}
-                disabled={historyIndex === history.length - 1}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <Redo sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton
-                size="small"
-                title="Bold"
-                onClick={handleBold}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <FormatBold sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Italic"
-                onClick={handleItalic}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <FormatItalic sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Underline"
-                onClick={handleUnderline}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <FormatUnderlined sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton
-                size="small"
-                title="Bullet List"
-                onClick={handleBulletList}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <FormatListBulleted sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Numbered List"
-                onClick={handleNumberedList}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <FormatListNumbered sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton
-                size="small"
-                title="Quote"
-                onClick={handleQuote}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <FormatQuote sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Code"
-                onClick={handleCode}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <Code sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton
-                size="small"
-                title="Insert Image"
-                onClick={handleImageClick}
-                sx={{ p: { xs: 0.25, sm: 1 } }}
-              >
-                <ImageIcon sx={{ fontSize: { xs: 18, sm: 20 } }} />
-              </IconButton>
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={handleImageUpload}
-              />
-            </EditorToolbar>
-
-
             {/* Media File Upload - Required for episodes */}
             {type === 'episode' && (
               <Box sx={{ mb: { xs: 2, sm: 3 } }}>
@@ -1601,6 +1214,7 @@ export const WritePage = () => {
               onChange={(e) => setTitle(e.target.value)}
               variant="outlined"
               sx={{ mb: 2 }}
+              {...byteLimitProps(title, TITLE_MAX_BYTES, 'title')}
             />
 
             {/* Subtitle */}
@@ -1611,165 +1225,48 @@ export const WritePage = () => {
               onChange={(e) => setSubtitle(e.target.value)}
               variant="outlined"
               sx={{ mb: 3 }}
+              {...byteLimitProps(subtitle, SUBTITLE_MAX_BYTES, 'subtitle')}
             />
 
             {/* Content */}
-            <ContentField
-              fullWidth
-              multiline
-              placeholder="Tell your story..."
-              value={content}
-              onChange={(e) => updateContent(e.target.value)}
-              variant="outlined"
-              minRows={20}
-              inputRef={contentRef}
-              onKeyDown={(e) => {
-                // Save to history on space or punctuation
-                if (
-                  e.key === ' ' ||
-                  e.key === '.' ||
-                  e.key === ',' ||
-                  e.key === '!' ||
-                  e.key === '?' ||
-                  e.key === 'Enter'
-                ) {
-                  if (typingTimeoutRef.current) {
-                    clearTimeout(typingTimeoutRef.current);
-                  }
-                  saveToHistory();
-                }
-
-                // Handle undo/redo
-                if (e.ctrlKey || e.metaKey) {
-                  if (e.key === 'z' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleUndo();
-                  } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
-                    e.preventDefault();
-                    handleRedo();
-                  }
-                }
-              }}
-            />
+            <Suspense fallback={<EditorSkeleton />}>
+              {editorKey !== null && (
+                <ArticleEditor
+                  key={editorKey}
+                  ref={editorRef}
+                  initialMarkdown={content}
+                  resolveImage={resolveImage}
+                  imageStore={imageStore}
+                  onChange={setContent}
+                  onSaveShortcut={handleSaveDraft}
+                />
+              )}
+            </Suspense>
           </Box>
         </Container>
-      )}
+      </>
 
-      {/* Preview */}
-      {currentTab === 1 && (
-        <Box>
-          {/* Full-width hero (title + subtitle only) */}
-          <Box
-            sx={{
-              minHeight: { xs: 220, sm: 280 },
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: coverImagePreview
-                ? `linear-gradient(rgba(0,0,0,0.65), rgba(0,0,0,0.65)), url(${coverImagePreview})`
-                : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              backgroundRepeat: 'no-repeat',
-              position: 'relative',
-              overflow: 'hidden',
-              pt: { xs: 6, sm: 8 },
-              pb: { xs: 6, sm: 8 },
-            }}
-          >
-            <Box sx={{ width: '100%', maxWidth: 800, px: 3 }}>
-              {title && (
-                <Typography
-                  variant="h3"
-                  sx={{
-                    color: 'white',
-                    fontWeight: 800,
-                    lineHeight: 1.2,
-                    textShadow: '0 2px 8px rgba(0,0,0,0.25)',
-                    mb: subtitle ? 2 : 0,
-                  }}
-                >
-                  {title}
-                </Typography>
-              )}
-              {subtitle && (
-                <Typography
-                  variant="h6"
-                  sx={{
-                    color: 'rgba(255,255,255,0.92)',
-                    lineHeight: 1.6,
-                    textShadow: '0 2px 8px rgba(0,0,0,0.18)',
-                  }}
-                >
-                  {subtitle}
-                </Typography>
-              )}
-            </Box>
-          </Box>
-
-          {/* Content card (similar to ArticlePage content container) */}
-          <Container
-            maxWidth="lg"
-            sx={{ mt: { xs: -4, sm: -6 }, position: 'relative', zIndex: 2 }}
-          >
-            <Box
-              sx={(theme) => ({
-                backgroundColor: theme.palette.background.paper,
-                borderRadius: '24px 24px 0 0',
-                minHeight: '50vh',
-                pt: 4,
-                pb: 8,
-                boxShadow:
-                  theme.palette.mode === 'light'
-                    ? '0 -4px 24px rgba(0, 0, 0, 0.08)'
-                    : '0 -4px 24px rgba(0, 0, 0, 0.4)',
-              })}
-            >
-              <Container maxWidth="md" sx={{ py: 4 }}>
-                <PreviewContainer>
-                  {/* Show video preview for new video uploads */}
-                  {mediaFile?.type === 'video' && mediaFile.file && (
-                    <VideoPreviewStyled controls>
-                      <source
-                        src={URL.createObjectURL(mediaFile.file)}
-                        type={mediaFile.file.type}
-                      />
-                    </VideoPreviewStyled>
-                  )}
-
-                  {content && (
-                    <div
-                      dangerouslySetInnerHTML={{
-                        __html: marked.parse(content, {
-                          breaks: true,
-                          gfm: true,
-                        }),
-                      }}
-                    />
-                  )}
-
-                  {!title && !subtitle && !content && (
-                    <Box
-                      sx={{
-                        textAlign: 'center',
-                        py: 8,
-                        color: 'text.secondary',
-                      }}
-                    >
-                      <Typography variant="h6">
-                        Nothing to preview yet
-                      </Typography>
-                      <Typography variant="body2">
-                        Start writing to see a preview of your post
-                      </Typography>
-                    </Box>
-                  )}
-                </PreviewContainer>
-              </Container>
-            </Box>
-          </Container>
-        </Box>
-      )}
+      <ArticlePreviewDialog
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title={title}
+        subtitle={subtitle}
+        coverUrl={coverImagePreview}
+        markdown={content}
+        resolveImage={resolveImage}
+        media={
+          previewOpen &&
+          mediaFile?.type === 'video' &&
+          mediaFile.file && (
+            <VideoPreviewStyled controls>
+              <source
+                src={URL.createObjectURL(mediaFile.file)}
+                type={mediaFile.file.type}
+              />
+            </VideoPreviewStyled>
+          )
+        }
+      />
 
       {/* Video Metadata Dialog */}
       <VideoMetadataDialog

@@ -111,94 +111,77 @@ export function extractImageReferences(content: string): string[] {
 /** Images inserted in the editor and not yet published. */
 export const DRAFT_IMAGE_PREFIX = 'subwire-draft-image://';
 
+/** Where publish finds new images: draft refs (or old blob: URLs). */
+export interface NewImageSource {
+  get(
+    ref: string
+  ): { blob: Blob; name: string; compressed?: boolean } | undefined;
+}
+
 /**
  * Process images from markdown content
- * Extracts images, compresses them, and replaces blob URLs with permanent references
+ * Keeps the existing images still referenced (compacted in their old order),
+ * appends new images, and rewrites every image reference in one pass.
  */
 export async function processArticleImages(
   content: string,
-  uploadedImages: Map<string, string>,
+  newImages: NewImageSource,
   existingImages?: ArticleImage[]
 ): Promise<{ content: string; images: ArticleImage[] }> {
+  const imagePattern = /(!\[[^\]]*\]\()([^)\s]+)/g;
+  const refs: string[] = [];
+  for (const match of content.matchAll(imagePattern)) refs.push(match[2]);
+
   const images: ArticleImage[] = [];
-  const imageReferences = extractImageReferences(content);
-  let processedContent = content;
+  const newRefs = new Map<string, string>();
 
-  // First, identify which existing images are still referenced in the content
-  const referencedExistingIndices = new Set<number>();
-
-  if (existingImages && existingImages.length > 0) {
-    imageReferences.forEach((ref) => {
-      if (ref.startsWith('subwire-image://')) {
-        const index = parseInt(ref.replace('subwire-image://', ''), 10);
-        if (!isNaN(index) && index < existingImages.length) {
-          referencedExistingIndices.add(index);
-        }
-      }
-    });
-
-    // Only preserve images that are still referenced in the content
-    // and re-index them sequentially
-    const oldToNewIndexMap = new Map<number, number>();
-
-    Array.from(referencedExistingIndices)
-      .sort((a, b) => a - b)
-      .forEach((oldIndex) => {
-        oldToNewIndexMap.set(oldIndex, images.length);
-        images.push(existingImages[oldIndex]);
-      });
-
-    // Update subwire-image:// references with new indices
-    oldToNewIndexMap.forEach((newIndex, oldIndex) => {
-      processedContent = processedContent.replace(
-        new RegExp(`subwire-image://${oldIndex}`, 'g'),
-        `subwire-image://${newIndex}`
+  const existing = existingImages || [];
+  const keptIndices = new Set<number>();
+  refs.forEach((ref) => {
+    const match = /^subwire-image:\/\/(\d+)$/.exec(ref);
+    if (match && Number(match[1]) < existing.length) {
+      keptIndices.add(Number(match[1]));
+    }
+  });
+  Array.from(keptIndices)
+    .sort((a, b) => a - b)
+    .forEach((oldIndex) => {
+      newRefs.set(
+        `subwire-image://${oldIndex}`,
+        `subwire-image://${images.length}`
       );
+      images.push(existing[oldIndex]);
     });
+
+  for (const ref of refs) {
+    if (newRefs.has(ref)) continue;
+    if (!ref.startsWith(DRAFT_IMAGE_PREFIX) && !ref.startsWith('blob:'))
+      continue;
+    const image = newImages.get(ref);
+    if (!image) continue;
+    const blob = image.compressed
+      ? image.blob
+      : await compressImage(
+          new File([image.blob], image.name, { type: image.blob.type })
+        );
+    images.push({ name: image.name, src: await fileToBase64(blob) });
+    newRefs.set(ref, `subwire-image://${images.length - 1}`);
   }
 
-  // Process new images (blob URLs)
-  for (const imageRef of imageReferences) {
-    // Skip existing subwire-image:// references - already handled above
-    if (imageRef.startsWith('subwire-image://')) {
-      continue;
-    }
+  const processedContent = content.replace(
+    imagePattern,
+    (whole: string, start: string, ref: string) =>
+      newRefs.has(ref) ? start + newRefs.get(ref) : whole
+  );
 
-    // Skip existing data URLs - they shouldn't be reprocessed
-    if (imageRef.startsWith('data:image/')) {
-      continue;
-    }
-
-    // Check if this is a local blob URL (new image)
-    if (imageRef.startsWith('blob:')) {
-      // Find the image name from the uploaded images map
-      const imageName = Array.from(uploadedImages.entries()).find(
-        ([_, url]) => url === imageRef
-      )?.[0];
-
-      if (imageName) {
-        // Fetch the blob and convert to base64
-        const response = await fetch(imageRef);
-        const blob = await response.blob();
-        const file = new File([blob], imageName, { type: blob.type });
-
-        // Compress and convert to base64
-        const compressedImage = await compressImage(file);
-        const base64 = await fileToBase64(compressedImage);
-
-        // Store the image
-        images.push({
-          name: imageName,
-          src: base64,
-        });
-
-        // Replace blob URL with permanent reference using image index
-        // This allows us to reconstruct the image URLs when rendering
-        processedContent = processedContent.replace(
-          imageRef,
-          `subwire-image://${images.length - 1}`
-        );
-      }
+  for (const match of processedContent.matchAll(imagePattern)) {
+    if (
+      match[2].startsWith(DRAFT_IMAGE_PREFIX) ||
+      match[2].startsWith('blob:')
+    ) {
+      throw new Error(
+        'An image in the article could not be found. Remove it and insert it again.'
+      );
     }
   }
 
@@ -340,7 +323,8 @@ export interface PublishArticleParams {
   media?: MediaAttachment[]; // Video/audio attachments for episodes
   identifierOperations: any;
   userName: string;
-  uploadedImages: Map<string, string>;
+  newImages: NewImageSource; // Images inserted in the editor (draft refs)
+  coverImageCompressed?: boolean; // coverImage is already WebP-compressed
   type?: 'essay' | 'episode';
   publishMultipleResources: (resources: any[]) => Promise<any>;
   addNewResources: any;
@@ -416,7 +400,8 @@ export async function publishArticle({
   media,
   identifierOperations,
   userName,
-  uploadedImages,
+  newImages,
+  coverImageCompressed = false,
   type = 'essay',
   publishMultipleResources,
   addNewResources,
@@ -452,7 +437,9 @@ export async function publishArticle({
 
     if (coverImage && coverImage.size > 0) {
       // New cover image uploaded
-      const compressedCover = await compressImage(coverImage, 0.8, 1920);
+      const compressedCover = coverImageCompressed
+        ? coverImage
+        : await compressImage(coverImage, 0.8, 1920);
       const coverBase64 = await fileToBase64(compressedCover);
       coverImageData = {
         name: coverImage.name,
@@ -472,7 +459,7 @@ export async function publishArticle({
     // Pass existingImages to preserve them
     const { content: processedContent, images } = await processArticleImages(
       content,
-      uploadedImages,
+      newImages,
       existingImages
     );
 

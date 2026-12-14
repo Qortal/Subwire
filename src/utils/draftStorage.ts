@@ -27,11 +27,56 @@ export interface ArticleDraft {
       mimeType: string;
     }
   >;
+  // Version 2: `content` refers to body images as subwire-draft-image://<id>
+  // and their data is in contentImages. Older drafts used blob: URLs.
+  version?: 2;
+  contentImages?: Record<
+    string,
+    {
+      data: string; // Base64 encoded image data
+      mimeType: string;
+      name: string;
+    }
+  >;
   // Note: Video/audio files are NOT saved in drafts - user must re-select them
   createdAt: number;
   updatedAt: number;
   isEdit?: boolean; // true if editing an existing article
   originalIdentifier?: string; // identifier of the article being edited
+}
+
+const DRAFT_IMAGE_PREFIX = 'subwire-draft-image://';
+
+/**
+ * Bring an old draft to version 2. Old drafts point at blob: URLs that died
+ * with the page; their images are matched by alt text (the file name, which
+ * keyed uploadedImages) and moved to draft refs.
+ */
+export function migrateLegacyDraft(draft: ArticleDraft): ArticleDraft {
+  if (draft.version === 2) return draft;
+  const legacy = draft.uploadedImages || {};
+  const contentImages: NonNullable<ArticleDraft['contentImages']> = {};
+  const idsByName = new Map<string, string>();
+  let n = 0;
+  const content = (draft.content || '').replace(
+    /(!\[([^\]]*)\]\()(blob:[^)\s]+)/g,
+    (whole: string, start: string, alt: string) => {
+      const image = legacy[alt];
+      if (!image?.data) return whole;
+      let id = idsByName.get(alt);
+      if (!id) {
+        id = `legacy${n++}`;
+        idsByName.set(alt, id);
+        contentImages[id] = {
+          data: image.data,
+          mimeType: image.mimeType,
+          name: image.filename || alt,
+        };
+      }
+      return `${start}${DRAFT_IMAGE_PREFIX}${id}`;
+    }
+  );
+  return { ...draft, version: 2, content, contentImages };
 }
 
 /**
