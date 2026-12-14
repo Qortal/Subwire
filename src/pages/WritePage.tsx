@@ -452,51 +452,27 @@ export const WritePage = () => {
   );
   const [encryptMetadata, setEncryptMetadata] = useState(false);
 
-  // Track previous values to prevent infinite re-renders
-  const prevEncryptionPreferencesRef = useRef<string>('');
-  const prevEncryptMetadataPreferencesRef = useRef<string>('');
+  // Saved choices for this account, as plain booleans. The effects below
+  // re-run whenever the group, account, saved choice or encryption toggle
+  // changes, and setting a boolean can't cause a render loop.
+  const savedIsEncrypted =
+    hasSubscriptionGroup && encryptionPreferences[userEncryptionKey] === true;
+  const savedEncryptMetadata =
+    hasSubscriptionGroup &&
+    isEncrypted &&
+    encryptMetadataPreferences[userEncryptionKey] === true;
 
   // Load saved preference when component mounts or preferences/user changes
+  // (false if there is no subscription group)
   useEffect(() => {
-    const currentPreferencesString = JSON.stringify(encryptionPreferences);
-    if (currentPreferencesString === prevEncryptionPreferencesRef.current) {
-      return;
-    }
-    prevEncryptionPreferencesRef.current = currentPreferencesString;
-
-    if (hasSubscriptionGroup && userEncryptionKey) {
-      const savedPref = encryptionPreferences[userEncryptionKey];
-      // Load saved preference or default to false
-
-      setIsEncrypted(savedPref === true);
-    } else {
-      // Reset to false if no subscription group
-      setIsEncrypted(false);
-    }
-  }, [hasSubscriptionGroup, userEncryptionKey, encryptionPreferences]);
+    setIsEncrypted(savedIsEncrypted);
+  }, [savedIsEncrypted]);
 
   // Load saved metadata encryption preference
+  // (false if there is no subscription or the article isn't encrypted)
   useEffect(() => {
-    const currentMetadataPreferencesString = JSON.stringify(encryptMetadataPreferences);
-    if (currentMetadataPreferencesString === prevEncryptMetadataPreferencesRef.current) {
-      return;
-    }
-    prevEncryptMetadataPreferencesRef.current = currentMetadataPreferencesString;
-
-    if (hasSubscriptionGroup && userEncryptionKey && isEncrypted) {
-      const savedMetadataPref = encryptMetadataPreferences[userEncryptionKey];
-      // Load saved preference or default to false (keep metadata public)
-      setEncryptMetadata(savedMetadataPref === true);
-    } else {
-      // Reset to false if no subscription or not encrypted
-      setEncryptMetadata(false);
-    }
-  }, [
-    hasSubscriptionGroup,
-    userEncryptionKey,
-    isEncrypted,
-    encryptMetadataPreferences,
-  ]);
+    setEncryptMetadata(savedEncryptMetadata);
+  }, [savedEncryptMetadata]);
 
   // Save preference to storage when toggle changes (but only if user made the change)
   const handleEncryptionToggle = (checked: boolean) => {
