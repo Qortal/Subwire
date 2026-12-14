@@ -92,13 +92,15 @@ export default function CommentsSection({
 
   const { pinnedNodes, rest } = useMemo(() => {
     if (!tree) return { pinnedNodes: [], rest: [] };
-    const pinnedSet = new Set(tree.pinned);
     const pinnedNodes = tree.pinned
       .map((C) => tree.byC.get(C))
       .filter((n): n is Tqc1Node => !!n && !n.deleted);
-    const top = tree.comments.filter(
-      (n) => !pinnedSet.has(n.C) && commentShows(n)
+    // A pinned comment moves to the top with its replies; a pinned reply
+    // shows there on its own and stays in its thread too.
+    const movedUp = new Set(
+      pinnedNodes.filter((n) => tree.comments.includes(n))
     );
+    const top = tree.comments.filter((n) => !movedUp.has(n) && commentShows(n));
     if (order === 'newest') top.reverse();
     return { pinnedNodes, rest: top };
   }, [tree, order]);
@@ -333,14 +335,19 @@ export default function CommentsSection({
         </Typography>
       )}
 
-      {pinnedNodes.map((node) => (
-        <CommentItem
-          key={`pinned-${node.identifier}`}
-          node={node}
-          depth={0}
-          ctx={ctx}
-        />
-      ))}
+      {pinnedNodes.map((node) => {
+        const isReply = !tree?.comments.includes(node);
+        return (
+          <CommentItem
+            key={`pinned-${node.identifier}`}
+            node={node}
+            depth={0}
+            parentName={isReply ? tree?.byC.get(node.P)?.name : undefined}
+            pinnedCopy={isReply}
+            ctx={ctx}
+          />
+        );
+      })}
 
       {rest.slice(0, limit).map((node) => (
         <CommentItem key={node.identifier} node={node} depth={0} ctx={ctx} />

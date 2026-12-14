@@ -86,12 +86,15 @@ export function CommentItem({
   node,
   depth,
   parentName,
+  pinnedCopy,
   ctx,
 }: {
   node: Tqc1Node;
   depth: number;
   /** Set when replies no longer indent: shown as "↳ Name" above the text. */
   parentName?: string;
+  /** A pinned reply shown again on top: no replies, and the link goes to the one in the thread. */
+  pinnedCopy?: boolean;
   ctx: CommentContext;
 }) {
   const navigate = useNavigate();
@@ -118,7 +121,8 @@ export function CommentItem({
   }, [editing, node]);
 
   if (!commentShows(node)) return null;
-  const visibleReplies = node.replies.filter(commentShows);
+  const visibleReplies = pinnedCopy ? [] : node.replies.filter(commentShows);
+  const replyKey = pinnedCopy ? `pinned-${node.C}` : node.C;
 
   const isMine = !!ctx.myName && lowerName(node.name) === lowerName(ctx.myName);
   const isPublisher = lowerName(node.name) === lowerName(ctx.publisher);
@@ -334,7 +338,9 @@ export function CommentItem({
                   size="small"
                   sx={actionSx}
                   onClick={() =>
-                    ctx.setReplyingTo(ctx.replyingTo === node.C ? null : node.C)
+                    ctx.setReplyingTo(
+                      ctx.replyingTo === replyKey ? null : replyKey
+                    )
                   }
                 >
                   Reply
@@ -390,7 +396,7 @@ export function CommentItem({
   return (
     <Box>
       <Box
-        id={`comment-${node.C}`}
+        id={pinnedCopy ? `pinned-comment-${node.C}` : `comment-${node.C}`}
         sx={{
           py: 1,
           px: 1,
@@ -404,7 +410,7 @@ export function CommentItem({
             },
             to: { backgroundColor: 'transparent' },
           },
-          ...(ctx.glowC === node.C
+          ...(ctx.glowC === node.C && !pinnedCopy
             ? {
                 animation: 'commentGlow 2s ease-out',
               }
@@ -413,7 +419,7 @@ export function CommentItem({
       >
         {content}
       </Box>
-      {ctx.replyingTo === node.C && !ctx.locked && (
+      {ctx.replyingTo === replyKey && !ctx.locked && (
         <Box sx={{ pl: { xs: 2, sm: 5 }, pb: 1 }}>
           <CommentComposer
             replyTo={node.name}
@@ -429,7 +435,7 @@ export function CommentItem({
               const ok = await ctx.reply(node, next);
               setReplyDraft(ok ? '' : next);
               // Open the box again, unless another one is open by now.
-              if (!ok) ctx.setReplyingTo((open) => open ?? node.C);
+              if (!ok) ctx.setReplyingTo((open) => open ?? replyKey);
               return ok;
             }}
           />
