@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { Button, Snackbar } from '@mui/material';
 import { deleteDraft, type ArticleDraft } from '../utils/draftStorage';
+import { rememberPendingDraftDelete } from '../utils/pendingDraftDelete';
 
 const UNDO_WINDOW_MS = 5000;
 
@@ -74,10 +75,15 @@ export function useDraftDeleteWithUndo(
   );
 
   // Leaving the page finishes a delete that is still waiting for Undo.
-  // Unmount cleanups don't run when the whole app is closed or reloaded,
-  // so pagehide covers that case.
+  // Unmount cleanups don't run when the whole app is closed or reloaded, and
+  // an IndexedDB delete started then can't finish, so pagehide also notes the
+  // delete for the next time drafts are loaded.
   useEffect(() => {
     const onPageHide = () => {
+      const toDelete = pendingRef.current;
+      if (toDelete) {
+        rememberPendingDraftDelete(toDelete.userName, toDelete.draft.id);
+      }
       commitPending();
       setPending(null);
     };

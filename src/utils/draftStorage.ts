@@ -1,4 +1,5 @@
 import localforage from 'localforage';
+import { takePendingDraftDelete } from './pendingDraftDelete';
 
 // Configure localforage for draft storage
 const draftDB = localforage.createInstance({
@@ -47,8 +48,16 @@ export function getDraftsStorageKey(userName: string): string {
 export async function loadDrafts(userName: string): Promise<ArticleDraft[]> {
   try {
     const key = getDraftsStorageKey(userName);
-    const drafts = await draftDB.getItem<ArticleDraft[]>(key);
-    return drafts || [];
+    const drafts = (await draftDB.getItem<ArticleDraft[]>(key)) || [];
+    const pendingId = takePendingDraftDelete(userName);
+    if (pendingId && drafts.some((d) => d.id === pendingId)) {
+      const remaining = drafts.filter((d) => d.id !== pendingId);
+      await draftDB.setItem(key, remaining).catch((error) => {
+        console.error('Error deleting draft:', error);
+      });
+      return remaining;
+    }
+    return drafts;
   } catch (error) {
     console.error('Error loading drafts:', error);
     return [];
