@@ -31,6 +31,7 @@ import {
   type Tipper,
 } from '../utils/tipQdn';
 import { focusComment } from '../utils/scrollToComments';
+import { possessive } from '../utils/possessive';
 
 const MAX_AVATARS = 7;
 
@@ -300,7 +301,7 @@ export const TipSupporters = ({
                       setOpen(false);
                       focusComment(tipper.comment!);
                     }}
-                    aria-label={`View ${tipper.name}'s comment`}
+                    aria-label={`View ${possessive(tipper.name)} comment`}
                     sx={{
                       textTransform: 'none',
                       fontSize: '0.8rem',

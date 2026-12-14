@@ -25,6 +25,7 @@ import {
   tipRecordErrorMessage,
   UNIT_FEE,
 } from '../utils/tipQdn';
+import { possessive } from '../utils/possessive';
 import {
   articleSubject,
   bodyGoesOnChain,
@@ -498,12 +499,12 @@ export const TipDialog = ({
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <CircularProgress size={14} />
               <Typography variant="caption" color="text.secondary">
-                Finding {name}&apos;s wallet…
+                Finding {possessive(name)} wallet…
               </Typography>
             </Box>
           ) : ownerError ? (
             <Typography variant="caption" color="error">
-              Couldn&apos;t find {name}&apos;s wallet. {ownerError}
+              Couldn&apos;t find {possessive(name)} wallet. {ownerError}
             </Typography>
           ) : isOwnWallet ? (
             <Typography variant="caption" color="error">
@@ -511,7 +512,7 @@ export const TipDialog = ({
             </Typography>
           ) : owner ? (
             <Typography variant="caption" color="text.secondary">
-              Goes to {name}&apos;s wallet ({shortAddress(owner)}). {steps}
+              Goes to {possessive(name)} wallet ({shortAddress(owner)}). {steps}
             </Typography>
           ) : null}
           {short && needed !== null && balance !== null && (
