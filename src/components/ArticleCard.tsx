@@ -18,6 +18,7 @@ import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 import { ArticleCardMeta } from './ArticleCardMeta';
 import { stripInlineMarkdown } from '../utils/cardMeta';
+import { CommentCount } from './comments/CommentCount';
 
 const StyledCard = styled(Card)(({ theme }) => ({
   display: 'flex',
@@ -541,6 +542,9 @@ export const ArticleCard = ({
               content={decryptedContent?.content ?? data.content}
               media={displayData.media}
               reserveRight={hasVideo || hasAudio}
+              trailing={
+                <CommentCount article={isEncrypted ? null : qortalMetadata} />
+              }
             />
           </Box>
         </AuthorSection>

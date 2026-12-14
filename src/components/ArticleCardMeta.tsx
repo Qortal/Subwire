@@ -28,6 +28,8 @@ interface ArticleCardMetaProps {
   media?: CardMedia[];
   // Keeps the text clear of the media badge in the card's bottom corner.
   reserveRight?: boolean;
+  // Shown after the items, e.g. the comment count (it brings its own "·").
+  trailing?: ReactNode;
 }
 
 // Room for the Video/Audio badge (up to about 160px wide with its size,
@@ -47,6 +49,7 @@ export const ArticleCardMeta = ({
   content,
   media,
   reserveRight,
+  trailing,
 }: ArticleCardMetaProps) => {
   const likeCount = useCardLikeCount(identifier);
   const items: ReactNode[] = [];
@@ -110,6 +113,7 @@ export const ArticleCardMeta = ({
           {item}
         </Fragment>
       ))}
+      {trailing}
       {reserveRight && (
         // Holds the badge's place on the last row. When the text leaves too
         // little room, it wraps to a row of its own below the text, however

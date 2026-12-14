@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { styled } from '@mui/material/styles';
 import {
   Container,
@@ -25,8 +26,10 @@ import {
   Edit as EditIcon,
   Delete as DeleteIcon,
   Lock as LockIcon,
+  ChatBubbleOutline,
 } from '@mui/icons-material';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   usePublish,
   useGlobal,
@@ -59,6 +62,12 @@ import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
+import { useCommentCount } from '../hooks/useCommentCount';
+import { scrollToComments } from '../utils/scrollToComments';
+
+const CommentsSection = lazy(
+  () => import('../components/comments/CommentsSection')
+);
 
 declare const qortalRequest: (params: {
   action: string;
@@ -321,12 +330,6 @@ const ActionBar = styled(Box)(({ theme }) => ({
   marginBottom: theme.spacing(4),
 }));
 
-// const CommentSection = styled(Box)(({ theme }) => ({
-//   maxWidth: 680,
-//   margin: '0 auto',
-//   marginTop: theme.spacing(6),
-// }));
-
 const VideoPlayerContainer = styled(Box)(() => ({
   width: '100%',
   maxWidth: 900,
@@ -414,7 +417,7 @@ interface ArticleData {
 export const ArticlePage = () => {
   const navigate = useNavigate();
   const location = useLocation() as {
-    state?: { from?: string };
+    state?: { from?: string; scrollTo?: string };
     key: string;
     pathname: string;
     search: string;
@@ -425,7 +428,6 @@ export const ArticlePage = () => {
     identifier: string;
   }>();
   const { auth, lists, identifierOperations } = useGlobal();
-  // const [comment, setComment] = useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const videoRef = useRef<any>(null);
 
@@ -445,6 +447,22 @@ export const ArticlePage = () => {
 
   const articleData = resource?.data as ArticleData | undefined;
   const qortalMetadata = resource?.qortalMetadata;
+  const [searchParams] = useSearchParams();
+  const commentsPublisher = qortalMetadata?.name || name || '';
+  const commentCount = useCommentCount(
+    articleData && !articleData.groupId && identifier
+      ? {
+          name: commentsPublisher,
+          identifier,
+          created: qortalMetadata?.created,
+        }
+      : null,
+    { thread: true }
+  );
+  useEffect(() => {
+    if (articleData && location.state?.scrollTo === 'comments')
+      scrollToComments(location.key);
+  }, [articleData, location.state?.scrollTo, location.key]);
   const notificationPermission = useAtomValue(notificationPermissionAtom);
 
   // Track previous values to detect when they actually change
@@ -963,6 +981,19 @@ export const ArticlePage = () => {
               >
                 <Share />
               </IconButton>
+              {!articleData.groupId && (
+                <IconButton
+                  aria-label="Comments"
+                  onClick={() => scrollToComments()}
+                  sx={{
+                    color: 'white',
+                    bgcolor: 'rgba(255, 255, 255, 0.1)',
+                    '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.2)' },
+                  }}
+                >
+                  <ChatBubbleOutline />
+                </IconButton>
+              )}
             </Box>
           </AuthorSection>
         </HeroContent>
@@ -1214,27 +1245,31 @@ export const ArticlePage = () => {
                   {likeCount}
                 </Typography>
               </Box>
+              {!articleData.groupId && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <IconButton
+                    aria-label="Comments"
+                    size="large"
+                    onClick={() => scrollToComments()}
+                  >
+                    <ChatBubbleOutline />
+                  </IconButton>
+                  <Typography variant="body2" color="text.secondary">
+                    {commentCount}
+                  </Typography>
+                </Box>
+              )}
             </ActionBar>
 
-            {/* Comments Section */}
-            {/* <CommentSection>
-              <Typography variant="h5" fontWeight={600} gutterBottom>
-                Comments (0)
-              </Typography>
-
-              <Box sx={{ mb: 4 }}>
-                <TextField
-                  fullWidth
-                  multiline
-                  rows={3}
-                  placeholder="Share your thoughts..."
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  sx={{ mb: 2 }}
-                />
-                <Button variant="contained">Post Comment</Button>
-              </Box>
-            </CommentSection> */}
+            <Suspense fallback={<Skeleton height={120} />}>
+              <CommentsSection
+                publisher={commentsPublisher}
+                identifier={identifier || ''}
+                articleTitle={displayArticleData.title}
+                isGroup={!!articleData.groupId}
+                highlightC={searchParams.get('comment')}
+              />
+            </Suspense>
           </Container>
         </ContentContainer>
       </ContentSection>
