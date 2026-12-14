@@ -346,12 +346,25 @@ function inlineMarkdown(node: Node, counter: { dropped: number }): string {
     case 'SUB':
       return wrapInline(inner(), '<sub>', '</sub>');
     case 'CODE': {
+      // The table splits cells before the code is read: a "|" stays in
+      // the cell only after an odd number of backslashes.
       const text = (node.textContent || '')
         .replace(/\s+/g, ' ')
-        .replace(/\|/g, '\\|');
+        .replace(
+          /(\\*)\|/g,
+          (_m, bs: string) => `${bs}${bs.length % 2 ? '\\\\' : '\\'}|`
+        );
       if (!text.trim()) return text;
-      const fence = text.includes('`') ? '``' : '`';
-      return `${fence}${fence.length > 1 ? ' ' : ''}${text}${fence.length > 1 ? ' ' : ''}${fence}`;
+      // A fence longer than any run of backticks inside, so none ends it;
+      // spaces keep a backtick at either end apart from the fence (one
+      // space on each side is dropped again when it is read).
+      const run = Math.max(
+        0,
+        ...(text.match(/`+/g) || []).map((r) => r.length)
+      );
+      const fence = '`'.repeat(run + 1);
+      const pad = run || /^ .* $/.test(text) ? ' ' : '';
+      return `${fence}${pad}${text}${pad}${fence}`;
     }
     case 'A': {
       const href = node.getAttribute('href') || '';
