@@ -51,6 +51,7 @@ import { processLinks } from '../utils/processLinks';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
+import { ReadingMeta } from '../components/reader';
 import { useHasLiked } from '../hooks/useHasLiked';
 import { useLikeCount } from '../hooks/useLikeCount';
 import { copyToClipboard } from '../utils/clipboard';
@@ -880,6 +881,15 @@ export const ArticlePage = () => {
                   >
                     {timeAgo}
                   </Typography>
+                  <ReadingMeta
+                    content={displayArticleData.content}
+                    type={displayArticleData.type}
+                    duration={
+                      videosWithMetadata[0]?.metadata?.duration ??
+                      audiosWithMetadata[0]?.metadata?.duration
+                    }
+                    mediaKind={videosWithMetadata[0] ? 'video' : 'audio'}
+                  />
                 </Box>
               </Box>
             </AuthorInfo>
