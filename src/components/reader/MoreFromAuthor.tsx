@@ -38,7 +38,7 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const cardRef = useRef<HTMLDivElement>(null);
-  const cover = useArticleCover(item.name, item.identifier, cardRef);
+  const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
   const title = item.metadata?.title?.trim() || 'Untitled';
   const subtitle = item.metadata?.description?.trim();
   // Over a cover, text.secondary can fall below 4.5:1, so the quiet text
