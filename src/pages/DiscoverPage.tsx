@@ -335,7 +335,8 @@ export const DiscoverPage = () => {
     return <LoaderItem />;
   }, []);
 
-  const listRetry = useListRetry();
+  const listName = `${tabs[selectedTab].toUpperCase().replace(/\s+/g, '_')}_ARTICLES`;
+  const listRetry = useListRetry(listName);
   const listRetryRef = useRef(listRetry); // the same object on every render
 
   const loaderList = useCallback((status: LoaderListStatus) => {
@@ -503,11 +504,10 @@ export const DiscoverPage = () => {
     searchNames,
   ]);
 
-  const listName = `${tabs[selectedTab].toUpperCase().replace(/\s+/g, '_')}_ARTICLES`;
   // What the list's Retry and empty-list check search again
   useEffect(() => {
-    listRetry.setListState({ listName, search, secondaryDataSources });
-  }, [listRetry, listName, search, secondaryDataSources]);
+    listRetry.setListState({ search, secondaryDataSources });
+  }, [listRetry, search, secondaryDataSources]);
   // Get tab title for display
   const getTabTitle = () => {
     switch (selectedTab) {
