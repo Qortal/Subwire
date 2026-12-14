@@ -16,7 +16,14 @@ import { TipBadge } from './TipBadge';
  * app closed): shown to you only, with a button that publishes it as it was,
  * without paying again. Kept for a day.
  */
-export function UnpublishedTipComment({ tip }: { tip: OwnTip }) {
+export function UnpublishedTipComment({
+  tip,
+  glowing = false,
+}: {
+  tip: OwnTip;
+  /** Just brought into view: glow for a moment. */
+  glowing?: boolean;
+}) {
   const theme = useTheme();
   const { identifierOperations } = useGlobal();
   const [busy, setBusy] = useState(false);
@@ -50,6 +57,11 @@ export function UnpublishedTipComment({ tip }: { tip: OwnTip }) {
         border: 1,
         borderStyle: 'dashed',
         borderColor: alpha(theme.palette.primary.main, 0.5),
+        '@keyframes tipCommentGlow': {
+          from: { backgroundColor: alpha(theme.palette.primary.main, 0.3) },
+          to: { backgroundColor: alpha(theme.palette.primary.main, 0.12) },
+        },
+        ...(glowing ? { animation: 'tipCommentGlow 2s ease-out' } : {}),
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

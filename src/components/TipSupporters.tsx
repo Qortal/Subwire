@@ -11,11 +11,13 @@ import {
   DialogContent,
   DialogTitle,
   List,
+  ListItem,
   ListItemAvatar,
   ListItemButton,
   ListItemText,
   Typography,
 } from '@mui/material';
+import { ChatBubbleOutline } from '@mui/icons-material';
 import { useGlobal, showError, showSuccess } from 'qapp-core';
 import { formatDistanceToNow } from 'date-fns';
 import { LazyAvatar } from './LazyAvatar';
@@ -28,6 +30,7 @@ import {
   tipRecordErrorMessage,
   type Tipper,
 } from '../utils/tipQdn';
+import { focusComment } from '../utils/scrollToComments';
 
 const MAX_AVATARS = 7;
 
@@ -62,17 +65,26 @@ interface TipSupportersProps {
   article?: string;
   /** The article's author. */
   author?: string;
+  /** Count the tips that came with comments too (public articles). */
+  withComments?: boolean;
 }
 
 /** Who tipped an article: overlapping avatars and the total, with a list. */
-export const TipSupporters = ({ article, author }: TipSupportersProps) => {
+export const TipSupporters = ({
+  article,
+  author,
+  withComments = false,
+}: TipSupportersProps) => {
   const { identifierOperations } = useGlobal();
   const { tippers, total, unrecorded, recording } = useArticleTips(
     article,
-    author
+    author,
+    withComments
   );
   const [open, setOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
+  // Closed by "View comment": focus moves to the comment instead.
+  const [viewing, setViewing] = useState(false);
   const titleId = useId();
 
   if (!tippers.length) return null;
@@ -80,6 +92,9 @@ export const TipSupporters = ({ article, author }: TipSupportersProps) => {
   const totalText = `${formatQort(total)} QORT`;
   const summary = `${totalText} tipped by ${supporterLabel(tippers.length)}`;
   const canRetry = unrecorded.length > 0 && !recording;
+  const commentWaiting = unrecorded.some(
+    (tip) => tip.tipComment && !tip.tipComment.published
+  );
 
   const handleRetry = async () => {
     if (!identifierOperations || isRetrying) return;
@@ -89,7 +104,11 @@ export const TipSupporters = ({ article, author }: TipSupportersProps) => {
       for (const tip of unrecorded) {
         await retryTipRecord(tip, hash);
       }
-      showSuccess('Thanks! Your tip now shows on this article.');
+      showSuccess(
+        commentWaiting
+          ? 'Your comment is published with your tip.'
+          : 'Thanks! Your tip now shows on this article.'
+      );
     } catch (error) {
       showError(tipRecordErrorMessage(error));
     } finally {
@@ -107,7 +126,7 @@ export const TipSupporters = ({ article, author }: TipSupportersProps) => {
       }
       sx={{ textTransform: 'none' }}
     >
-      Show my tip on this article
+      {commentWaiting ? 'Publish my comment' : 'Show my tip on this article'}
     </Button>
   ) : null;
 
@@ -122,7 +141,10 @@ export const TipSupporters = ({ article, author }: TipSupportersProps) => {
       }}
     >
       <ButtonBase
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setViewing(false);
+          setOpen(true);
+        }}
         aria-label={`${summary}. Show who tipped.`}
         aria-haspopup="dialog"
         sx={{
@@ -186,6 +208,7 @@ export const TipSupporters = ({ article, author }: TipSupportersProps) => {
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
+        disableRestoreFocus={viewing}
         maxWidth="xs"
         fullWidth
         aria-labelledby={titleId}
@@ -203,47 +226,76 @@ export const TipSupporters = ({ article, author }: TipSupportersProps) => {
           </Typography>
           <List dense disablePadding>
             {tippers.map((tipper) => (
-              <ListItemButton
+              <ListItem
                 key={tipper.name}
-                component={RouterLink}
-                to={`/author/${encodeURIComponent(tipper.name)}`}
-                onClick={() => setOpen(false)}
-                sx={{ borderRadius: 2 }}
+                disablePadding
+                sx={{ display: 'block' }}
               >
-                <ListItemAvatar sx={{ minWidth: 48 }}>
-                  <LazyAvatar
-                    alt=""
-                    src={avatarUrl(tipper.name)}
+                <ListItemButton
+                  component={RouterLink}
+                  to={`/author/${encodeURIComponent(tipper.name)}`}
+                  onClick={() => setOpen(false)}
+                  sx={{ borderRadius: 2 }}
+                >
+                  <ListItemAvatar sx={{ minWidth: 48 }}>
+                    <LazyAvatar
+                      alt=""
+                      src={avatarUrl(tipper.name)}
+                      sx={{
+                        width: 36,
+                        height: 36,
+                        ...(tipper.pending ? pendingAvatarSx : {}),
+                      }}
+                    >
+                      {tipper.name.charAt(0).toUpperCase()}
+                    </LazyAvatar>
+                  </ListItemAvatar>
+                  <ListItemText
+                    primary={tipper.name}
+                    secondary={tipperDetail(
+                      tipper,
+                      recording
+                        ? 'recording'
+                        : unrecorded.length
+                          ? 'unrecorded'
+                          : null
+                    )}
+                    slotProps={{
+                      primary: { noWrap: true, sx: { fontWeight: 600 } },
+                    }}
+                  />
+                  <Typography
+                    variant="body2"
+                    sx={{ fontWeight: 700, whiteSpace: 'nowrap', ml: 1 }}
+                  >
+                    {formatQort(tipper.total)} QORT
+                  </Typography>
+                </ListItemButton>
+                {tipper.comment && (
+                  <Button
+                    size="small"
+                    startIcon={<ChatBubbleOutline />}
+                    onClick={() => {
+                      // Focus goes to the comment, not back to the row.
+                      setViewing(true);
+                      setOpen(false);
+                      focusComment(tipper.comment!);
+                    }}
+                    aria-label={`View ${tipper.name}'s comment`}
                     sx={{
-                      width: 36,
-                      height: 36,
-                      ...(tipper.pending ? pendingAvatarSx : {}),
+                      textTransform: 'none',
+                      fontSize: '0.8rem',
+                      ml: '59px',
+                      mt: -1,
+                      mb: 0.5,
+                      '& .MuiButton-startIcon': { mr: 0.75 },
+                      '& .MuiButton-startIcon svg': { fontSize: 16 },
                     }}
                   >
-                    {tipper.name.charAt(0).toUpperCase()}
-                  </LazyAvatar>
-                </ListItemAvatar>
-                <ListItemText
-                  primary={tipper.name}
-                  secondary={tipperDetail(
-                    tipper,
-                    recording
-                      ? 'recording'
-                      : unrecorded.length
-                        ? 'unrecorded'
-                        : null
-                  )}
-                  slotProps={{
-                    primary: { noWrap: true, sx: { fontWeight: 600 } },
-                  }}
-                />
-                <Typography
-                  variant="body2"
-                  sx={{ fontWeight: 700, whiteSpace: 'nowrap', ml: 1 }}
-                >
-                  {formatQort(tipper.total)} QORT
-                </Typography>
-              </ListItemButton>
+                    View comment
+                  </Button>
+                )}
+              </ListItem>
             ))}
           </List>
         </DialogContent>

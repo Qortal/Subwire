@@ -1272,7 +1272,11 @@ export const ArticlePage = () => {
                 articleIdentifier={identifier}
                 allowComment={!articleData.groupId}
               />
-              <TipSupporters article={identifier} author={name} />
+              <TipSupporters
+                article={identifier}
+                author={name}
+                withComments={!articleData.groupId}
+              />
             </ActionBar>
 
             <Suspense fallback={<Skeleton height={120} />}>

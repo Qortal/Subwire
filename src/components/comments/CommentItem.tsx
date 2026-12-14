@@ -439,15 +439,24 @@ export function CommentItem({
           mx: -1,
           borderRadius: 2,
           ...(tinted && !(node.hiddenByOwner && !showHidden)
-            ? { bgcolor: alpha(theme.palette.primary.main, 0.12) }
+            ? { bgcolor: alpha(theme.palette.primary.main, 0.12), my: 0.5 }
             : {}),
+          '&:focus': { outline: 'none' },
+          '&:focus-visible': {
+            outline: '2px solid',
+            outlineColor: 'primary.main',
+          },
           opacity: pending === 'sending' ? 0.6 : 1,
           transition: 'opacity 0.2s ease',
           '@keyframes commentGlow': {
             from: {
               backgroundColor: alpha(theme.palette.primary.main, 0.2),
             },
-            to: { backgroundColor: 'transparent' },
+            to: {
+              backgroundColor: tinted
+                ? alpha(theme.palette.primary.main, 0.12)
+                : 'transparent',
+            },
           },
           ...(ctx.glowC === node.C && !pinnedCopy
             ? {

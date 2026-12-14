@@ -1,20 +1,28 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useGlobal } from 'qapp-core';
 import {
+  articleThreadKey,
   getOwnTips,
   groupTippers,
   loadArticleTips,
+  loadCommentTips,
+  mergeCommentTips,
   mergeTips,
   peekArticleTips,
   settleOwnTips,
   subscribeOwnTips,
   tipHashFn,
+  type CommentTip,
   type OwnTip,
   type TipRecord,
   type Tipper,
 } from '../utils/tipQdn';
+import { onThreadChange } from '../utils/tqc1Qdn';
 
 const NONE: TipRecord[] = [];
+const NO_COMMENTS: CommentTip[] = [];
+/** A payment not found yet is looked for again after this long. */
+const RECHECK_MS = 60_000;
 
 export interface ArticleTips {
   tippers: Tipper[];
@@ -26,10 +34,15 @@ export interface ArticleTips {
   recording: boolean;
 }
 
-/** Who tipped an article and how much, with your own new tips at once. */
+/**
+ * Who tipped an article and how much, with your own new tips at once.
+ * withComments: also count the tips that came with comments in its thread
+ * (one per payment, merged with its record).
+ */
 export function useArticleTips(
   article: string | undefined,
-  author: string | undefined
+  author: string | undefined,
+  withComments = false
 ): ArticleTips {
   const { auth, identifierOperations } = useGlobal();
   const address = auth?.address;
@@ -41,6 +54,11 @@ export function useArticleTips(
     const cached = article && author && peekArticleTips(article, author);
     return cached ? { key, records: cached } : null;
   });
+
+  const [commentTips, setCommentTips] = useState<{
+    key: string;
+    tips: CommentTip[];
+  } | null>(null);
 
   const own = useSyncExternalStore(subscribeOwnTips, () =>
     article ? getOwnTips(article) : getOwnTips('')
@@ -70,7 +88,44 @@ export function useArticleTips(
     };
   }, [article, author, key, identifierOperations]);
 
+  // Tips that came with comments: one thread search, shared with the
+  // comments below, and again whenever the thread changes here.
+  useEffect(() => {
+    if (!withComments || !article || !author) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let off: (() => void) | undefined;
+    const hash = identifierOperations ? tipHashFn(identifierOperations) : null;
+    const load = () => {
+      clearTimeout(timer);
+      loadCommentTips(article, author, hash)
+        .then((tips) => {
+          if (!alive) return;
+          setCommentTips({ key, tips });
+          settleOwnTips(article, peekArticleTips(article, author) ?? [], tips);
+          if (tips.some((tip) => tip.state === 'checking')) {
+            timer = setTimeout(load, RECHECK_MS);
+          }
+        })
+        .catch((error) => console.error('Could not load comment tips', error));
+    };
+    load();
+    articleThreadKey(article, author).then((S) => {
+      if (!alive) return;
+      off = onThreadChange((changed) => {
+        if (changed === S) load();
+      });
+    });
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      off?.();
+    };
+  }, [withComments, article, author, key, identifierOperations]);
+
   const remote = loaded?.key === key ? loaded.records : undefined;
+  const fromComments =
+    commentTips?.key === key ? commentTips.tips : NO_COMMENTS;
 
   return useMemo(() => {
     const authorKey = author?.toLowerCase();
@@ -78,7 +133,11 @@ export function useArticleTips(
     const ownForAuthor = own.filter(
       (tip) => tip.sender === address && tip.author.toLowerCase() === authorKey
     );
-    const { records, pending } = mergeTips(remote ?? [], ownForAuthor);
+    const checked =
+      article && author && fromComments.length
+        ? mergeCommentTips(remote ?? [], fromComments, article, author)
+        : (remote ?? []);
+    const { records, pending } = mergeTips(checked, ownForAuthor);
     const tippers = groupTippers(records, pending);
     const total =
       Math.round(tippers.reduce((sum, t) => sum + t.total, 0) * 1e8) / 1e8;
@@ -88,5 +147,5 @@ export function useArticleTips(
       unrecorded: ownForAuthor.filter((tip) => tip.status === 'unrecorded'),
       recording: ownForAuthor.some((tip) => tip.status === 'recording'),
     };
-  }, [remote, own, author, address]);
+  }, [remote, fromComments, own, article, author, address]);
 }

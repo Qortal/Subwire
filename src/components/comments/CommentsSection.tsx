@@ -36,6 +36,7 @@ import { useCommentThread } from '../../hooks/useCommentThread';
 import { useCommentTips } from '../../hooks/useCommentTips';
 import { getOwnTips, nameOwner, subscribeOwnTips } from '../../utils/tipQdn';
 import { TipDialog } from '../TipDialog';
+import { onFocusComment, takePendingFocus } from '../../utils/scrollToComments';
 import { CommentComposer } from './CommentComposer';
 import { CommentItem, type CommentContext } from './CommentItem';
 import { UnpublishedTipComment } from './UnpublishedTipComment';
@@ -101,7 +102,14 @@ export default function CommentsSection({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [glowC, setGlowC] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<Tqc1Node | null>(null);
-  const highlighted = useRef<string | null>(null);
+  // The comment to bring into view: from a `?comment=` link or from the
+  // page (a supporter's "View comment"). seq tells two asks for one apart.
+  const [focus, setFocus] = useState<{ C: string; seq: number } | null>(() => {
+    const C = takePendingFocus();
+    return C ? { C, seq: 1 } : null;
+  });
+  const handledFocus = useRef(0);
+  const focusSeq = useRef(1);
 
   const knownNames = useMemo(() => {
     const names = new Map<string, string>();
@@ -129,12 +137,46 @@ export default function CommentsSection({
     return { pinnedNodes, rest: top };
   }, [tree, order]);
 
-  // A linked comment: open the replies on its way, scroll to it and glow.
   useEffect(() => {
-    if (!tree || !highlightC || highlighted.current === highlightC) return;
+    if (highlightC) setFocus({ C: highlightC, seq: ++focusSeq.current });
+  }, [highlightC]);
+
+  useEffect(
+    () => onFocusComment((C) => setFocus({ C, seq: ++focusSeq.current })),
+    []
+  );
+
+  const glow = useCallback((C: string) => {
+    setTimeout(() => {
+      const element = document.getElementById(`comment-${C}`);
+      element?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      // Screen readers and keyboards land on it too.
+      if (element) {
+        element.setAttribute('tabindex', '-1');
+        element.focus({ preventScroll: true });
+      }
+      setGlowC(C);
+      setTimeout(() => setGlowC(null), 2100);
+    }, 150);
+  }, []);
+
+  // A comment asked for: open the replies on its way, scroll to it and glow.
+  useEffect(() => {
+    if (!focus || handledFocus.current === focus.seq) return;
+    const highlightC = focus.C;
+    // Your tip's comment that isn't published yet is shown apart.
+    if (
+      document.getElementById(`comment-${highlightC}`) &&
+      !tree?.byC.has(highlightC)
+    ) {
+      handledFocus.current = focus.seq;
+      glow(highlightC);
+      return;
+    }
+    if (!tree) return;
     const target = tree.byC.get(highlightC);
     if (!target) return;
-    highlighted.current = highlightC;
+    handledFocus.current = focus.seq;
     const path: Tqc1Node[] = [];
     let node: Tqc1Node | undefined = target;
     const seen = new Set<string>();
@@ -149,14 +191,8 @@ export default function CommentsSection({
     const topNode = node;
     const index = rest.findIndex((n) => n === topNode);
     if (index >= limit) setLimit(index + 1);
-    setTimeout(() => {
-      document
-        .getElementById(`comment-${highlightC}`)
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      setGlowC(highlightC);
-      setTimeout(() => setGlowC(null), 2100);
-    }, 150);
-  }, [tree, highlightC, rest, limit]);
+    glow(highlightC);
+  }, [tree, focus, rest, limit, glow]);
 
   const moderate = async (change: (now: OwnerSettings) => OwnerSettings) => {
     if (!tree) return;
@@ -404,7 +440,11 @@ export default function CommentsSection({
       )}
 
       {unpublished.map((tip) => (
-        <UnpublishedTipComment key={tip.key} tip={tip} />
+        <UnpublishedTipComment
+          key={tip.key}
+          tip={tip}
+          glowing={!!tip.tipComment && glowC === tip.tipComment.C}
+        />
       ))}
 
       {tree &&
