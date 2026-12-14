@@ -21,6 +21,8 @@ interface LoaderStateProps {
   skeletonCount?: number;
   /** Reloads the list. Offered when loading is slow or has failed. */
   onRetry?: () => void;
+  /** Whether onRetry can do anything right now. Checked when the notice shows. */
+  canRetry?: () => boolean;
   /**
    * Tells a failed search from an empty one (resolves true when it failed).
    * Without it, an empty list always shows the empty message.
@@ -35,6 +37,7 @@ export function LoaderState({
   emptyMessage = 'Check back later for new content.',
   skeletonCount = 3,
   onRetry,
+  canRetry,
   checkForFailure,
 }: LoaderStateProps) {
   if (status === 'NO_RESULTS') {
@@ -101,19 +104,24 @@ export function LoaderState({
         emptyState={emptyState}
         skeletonCount={skeletonCount}
         onRetry={onRetry}
+        canRetry={canRetry}
       />
     );
   }
 
-  return <ListSkeleton count={skeletonCount} onRetry={onRetry} />;
+  return (
+    <ListSkeleton count={skeletonCount} onRetry={onRetry} canRetry={canRetry} />
+  );
 }
 
 function ListSkeleton({
   count,
   onRetry,
+  canRetry,
 }: {
   count: number;
   onRetry?: () => void;
+  canRetry?: () => boolean;
 }) {
   const { isSlow, restart } = useSlowLoad();
 
@@ -121,6 +129,9 @@ function ListSkeleton({
     restart();
     onRetry?.();
   }, [restart, onRetry]);
+
+  // Only offer Retry when it can act (re-evaluated when the notice appears)
+  const showRetry = isSlow && !!onRetry && (canRetry ? canRetry() : true);
 
   return (
     <Box
@@ -131,8 +142,12 @@ function ListSkeleton({
       {isSlow && (
         <LoadRetryNotice
           title="Still fetching from QDN…"
-          message="This is taking longer than usual. You can keep waiting or try again."
-          onRetry={onRetry ? handleRetry : undefined}
+          message={
+            showRetry
+              ? 'This is taking longer than usual. You can keep waiting or try again.'
+              : 'This is taking longer than usual. Hang on a little longer.'
+          }
+          onRetry={showRetry ? handleRetry : undefined}
         />
       )}
       {Array.from({ length: count }, (_, i) => (
@@ -147,11 +162,13 @@ function EmptyOrFailed({
   emptyState,
   skeletonCount,
   onRetry,
+  canRetry,
 }: {
   checkForFailure: () => Promise<boolean>;
   emptyState: ReactNode;
   skeletonCount: number;
   onRetry?: () => void;
+  canRetry?: () => boolean;
 }) {
   const [result, setResult] = useState<'CHECKING' | 'EMPTY' | 'FAILED'>(
     'CHECKING'
@@ -175,7 +192,13 @@ function EmptyOrFailed({
   }, []);
 
   if (result === 'CHECKING') {
-    return <ListSkeleton count={skeletonCount} />;
+    return (
+      <ListSkeleton
+        count={skeletonCount}
+        onRetry={onRetry}
+        canRetry={canRetry}
+      />
+    );
   }
 
   if (result === 'FAILED') {
