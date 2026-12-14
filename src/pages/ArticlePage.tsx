@@ -55,6 +55,7 @@ import {
   ReadingMeta,
   ReadingProgress,
   ReaderToolbar,
+  EndOfArticle,
 } from '../components/reader';
 import { useHasLiked } from '../hooks/useHasLiked';
 import { useLikeCount } from '../hooks/useLikeCount';
@@ -1255,6 +1256,13 @@ export const ArticlePage = () => {
             </CommentSection> */}
           </Container>
         </ContentContainer>
+        <EndOfArticle
+          name={name}
+          identifier={identifier}
+          hideSubscribe={
+            isAuthor || (!!articleData.encryptedContent && !decryptionFailed)
+          }
+        />
       </ContentSection>
 
       <Dialog
