@@ -14,9 +14,10 @@
 
 // Matches bare qortal:// or http(s):// URLs in plain text.
 // The negative lookbehind prevents matching URLs that are already inside
-// an HTML attribute value (href="..." or src="...").
+// an HTML attribute value (href="..." or src="..."), and the page address
+// inside a blob: URL (an article image ref shown as text in a code block).
 const BARE_URL_REGEX =
-  /(?<!['"=])(qortal:\/\/[^\s<>"']+|https?:\/\/[^\s<>"']+)/g;
+  /(?<!['"=]|blob:)(qortal:\/\/[^\s<>"']+|https?:\/\/[^\s<>"']+)/g;
 
 export function processLinks(html: string): string {
   // Split on HTML tags so we can identify text nodes vs tag content.
