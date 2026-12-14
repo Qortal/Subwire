@@ -115,6 +115,10 @@ export function utf8ToBase64(text: string): string {
   return btoa(binary);
 }
 
+/** Hub can answer a request with `{ error }` instead of failing it. */
+const isHubError = (result: unknown): result is { error: unknown } =>
+  !!result && typeof result === 'object' && 'error' in result;
+
 /** Core's listed size of a file of n bytes. */
 export const listedSize = (n: number) => Math.floor((n + 16) / 16) * 16 + 16;
 
@@ -566,7 +570,8 @@ export async function sendResources(resources: Resource[]) {
     resources.length === 1
       ? { action: 'PUBLISH_QDN_RESOURCE', ...resources[0] }
       : { action: 'PUBLISH_MULTIPLE_QDN_RESOURCES', resources };
-  await qortalRequest(request);
+  const result = await qortalRequest(request);
+  if (isHubError(result)) throw result;
 }
 
 /**
