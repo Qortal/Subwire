@@ -18,6 +18,8 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  Snackbar,
+  Alert,
   Paper,
   Popper,
   TextField,
@@ -32,12 +34,17 @@ import type { EditorView } from '@tiptap/pm/view';
 import { showError } from 'qapp-core';
 import { createSubwireExtensions } from './extensions';
 import {
+  BLANK_IMAGE,
   looksLikeMarkdown,
   parseSubwireMarkdown,
   toSubwireMarkdown,
 } from './markdown';
 import type { ImageStore } from './imageStore';
-import { cleanPastedHtml, describePastedHtml } from './pasteHtml';
+import {
+  cleanPastedHtml,
+  describePastedHtml,
+  droppedImagesNotice,
+} from './pasteHtml';
 import { EditorToolbar } from './EditorToolbar';
 import { LinkDialog } from './LinkDialog';
 import { editorContentStyles } from './editorStyles';
@@ -98,6 +105,31 @@ function imageFiles(list: FileList | null | undefined): File[] {
   return Array.from(list || []).filter((f) => f.type.startsWith('image/'));
 }
 
+// Pasted Markdown keeps only images this browser holds (data: images then go
+// to the image store); web and other articles' images are left out.
+function keepLocalImages(doc: JSONContent): number {
+  let dropped = 0;
+  const walk = (node: JSONContent) => {
+    if (!node.content) return;
+    node.content = node.content.filter((child) => {
+      if (child.type !== 'image') {
+        walk(child);
+        return true;
+      }
+      const src = String(child.attrs?.src || '');
+      if (src.startsWith('blob:')) return true;
+      if (src.startsWith('data:image/') && src !== BLANK_IMAGE) {
+        child.attrs = { ...child.attrs, ref: null };
+        return true;
+      }
+      dropped++;
+      return false;
+    });
+  };
+  walk(doc);
+  return dropped;
+}
+
 const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
   function ArticleEditor(props, ref) {
     const propsRef = useRef(props);
@@ -120,6 +152,9 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       pos: number;
       raw: string;
     } | null>(null);
+    // Images a paste left out (remote or file:// pictures).
+    const [droppedImages, setDroppedImages] = useState(0);
+    const droppedRef = useRef(0);
 
     const resolve = useCallback(
       (r: string) => propsRef.current.resolveImage(r),
@@ -307,7 +342,19 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       editorProps: {
         attributes: { 'aria-label': 'Article body', spellcheck: 'true' },
         // Also runs for HTML dropped from another page.
-        transformPastedHTML: (html: string) => cleanPastedHtml(html).html,
+        transformPastedHTML: (html: string) => {
+          const cleaned = cleanPastedHtml(html);
+          // ProseMirror parses before asking handlePaste/handleDrop; they
+          // clear this when they insert the files themselves.
+          droppedRef.current = cleaned.droppedImages;
+          if (cleaned.droppedImages) {
+            window.setTimeout(() => {
+              if (droppedRef.current) setDroppedImages(droppedRef.current);
+              droppedRef.current = 0;
+            });
+          }
+          return cleaned.html;
+        },
         handlePaste: (view: EditorView, event: ClipboardEvent) => {
           const data = event.clipboardData;
           const current = editorRef.current;
@@ -319,6 +366,7 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
           const files = imageFiles(data.files);
           if (files.length && !pasted.hasText) {
             event.preventDefault();
+            droppedRef.current = 0;
             const alt =
               files.length === 1 && pasted.images.length === 1
                 ? pasted.images[0].alt
@@ -335,11 +383,14 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
             looksLikeMarkdown(text)
           ) {
             event.preventDefault();
+            droppedRef.current = 0;
             const json = parseSubwireMarkdown(current, text, resolve);
+            const dropped = keepLocalImages(json);
             current
               .chain()
               .insertContent(json.content || [])
               .run();
+            if (dropped) setDroppedImages(dropped);
             view.focus();
             return true;
           }
@@ -355,6 +406,7 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
           const files = imageFiles(event.dataTransfer?.files);
           if (!files.length) return false;
           event.preventDefault();
+          droppedRef.current = 0;
           const at = view.posAtCoords({
             left: event.clientX,
             top: event.clientY,
@@ -605,6 +657,25 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
             </Paper>
           </ClickAwayListener>
         </Popper>
+
+        <Snackbar
+          open={droppedImages > 0}
+          autoHideDuration={12000}
+          onClose={(_e, reason) => {
+            if (reason !== 'clickaway') setDroppedImages(0);
+          }}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          sx={{ bottom: { xs: 88, sm: 96 } }}
+        >
+          <Alert
+            severity="info"
+            variant="filled"
+            onClose={() => setDroppedImages(0)}
+            sx={{ maxWidth: 560 }}
+          >
+            {droppedImagesNotice(droppedImages)}
+          </Alert>
+        </Snackbar>
 
         <LinkDialog
           open={link.open}

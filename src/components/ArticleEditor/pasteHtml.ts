@@ -541,3 +541,11 @@ export function describePastedHtml(html: string): {
   }));
   return { hasText, plainMarkup, images };
 }
+
+/** The friendly notice shown when pasted images could not be added. */
+export function droppedImagesNotice(count: number): string {
+  const what =
+    count === 1 ? "1 image wasn't added" : `${count} images weren't added`;
+  const each = count === 1 ? 'the image' : 'each image';
+  return `${what}: pictures from websites or other documents can't be loaded here. Copy ${each} on its own (right-click, Copy image) and paste it, or insert it with the image button.`;
+}
