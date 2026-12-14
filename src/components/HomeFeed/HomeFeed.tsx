@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { ContinueReadingSection } from './ContinueReadingSection';
 import { DraftsPreviewSection } from './DraftsPreviewSection';
 import { LatestPublicationsSection } from './LatestPublicationsSection';
+import { TrendingSection } from './TrendingSection';
 
 const WelcomeHeader = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
@@ -78,6 +79,7 @@ export const HomeFeed = ({ userName }: HomeFeedProps) => {
         <Box sx={{ maxWidth: 900, mx: 'auto', width: '100%' }}>
           <ContinueReadingSection />
           <DraftsPreviewSection userName={userName} />
+          <TrendingSection />
           <LatestPublicationsSection />
         </Box>
       </Container>

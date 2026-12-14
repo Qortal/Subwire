@@ -1,0 +1,297 @@
+import { ReactNode, useMemo, useRef } from 'react';
+import {
+  Box,
+  Button,
+  CardActionArea,
+  Skeleton,
+  Typography,
+} from '@mui/material';
+import {
+  ChatBubbleOutline as CommentsIcon,
+  FavoriteBorder as LikesIcon,
+} from '@mui/icons-material';
+import { alpha } from '@mui/material/styles';
+import { useNavigate } from 'react-router-dom';
+import { formatDistanceToNow } from 'date-fns';
+import {
+  RankedPublication,
+  usePublicationWindow,
+  usePublicSources,
+} from '../../hooks/usePublicationWindow';
+import { useArticleCover } from '../../hooks/useArticleCover';
+import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
+import { capPerAuthor, rankTrending } from '../../utils/engagementRank';
+import { HomeSection } from './HomeSection';
+import { CoverBackdrop, HomeCard } from './CoverCard';
+import { cardActionSx } from './cardActionSx';
+
+const visuallyHiddenSx = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
+const clampLines = (lines: number) => ({
+  display: '-webkit-box',
+  WebkitLineClamp: lines,
+  WebkitBoxOrient: 'vertical' as const,
+  overflow: 'hidden',
+  wordBreak: 'break-word' as const,
+});
+
+// A grid from small screens up; below that one row that scrolls sideways,
+// with the next card peeking in, so the section stays short
+const listSx = {
+  listStyle: 'none',
+  m: 0,
+  p: 0,
+  display: 'grid',
+  gap: 2,
+  gridTemplateColumns: { sm: 'repeat(auto-fill, minmax(240px, 1fr))' },
+  gridAutoFlow: { xs: 'column', sm: 'row' },
+  gridAutoColumns: { xs: 'min(78%, 300px)', sm: 'auto' },
+  overflowX: { xs: 'auto', sm: 'visible' },
+  scrollSnapType: { xs: 'x mandatory', sm: 'none' },
+  scrollPaddingInline: 16,
+  // Room for the cards' hover lift and focus ring inside the scroller
+  py: { xs: 0.5, sm: 0 },
+  my: { xs: -0.5, sm: 0 },
+  px: { xs: 2, sm: 0 },
+  mx: { xs: -2, sm: 0 },
+  '& > li': { scrollSnapAlign: 'start', minWidth: 0 },
+  // Touch screens swipe the row, so its scrollbar is only clutter there
+  '@media (hover: none)': {
+    scrollbarWidth: 'none',
+    '&::-webkit-scrollbar': { display: 'none' },
+  },
+} as const;
+
+const plural = (count: number, word: string) =>
+  `${count} ${word}${count === 1 ? '' : 's'}`;
+
+const Stat = ({
+  icon,
+  count,
+  word,
+}: {
+  icon: ReactNode;
+  count: number;
+  word: string;
+}) => (
+  <Box
+    component="span"
+    sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
+  >
+    <Box component="span" aria-hidden sx={{ display: 'inline-flex' }}>
+      {icon}
+    </Box>
+    <span aria-hidden>{count}</span>
+    <Box component="span" sx={visuallyHiddenSx}>
+      {plural(count, word)}
+    </Box>
+  </Box>
+);
+
+const TrendingCard = ({
+  publication,
+  rank,
+}: {
+  publication: RankedPublication;
+  rank: number;
+}) => {
+  const navigate = useNavigate();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const { item, kind, likeCount, commentCount } = publication;
+  const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
+  const title = item.metadata?.title?.trim() || 'Untitled';
+
+  return (
+    <HomeCard ref={cardRef} elevation={0}>
+      {cover && <CoverBackdrop src={cover} />}
+      <CardActionArea
+        onClick={() =>
+          navigate(
+            `/publication/${encodeURIComponent(item.name)}/${encodeURIComponent(item.identifier)}`,
+            { state: { from: '/' } }
+          )
+        }
+        sx={{ ...cardActionSx, p: 2, gap: 0.75 }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {/* The list's order already tells the rank to screen readers */}
+          <Box
+            aria-hidden
+            sx={({ palette }) => ({
+              minWidth: 24,
+              height: 24,
+              px: 0.75,
+              borderRadius: 12,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              // A soft badge whose number keeps 5:1 contrast in both themes
+              bgcolor: alpha(palette.primary.main, 0.16),
+              color:
+                palette.mode === 'dark'
+                  ? palette.primary.light
+                  : palette.primary.dark,
+              fontSize: 13,
+              fontWeight: 700,
+              flexShrink: 0,
+            })}
+          >
+            {rank}
+          </Box>
+          <Typography variant="caption" color="text.secondary" noWrap>
+            {kind === 'episode' ? 'Episode' : 'Essay'} ·{' '}
+            {formatDistanceToNow(item.created, { addSuffix: true })}
+          </Typography>
+        </Box>
+        <Typography
+          variant="subtitle1"
+          component="h3"
+          fontWeight={700}
+          sx={{ lineHeight: 1.35, ...clampLines(2) }}
+        >
+          {title}
+        </Typography>
+        <Typography variant="body2" color="text.secondary" noWrap>
+          by {item.name}
+        </Typography>
+        <Box
+          sx={{
+            mt: 'auto',
+            pt: 0.5,
+            display: 'flex',
+            gap: 2,
+            color: 'text.secondary',
+            fontSize: 14,
+            '& svg': { fontSize: 16 },
+          }}
+        >
+          {likeCount > 0 && (
+            <Stat icon={<LikesIcon />} count={likeCount} word="like" />
+          )}
+          {commentCount > 0 && (
+            <Stat icon={<CommentsIcon />} count={commentCount} word="comment" />
+          )}
+        </Box>
+      </CardActionArea>
+    </HomeCard>
+  );
+};
+
+interface TrendingSectionProps {
+  /** How many to show, at most two per author */
+  limit?: number;
+  /** Leave the section out if it can't load, instead of offering Retry */
+  quietOnError?: boolean;
+  /** Wraps the section when it shows, e.g. in the page's layout */
+  frame?: (section: ReactNode) => ReactNode;
+}
+
+/**
+ * The public publications readers like and discuss most right now. Loads
+ * once the page is idle, so it never holds up the rest of the page, and
+ * shares its searches with Discover's Trending order. Leaves itself out
+ * when nothing is trending.
+ */
+export const TrendingSection = ({
+  limit = 6,
+  quietOnError = false,
+  frame = (section) => section,
+}: TrendingSectionProps) => {
+  const navigate = useNavigate();
+  const { isHidden } = useHiddenPublishers();
+  const sources = usePublicSources();
+  const {
+    status,
+    window: loaded,
+    retry,
+  } = usePublicationWindow(sources, { defer: true });
+
+  const trending = useMemo(() => {
+    if (!loaded) return null;
+    const { items, days } = rankTrending(
+      loaded.publications.filter((publication) => !isHidden(publication.name)),
+      loaded.loadedAt
+    );
+    return { items: capPerAuthor(items).slice(0, limit), days };
+  }, [loaded, isHidden, limit]);
+
+  if (status === 'error' && quietOnError) return null;
+  if (trending && trending.items.length === 0) return null;
+
+  return frame(
+    <HomeSection
+      title="Trending"
+      subtitle={
+        trending
+          ? `Most liked and discussed from the last ${trending.days} days`
+          : 'Most liked and discussed lately'
+      }
+      actionLabel="See all"
+      onAction={() => navigate('/discover?sort=trending')}
+    >
+      {status === 'error' ? (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexWrap: 'wrap',
+            gap: 1.5,
+            py: 3,
+            px: 2,
+            border: 1,
+            borderColor: 'divider',
+            borderRadius: 3,
+            bgcolor: 'background.paper',
+          }}
+        >
+          <Typography variant="body2" color="text.secondary">
+            Couldn't load what's trending.
+          </Typography>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={retry}
+            sx={{ textTransform: 'none', fontWeight: 600 }}
+          >
+            Retry
+          </Button>
+        </Box>
+      ) : (
+        <Box
+          component="ol"
+          role="list"
+          aria-busy={!trending}
+          aria-label={
+            trending ? 'Trending publications' : 'Loading trending publications'
+          }
+          sx={listSx}
+        >
+          {trending
+            ? trending.items.map((publication, index) => (
+                <li key={`${publication.name}/${publication.identifier}`}>
+                  <TrendingCard publication={publication} rank={index + 1} />
+                </li>
+              ))
+            : // As many as usually show, so the page doesn't shift
+              Array.from({ length: limit }, (_, index) => (
+                <li key={index} aria-hidden>
+                  <Skeleton
+                    variant="rounded"
+                    height={148}
+                    sx={{ borderRadius: '12px' }}
+                  />
+                </li>
+              ))}
+        </Box>
+      )}
+    </HomeSection>
+  );
+};
