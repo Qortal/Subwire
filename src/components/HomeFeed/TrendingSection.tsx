@@ -305,6 +305,14 @@ export const TrendingSection = ({
   const isClosed =
     (!!trending && !shown) || (status === 'error' && quietOnError);
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const retryHere = () => {
+    retry();
+    // Retry goes while it loads, so focus would fall back to the page
+    requestAnimationFrame(() =>
+      rootRef.current?.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus()
+    );
+  };
 
   const section = (
     <HomeSection
@@ -340,7 +348,7 @@ export const TrendingSection = ({
           <Button
             size="small"
             variant="outlined"
-            onClick={retry}
+            onClick={retryHere}
             sx={{ textTransform: 'none', fontWeight: 600 }}
           >
             Retry
@@ -380,6 +388,7 @@ export const TrendingSection = ({
   return (
     // Closes smoothly instead of the page below jumping up
     <Collapse
+      ref={rootRef}
       in={!isClosed}
       appear={false}
       unmountOnExit
