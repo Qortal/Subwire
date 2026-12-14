@@ -247,7 +247,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
   overflowWrap: 'break-word',
   wordBreak: 'break-word',
   overflow: 'hidden',
-  fontSize: '1.125rem',
+  fontSize: 'calc(1.125rem * var(--reader-font-scale, 1))',
   lineHeight: 1.8,
   color: theme.palette.text.primary,
   '& *': {
@@ -260,13 +260,13 @@ const ArticleContent = styled(Box)(({ theme }) => ({
   },
   '& h2': {
     fontWeight: 700,
-    fontSize: '1.75rem',
+    fontSize: 'calc(1.75rem * var(--reader-font-scale, 1))',
     marginTop: theme.spacing(5),
     marginBottom: theme.spacing(2),
   },
   '& h3': {
     fontWeight: 600,
-    fontSize: '1.4rem',
+    fontSize: 'calc(1.4rem * var(--reader-font-scale, 1))',
     marginTop: theme.spacing(4),
     marginBottom: theme.spacing(2),
   },

@@ -12,6 +12,7 @@ import { useHotkeys } from '../../hooks/useHotkeys';
 import { useReaderPosition } from '../../hooks/useReaderPosition';
 import { MIN_TOC_HEADINGS, TOC_RAIL_MEDIA } from './readerConstants';
 import { TocList, TocRail } from './ArticleToc';
+import { TextSizeControl } from './TextSizeControl';
 
 interface ReaderToolbarProps {
   /** The element that holds the rendered article HTML. */
@@ -24,9 +25,9 @@ interface ReaderToolbarProps {
 
 /**
  * Reading tools above the article body: a table of contents for long
- * articles (a collapsible block, or a side rail on wide screens), plus
- * shortcuts: J and K jump to the next and previous section, S copies the
- * link.
+ * articles (a collapsible block, or a side rail on wide screens), the text
+ * size, and shortcuts: J and K jump to the next and previous section, S
+ * copies the link.
  */
 export const ReaderToolbar = ({
   contentRef,
@@ -56,51 +57,79 @@ export const ReaderToolbar = ({
     ...(onCopyLink && { s: () => onCopyLink() }),
   });
 
-  if (!html || !hasToc) return null;
-
   return (
     <>
-      <Box data-reader-no-print sx={{ mb: 3, [TOC_RAIL_MEDIA]: { mb: 0 } }}>
-        <Box sx={{ [TOC_RAIL_MEDIA]: { display: 'none' } }}>
-          <Button
-            size="small"
-            color="inherit"
-            onClick={() => setContentsOpen((open) => !open)}
-            aria-expanded={contentsOpen}
-            startIcon={<ContentsIcon />}
-            endIcon={
-              <ExpandMoreIcon
-                sx={{
-                  transform: contentsOpen ? 'rotate(180deg)' : 'none',
-                  transition: 'transform 0.2s ease',
-                }}
-              />
-            }
+      {html && (
+        <Box data-reader-no-print sx={{ mb: 3 }}>
+          <Box
             sx={{
-              textTransform: 'none',
-              fontWeight: 600,
-              color: 'text.secondary',
-              borderRadius: 2,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1,
             }}
           >
-            Contents · {headings.length} sections
-          </Button>
-          <Collapse in={contentsOpen} unmountOnExit>
-            <Paper variant="outlined" sx={{ mt: 1, py: 1, borderRadius: 2 }}>
-              <TocList
-                headings={headings}
-                activeIndex={activeIndex}
-                onNavigate={() => setContentsOpen(false)}
-              />
-            </Paper>
-          </Collapse>
+            {hasToc ? (
+              <Button
+                size="small"
+                color="inherit"
+                onClick={() => setContentsOpen((open) => !open)}
+                aria-expanded={contentsOpen}
+                startIcon={<ContentsIcon />}
+                endIcon={
+                  <ExpandMoreIcon
+                    sx={{
+                      transform: contentsOpen ? 'rotate(180deg)' : 'none',
+                      transition: 'transform 0.2s ease',
+                    }}
+                  />
+                }
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  color: 'text.secondary',
+                  borderRadius: 2,
+                  whiteSpace: 'nowrap',
+                  [TOC_RAIL_MEDIA]: { visibility: 'hidden' },
+                }}
+              >
+                Contents
+                <Box
+                  component="span"
+                  sx={{ display: { xs: 'none', sm: 'inline' }, ml: 0.5 }}
+                >
+                  · {headings.length} sections
+                </Box>
+              </Button>
+            ) : (
+              <span />
+            )}
+            <TextSizeControl />
+          </Box>
+          {hasToc && (
+            <Collapse
+              in={contentsOpen}
+              unmountOnExit
+              sx={{ [TOC_RAIL_MEDIA]: { display: 'none' } }}
+            >
+              <Paper variant="outlined" sx={{ mt: 1, py: 1, borderRadius: 2 }}>
+                <TocList
+                  headings={headings}
+                  activeIndex={activeIndex}
+                  onNavigate={() => setContentsOpen(false)}
+                />
+              </Paper>
+            </Collapse>
+          )}
         </Box>
-      </Box>
-      <TocRail
-        headings={headings}
-        activeIndex={activeIndex}
-        visible={inContent}
-      />
+      )}
+      {html && hasToc && (
+        <TocRail
+          headings={headings}
+          activeIndex={activeIndex}
+          visible={inContent}
+        />
+      )}
     </>
   );
 };
