@@ -33,32 +33,34 @@ const sharedPrefixOf = (groupPrefix: string) =>
 
 const groupHashOf = (identifier: string) => segmentsOf(identifier)[2] || '';
 
-const isListable = (item: SearchResult) =>
-  typeof item.size !== 'number' ||
-  (item.size !== DELETED_RESOURCE_SIZE && item.size < MAX_RESOURCE_SIZE);
+const isListable = (
+  item: unknown
+): item is SearchResult & { identifier: string } => {
+  if (!item || typeof item !== 'object') return false;
+  const { identifier, size } = item as SearchResult;
+  if (typeof identifier !== 'string' || !identifier) return false;
+  return (
+    typeof size !== 'number' ||
+    (size !== DELETED_RESOURCE_SIZE && size < MAX_RESOURCE_SIZE)
+  );
+};
 
 async function findPrefixesWithContent(
   groupPrefixes: string[],
   names: string[]
 ): Promise<string[]> {
-  let response: unknown;
-  try {
-    response = await qortalRequest({
-      action: 'SEARCH_QDN_RESOURCES',
-      service: SERVICE_DOCUMENT,
-      identifier: sharedPrefixOf(groupPrefixes[0]),
-      prefix: true,
-      names,
-      exactMatchNames: true,
-      mode: 'ALL',
-      excludeBlocked: true,
-      reverse: true,
-      limit: PROBE_LIMIT,
-    });
-  } catch (error) {
-    console.error('Failed to search group publications:', error);
-    return groupPrefixes;
-  }
+  const response = await qortalRequest({
+    action: 'SEARCH_QDN_RESOURCES',
+    service: SERVICE_DOCUMENT,
+    identifier: sharedPrefixOf(groupPrefixes[0]),
+    prefix: true,
+    names,
+    exactMatchNames: true,
+    mode: 'ALL',
+    excludeBlocked: true,
+    reverse: true,
+    limit: PROBE_LIMIT,
+  });
 
   // Unknown answer, or more results than one search shows: keep one search
   // per group so nothing is missed.
@@ -67,9 +69,7 @@ async function findPrefixesWithContent(
   }
 
   const groupHashesWithContent = new Set(
-    (response as SearchResult[])
-      .filter((item) => item.identifier && isListable(item))
-      .map((item) => groupHashOf(item.identifier as string))
+    response.filter(isListable).map((item) => groupHashOf(item.identifier))
   );
 
   // Search only the user's groups that have publications. The shared prefix
@@ -84,7 +84,8 @@ async function findPrefixesWithContent(
  * Narrows the per-group search prefixes of one type (articles or episodes) to
  * the groups the owners have published to: often none, so the feed skips
  * those searches. Costs one search, cached for 5 minutes, instead of one
- * search per group.
+ * search per group. If that search fails or finds too many results to tell,
+ * every group's prefix is kept. Never rejects.
  */
 export function narrowGroupPrefixes(
   groupPrefixes: string[],
@@ -98,7 +99,12 @@ export function narrowGroupPrefixes(
   const cached = cache.get(key);
   if (cached && cached.expiry > Date.now()) return cached.result;
 
-  const result = findPrefixesWithContent(groupPrefixes, names);
+  const result = findPrefixesWithContent(groupPrefixes, names).catch(
+    (error) => {
+      console.error('Failed to search group publications:', error);
+      return groupPrefixes;
+    }
+  );
   cache.set(key, { expiry: Date.now() + CACHE_MS, result });
   return result;
 }
