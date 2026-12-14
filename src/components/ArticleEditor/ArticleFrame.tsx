@@ -25,6 +25,7 @@ import {
   HeroAvatar,
   HeroContent,
   HeroSection,
+  heroCoverStyle,
   heroCoverSx,
 } from '../../styles/articleHero';
 import {
@@ -203,7 +204,8 @@ export function ArticleFrame({
           {...getRootProps()}
           aria-label="Article header"
           role="group"
-          sx={heroCoverSx(coverUrl)}
+          sx={heroCoverSx}
+          style={heroCoverStyle(coverUrl)}
         >
           {coverInput}
           <Box

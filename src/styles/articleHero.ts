@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Avatar, Box, Container, Typography } from '@mui/material';
 import { styled, type CSSObject, type Theme } from '@mui/material/styles';
 
@@ -33,15 +34,23 @@ export const HeroSection = styled(Box)(({ theme }) => ({
   },
 }));
 
-/** The cover behind the hero, darkened so white text stays readable. */
-export const heroCoverSx = (coverUrl?: string) => ({
-  backgroundImage: coverUrl
-    ? `linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.65)), url(${coverUrl})`
-    : undefined,
+/**
+ * The cover behind the hero, darkened so white text stays readable. The
+ * image goes in `style` (heroCoverStyle), not `sx`: a cover can be a data URL
+ * of 100 KB or more, too big to hash into a class on every render.
+ */
+export const heroCoverSx = {
   backgroundSize: 'cover',
   backgroundPosition: 'center',
   backgroundRepeat: 'no-repeat',
-});
+} as const;
+
+export const heroCoverStyle = (coverUrl?: string): CSSProperties =>
+  coverUrl
+    ? {
+        backgroundImage: `linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.65)), url("${coverUrl}")`,
+      }
+    : {};
 
 export const HeroContent = styled(Box)({
   position: 'relative',

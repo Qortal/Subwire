@@ -8,6 +8,7 @@ import {
   HeroAvatar as StyledAvatar,
   HeroContent,
   HeroSection,
+  heroCoverStyle,
   heroCoverSx,
 } from '../styles/articleHero';
 import {
@@ -764,7 +765,7 @@ export const ArticlePage = () => {
       </MinimalHeader>
 
       {/* Hero section with article header info */}
-      <HeroSection sx={heroCoverSx(coverImageUrl)}>
+      <HeroSection sx={heroCoverSx} style={heroCoverStyle(coverImageUrl)}>
         <HeroContent>
           {/* Title */}
           <ArticleTitle variant="h1">{displayArticleData.title}</ArticleTitle>

@@ -19,6 +19,7 @@ import {
   HeroAvatar,
   HeroContent,
   HeroSection,
+  heroCoverStyle,
   heroCoverSx,
 } from '../../styles/articleHero';
 
@@ -100,7 +101,7 @@ export function ArticlePreviewDialog({
         </Button>
       </Toolbar>
 
-      <HeroSection sx={heroCoverSx(coverUrl)}>
+      <HeroSection sx={heroCoverSx} style={heroCoverStyle(coverUrl)}>
         <HeroContent>
           {title && <ArticleTitle variant="h1">{title}</ArticleTitle>}
           {subtitle && <ArticleSubtitle>{subtitle}</ArticleSubtitle>}
