@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QortalMetadata, QortalSearchParams, useGlobal } from 'qapp-core';
 import { loadArticleLikes } from './useCardLikeCount';
-import { articleThreadKey, requestCommentCount } from '../utils/tqc1Counts';
-import {
-  fetchOwnerBody,
-  fetchThreadRows,
-  flattenNodes,
-  peekThreadRows,
-} from '../utils/tqc1Qdn';
+import { requestThread, type ThreadComments } from '../utils/tqc1Counts';
+import { fetchOwnerBody, flattenNodes } from '../utils/tqc1Qdn';
 import { applyOwner, buildTree } from '../utils/tqc1';
 import {
   countCommenters,
@@ -39,8 +34,8 @@ const CACHE_MS = 5 * 60 * 1000;
 // leave out anything over 5 MB.
 const DELETED_SIZE = 32;
 const MAX_SIZE = 5 * 1024 * 1024;
-// Threads read at once when the shared comment search left no rows.
-const THREAD_CONCURRENCY = 4;
+// Publishers' records read at once, when their hidden list is in the body
+const OWNER_CONCURRENCY = 4;
 
 export interface RankedPublication extends Rankable {
   item: QortalMetadata;
@@ -154,50 +149,47 @@ type CommentStats = Pick<Engagement, 'commenters' | 'comments'> & {
 };
 
 /**
- * Comments per article. Every count is asked for at once, so they share one
- * comment search with any cards asking now, and that search leaves each
- * thread's rows behind to count the readers in.
+ * Comments per article and who wrote them. Every thread is asked for at once,
+ * so they share one comment search with any cards asking now; threads read
+ * lately come from memory. Fails when that search fails, so Retry searches
+ * once more, instead of every thread searching on its own.
  */
 async function loadCommentStats(items: readonly QortalMetadata[]) {
-  const counts = await Promise.all(
+  const threads = await Promise.all(
     items.map((item) =>
-      requestCommentCount({
+      requestThread({
         name: item.name,
         identifier: item.identifier,
         created: item.created,
-      }).catch(() => 0)
+      })
     )
   );
   const stats = new Map<string, CommentStats>();
+  const commented: { item: QortalMetadata; thread: ThreadComments }[] = [];
   items.forEach((item, index) => {
+    const thread = threads[index];
     stats.set(item.identifier, {
-      count: counts[index],
+      count: thread.count,
       commenters: 0,
       comments: 0,
     });
+    if (thread.count > 0) commented.push({ item, thread });
   });
-  await eachLimited(
-    items.filter((_, index) => counts[index] > 0),
-    THREAD_CONCURRENCY,
-    async (item) => {
-      try {
-        const S = await articleThreadKey(item);
-        // Read again only when the counts came from memory without rows
-        const rows = peekThreadRows(S) ?? (await fetchThreadRows(S));
-        let tree = buildTree(rows, S, { owner: item.name });
-        if (tree.ownerRowNeedingBody) {
-          const owner = await fetchOwnerBody(tree.ownerRowNeedingBody);
-          if (owner) tree = applyOwner(tree, owner);
-        }
-        stats.set(item.identifier, {
-          count: stats.get(item.identifier)?.count ?? 0,
-          ...countCommenters(flattenNodes(tree.comments), item.name),
-        });
-      } catch (error) {
-        console.error('Failed to read a comment thread:', error);
+  await eachLimited(commented, OWNER_CONCURRENCY, async ({ item, thread }) => {
+    try {
+      let tree = buildTree(thread.rows, thread.S, { owner: item.name });
+      if (tree.ownerRowNeedingBody) {
+        const owner = await fetchOwnerBody(tree.ownerRowNeedingBody);
+        if (owner) tree = applyOwner(tree, owner);
       }
+      stats.set(item.identifier, {
+        count: thread.count,
+        ...countCommenters(flattenNodes(tree.comments), item.name),
+      });
+    } catch (error) {
+      console.error('Failed to read a comment thread:', error);
     }
-  );
+  });
   return stats;
 }
 
