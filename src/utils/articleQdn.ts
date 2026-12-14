@@ -1626,18 +1626,6 @@ export async function likeArticle(
       data64: likeBase64,
     });
 
-    addNewResources(`${likeIdentifier}-${userName}`, [
-      {
-        qortalMetadata: {
-          name: userName,
-          service: 'DOCUMENT',
-          identifier: likeIdentifier,
-          size: 100,
-          created: Date.now(),
-        },
-        data: {},
-      },
-    ]);
     addNewResources(likeIdentifier, [
       {
         qortalMetadata: {
