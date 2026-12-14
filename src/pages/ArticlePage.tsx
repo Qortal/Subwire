@@ -96,6 +96,12 @@ const BackButton = styled(IconButton)(({ theme }) => ({
   transition: 'all 0.2s ease',
 }));
 
+const searchButton = (
+  <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
+    <SearchIcon />
+  </BackButton>
+);
+
 const LoadingContainer = styled(Box)({
   display: 'flex',
   justifyContent: 'center',
@@ -730,9 +736,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
-          <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
-            <SearchIcon />
-          </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <CircularProgress />
@@ -748,9 +752,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
-          <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
-            <SearchIcon />
-          </BackButton>
+          {searchButton}
         </MinimalHeader>
         <ErrorContainer>
           <ErrorIcon>🔍</ErrorIcon>
@@ -782,9 +784,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
-          <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
-            <SearchIcon />
-          </BackButton>
+          {searchButton}
         </MinimalHeader>
         <ErrorContainer>
           <ErrorIcon>⚠️</ErrorIcon>
@@ -816,9 +816,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
-          <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
-            <SearchIcon />
-          </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <Box sx={{ textAlign: 'center' }}>
@@ -838,9 +836,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
-          <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
-            <SearchIcon />
-          </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <CircularProgress size={50} />
@@ -856,9 +852,7 @@ export const ArticlePage = () => {
         <BackButton onClick={handleBack} size="large">
           <ArrowBack />
         </BackButton>
-        <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
-          <SearchIcon />
-        </BackButton>
+        {searchButton}
       </MinimalHeader>
 
       {/* Hero section with article header info */}
