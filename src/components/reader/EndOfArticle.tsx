@@ -20,7 +20,10 @@ interface EndOfArticleProps {
   name?: string;
   /** The article being read, left out of 'More from'. */
   identifier?: string;
-  /** Hides Subscribe, for the author or a reader already in the group. */
+  /**
+   * Hides Subscribe: for the author, and on group articles, where the reader
+   * is either in the group already or sees the paywall's own Subscribe.
+   */
   hideSubscribe?: boolean;
 }
 

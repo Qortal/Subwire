@@ -1262,9 +1262,7 @@ export const ArticlePage = () => {
         <EndOfArticle
           name={name}
           identifier={identifier}
-          hideSubscribe={
-            isAuthor || (!!articleData.encryptedContent && !decryptionFailed)
-          }
+          hideSubscribe={isAuthor || !!articleData.encryptedContent}
         />
       </ContentSection>
 
