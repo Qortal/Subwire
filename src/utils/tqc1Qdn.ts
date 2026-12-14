@@ -141,18 +141,22 @@ function pendingStore(): Map<string, PendingEntry[]> {
       if (!Array.isArray(list)) continue;
       const entries = list
         .filter(
-          (e): e is { row: Tqc1Row; expires: number } =>
+          (e): e is { row: Tqc1Row; expires: number; body?: unknown } =>
             !!e &&
             typeof e.expires === 'number' &&
             e.expires > now &&
             typeof e.row?.name === 'string' &&
             typeof e.row?.identifier === 'string'
         )
-        .map((e) => ({
-          row: e.row,
-          expires: e.expires,
-          state: 'syncing' as const,
-        }));
+        .map((e) => {
+          // Its body as published here: Core may not serve it yet.
+          if (parseBody(e.body)) bodyCache.set(versionKey(e.row), e.body);
+          return {
+            row: e.row,
+            expires: e.expires,
+            state: 'syncing' as const,
+          };
+        });
       if (entries.length) pendingRows.set(S, entries);
     }
   } catch {
@@ -163,10 +167,18 @@ function pendingStore(): Map<string, PendingEntry[]> {
 
 function savePending() {
   try {
-    const out: Record<string, { row: Tqc1Row; expires: number }[]> = {};
+    const out: Record<
+      string,
+      { row: Tqc1Row; expires: number; body?: unknown }[]
+    > = {};
     for (const [S, list] of pendingStore()) {
       if (list.length) {
-        out[S] = list.map(({ row, expires }) => ({ row, expires }));
+        out[S] = list.map(({ row, expires }) => {
+          // The body too, so a reload shows the whole text (and your tip)
+          // without asking Core for a body it may not have yet.
+          const body = bodyCache.get(versionKey(row));
+          return body ? { row, expires, body } : { row, expires };
+        });
       }
     }
     if (Object.keys(out).length) {
