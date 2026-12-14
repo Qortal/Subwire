@@ -26,7 +26,7 @@ import {
 } from '@mui/material';
 import { DeleteOutline } from '@mui/icons-material';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
-import type { Editor } from '@tiptap/core';
+import type { Editor, JSONContent } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { showError } from 'qapp-core';
@@ -166,27 +166,28 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
     }, [flush]);
 
     // ---- images -----------------------------------------------------------
+    // All the images go in with one change, so one undo takes them out.
     const insertFiles = useCallback(async (files: File[], at?: number) => {
-      let pos = at;
+      const nodes: JSONContent[] = [];
       for (const file of files) {
         try {
           const added = await propsRef.current.imageStore.add(file);
-          const editor = editorRef.current;
-          if (!editor || editor.isDestroyed) return;
-          const node = {
+          nodes.push({
             type: 'image',
             attrs: { src: added.url, ref: added.ref, alt: added.name },
-          };
-          if (typeof pos === 'number') {
-            editor.chain().insertContentAt(pos, node).run();
-            pos += 1;
-          } else {
-            editor.chain().focus().insertContent(node).run();
-          }
+          });
         } catch (error) {
           console.error('Error adding image:', error);
           showError(`Could not add ${file.name || 'the image'}`);
         }
+      }
+      const editor = editorRef.current;
+      if (!editor || editor.isDestroyed || !nodes.length) return;
+      if (typeof at === 'number') {
+        const pos = Math.min(at, editor.state.doc.content.size);
+        editor.chain().insertContentAt(pos, nodes).run();
+      } else {
+        editor.chain().focus().insertContent(nodes).run();
       }
     }, []);
 
