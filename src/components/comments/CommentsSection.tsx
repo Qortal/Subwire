@@ -265,6 +265,8 @@ export default function CommentsSection({
           </Box>
         ) : (
           <CommentComposer
+            // The thread key comes a moment later: mount again to read its draft.
+            key={thread.S ?? 'none'}
             draftKey={thread.S}
             knownNames={knownNames}
             onSubmit={(text) => thread.post(text, null)}
