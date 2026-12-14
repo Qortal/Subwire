@@ -1632,26 +1632,24 @@ export async function likeArticle(
     const likeBase64 = btoa(likeData);
 
     // Publish the like
-    await qortalRequest({
+    const publishResult: unknown = await qortalRequest({
       action: 'PUBLISH_QDN_RESOURCE',
       service: 'DOCUMENT',
       name: userName,
       identifier: likeIdentifier,
       data64: likeBase64,
     });
+    // Some bridges resolve with an error instead of rejecting
+    if (
+      publishResult &&
+      typeof publishResult === 'object' &&
+      'error' in publishResult
+    ) {
+      throw new Error(
+        String(publishResult.error || 'The like was not published')
+      );
+    }
 
-    addNewResources(`${likeIdentifier}-${userName}`, [
-      {
-        qortalMetadata: {
-          name: userName,
-          service: 'DOCUMENT',
-          identifier: likeIdentifier,
-          size: 100,
-          created: Date.now(),
-        },
-        data: {},
-      },
-    ]);
     addNewResources(likeIdentifier, [
       {
         qortalMetadata: {

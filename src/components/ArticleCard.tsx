@@ -1,5 +1,5 @@
 import { alpha, styled, Theme } from '@mui/material/styles';
-import { Box, Typography, Card, Avatar, Skeleton } from '@mui/material';
+import { Box, Typography, Card, Skeleton } from '@mui/material';
 import {
   PlayCircleOutline as VideoIcon,
   AudiotrackOutlined as AudioIcon,
@@ -17,6 +17,8 @@ import { useCardMediaSize } from '../hooks/useCardMediaSize';
 import { LoaderItem } from './LoaderState';
 import { PublisherMenuButton } from './PublisherMenuButton';
 import { formatBytes } from '../utils/videoUtils';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
+import { LazyAvatar } from './LazyAvatar';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 import { ArticleCardMeta } from './ArticleCardMeta';
 import { stripInlineMarkdown } from '../utils/cardMeta';
@@ -295,13 +297,13 @@ export const ArticleCard = ({
             }}
             sx={{ cursor: 'pointer', '&:hover': { opacity: 0.7 }, mt: 'auto' }}
           >
-            <Avatar
-              src={`/arbitrary/THUMBNAIL/${qortalMetadata.name}/qortal_avatar?apiVersion=2`}
+            <LazyAvatar
+              src={getAvatarUrl(qortalMetadata.name)}
               alt={qortalMetadata.name}
               sx={{ width: 32, height: 32 }}
             >
               {qortalMetadata.name.charAt(0).toUpperCase()}
-            </Avatar>
+            </LazyAvatar>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="body2" fontWeight={600}>
                 {qortalMetadata.name}
@@ -357,7 +359,7 @@ export const ArticleCard = ({
       : undefined;
 
   // Get avatar URL
-  const avatarUrl = `/arbitrary/THUMBNAIL/${qortalMetadata.name}/qortal_avatar?apiVersion=2`;
+  const avatarUrl = getAvatarUrl(qortalMetadata.name);
 
   // "Hide <name>" in a small menu; not on the reader's own publications
   const showsPublisherMenu = !!auth?.address && !isOwnedPublication;
@@ -567,9 +569,15 @@ export const ArticleCard = ({
         {/* Author Info */}
         <AuthorSection
           onClick={handleAuthorClick}
-          sx={{ cursor: 'pointer', '&:hover': { opacity: 0.7 } }}
+          sx={{
+            cursor: 'pointer',
+            // Not while on a like or comment count: they open their own preview
+            '&:hover:not(:has([aria-haspopup="dialog"]:hover))': {
+              opacity: 0.7,
+            },
+          }}
         >
-          <Avatar
+          <LazyAvatar
             src={avatarUrl}
             alt={qortalMetadata.name}
             sx={{
@@ -581,7 +589,7 @@ export const ArticleCard = ({
             }}
           >
             {qortalMetadata.name.charAt(0).toUpperCase()}
-          </Avatar>
+          </LazyAvatar>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography
               variant="body2"

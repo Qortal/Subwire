@@ -17,8 +17,6 @@ import {
   Skeleton,
 } from '@mui/material';
 import {
-  Favorite,
-  FavoriteBorder,
   Share,
   // Bookmark,
   // BookmarkBorder,
@@ -45,8 +43,6 @@ import {
   restoreImagesForDisplay,
   deleteArticle,
   ArticleMedia,
-  likeArticle,
-  unlikeArticle,
 } from '../utils/articleQdn';
 import { formatDistanceToNow } from 'date-fns';
 import { marked } from 'marked';
@@ -65,8 +61,9 @@ import {
   ReaderToolbar,
   EndOfArticle,
 } from '../components/reader';
-import { useHasLiked } from '../hooks/useHasLiked';
-import { useLikeCount } from '../hooks/useLikeCount';
+import { useArticleLikes } from '../hooks/useArticleLikes';
+import { LikeButton } from '../components/LikeButton';
+import { LikersAvatars } from '../components/LikersAvatars';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useAtomValue } from 'jotai';
@@ -75,6 +72,7 @@ import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
 import { openSearchDialog } from '../state/global/search';
 import { useRecentlyRead } from '../hooks/useRecentlyRead';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useCommentCount } from '../hooks/useCommentCount';
 import { scrollToComments } from '../utils/scrollToComments';
 
@@ -448,7 +446,7 @@ export const ArticlePage = () => {
     name: string;
     identifier: string;
   }>();
-  const { auth, lists, identifierOperations } = useGlobal();
+  const { auth, lists } = useGlobal();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const videoRef = useRef<any>(null);
   const readerRef = useRef<HTMLDivElement>(null);
@@ -461,11 +459,14 @@ export const ArticlePage = () => {
   });
 
   // Use the like hooks
-  const { hasLiked, isLoading: isLikeLoading } = useHasLiked(
-    identifier || '',
-    !!identifier
-  );
-  const likeCount = useLikeCount(identifier || '', !!identifier);
+  const {
+    hasLiked,
+    likeCount,
+    likerNames,
+    isLoading: isLikeLoading,
+    isPending: isLikePending,
+    toggleLike,
+  } = useArticleLikes(identifier || '', !!identifier);
 
   const articleData = resource?.data as ArticleData | undefined;
   const qortalMetadata = resource?.qortalMetadata;
@@ -619,7 +620,7 @@ export const ArticlePage = () => {
     return processLinks(html as string);
   }, [displayArticleData?.content, displayArticleData?.images]);
 
-  const handleLike = useCallback(async () => {
+  const handleLike = useCallback(() => {
     if (!auth?.name) {
       showError('You must be logged in to like an article');
       return;
@@ -635,51 +636,9 @@ export const ArticlePage = () => {
       return;
     }
 
-    let loadId: string | undefined;
-
-    try {
-      if (hasLiked) {
-        // Unlike the article
-        loadId = showLoading('Unliking article...');
-        await unlikeArticle(
-          identifier,
-          identifierOperations,
-          auth.name,
-          lists.deleteResource
-        );
-        showSuccess('Article unliked');
-      } else {
-        // Like the article
-        loadId = showLoading('Liking article...');
-        await likeArticle(
-          identifier,
-          identifierOperations,
-          auth.name,
-          lists.addNewResources
-        );
-        showSuccess('Article liked');
-      }
-    } catch (error) {
-      console.error('Error liking/unliking article:', error);
-      showError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to like/unlike article. Please try again.'
-      );
-    } finally {
-      if (loadId) {
-        dismissToast(loadId);
-      }
-    }
-  }, [
-    auth,
-    identifier,
-    hasLiked,
-    cannotLike,
-    identifierOperations,
-    lists.deleteResource,
-    lists.addNewResources,
-  ]);
+    // Flips the heart at once and rolls back if the publish fails
+    toggleLike();
+  }, [auth, identifier, cannotLike, toggleLike]);
 
   const handleBack = () => {
     if (location.state?.from) {
@@ -749,9 +708,7 @@ export const ArticlePage = () => {
   };
 
   // Get avatar URL
-  const avatarUrl = name
-    ? `/arbitrary/THUMBNAIL/${name}/qortal_avatar?apiVersion=2`
-    : undefined;
+  const avatarUrl = name ? getAvatarUrl(name) : undefined;
 
   // Get cover image URL from data
   const coverImageUrl =
@@ -996,33 +953,22 @@ export const ArticlePage = () => {
                   </Button>
                 </>
               )}
-              <IconButton
+              <LikeButton
+                variant="hero"
+                liked={hasLiked}
+                count={likeCount}
+                loading={isLikeLoading}
+                disabled={cannotLike || isLikePending}
                 onClick={handleLike}
-                disabled={cannotLike || isLikeLoading}
-                sx={{
-                  color: hasLiked ? '#f91880' : 'white',
-                  bgcolor: hasLiked
-                    ? 'rgba(249, 24, 128, 0.2)'
-                    : 'rgba(255, 255, 255, 0.1)',
-                  '&:hover': {
-                    bgcolor: hasLiked
-                      ? 'rgba(249, 24, 128, 0.3)'
-                      : 'rgba(255, 255, 255, 0.2)',
-                  },
-                  '&:disabled': {
-                    opacity: 0.5,
-                    cursor: 'not-allowed',
-                  },
-                }}
-              >
-                {isLikeLoading ? (
-                  <CircularProgress size={24} sx={{ color: 'white' }} />
-                ) : hasLiked ? (
-                  <Favorite />
-                ) : (
-                  <FavoriteBorder />
-                )}
-              </IconButton>
+              />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="hero"
+                  names={likerNames}
+                  currentName={auth?.name}
+                  max={3}
+                />
+              )}
               <IconButton
                 onClick={handleShare}
                 sx={{
@@ -1276,34 +1222,21 @@ export const ArticlePage = () => {
 
             {/* Action Bar */}
             <ActionBar>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <IconButton
-                  onClick={handleLike}
-                  disabled={cannotLike || isLikeLoading}
-                  size="large"
-                  sx={
-                    hasLiked
-                      ? { color: '#f91880' }
-                      : cannotLike || isLikeLoading
-                        ? { opacity: 0.5, cursor: 'not-allowed' }
-                        : {}
-                  }
-                >
-                  {isLikeLoading ? (
-                    <CircularProgress size={24} />
-                  ) : hasLiked ? (
-                    <Favorite color="error" />
-                  ) : (
-                    <FavoriteBorder />
-                  )}
-                </IconButton>
-                <Typography
-                  variant="body2"
-                  color={hasLiked ? '#f91880' : 'text.secondary'}
-                >
-                  {likeCount}
-                </Typography>
-              </Box>
+              <LikeButton
+                variant="bar"
+                liked={hasLiked}
+                count={likeCount}
+                loading={isLikeLoading}
+                disabled={cannotLike || isLikePending}
+                onClick={handleLike}
+              />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="bar"
+                  names={likerNames}
+                  currentName={auth?.name}
+                />
+              )}
               {!articleData.groupId && (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <IconButton
