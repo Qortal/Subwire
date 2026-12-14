@@ -22,7 +22,6 @@ import {
   useGlobal,
   QortalMetadata,
   QortalSearchParams,
-  ResourceListDisplay,
   LoaderListStatus,
 } from 'qapp-core';
 import { useAtom, useAtomValue } from 'jotai';
@@ -35,6 +34,7 @@ import {
   mySubscriptionGroupsAtom,
 } from '../state/global/profile';
 import { ArticleCard } from '../components/ArticleCard';
+import { ArticleFeedList } from '../components/ArticleFeedList';
 import { LoaderState, LoaderItem } from '../components/LoaderState';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import {
@@ -802,7 +802,7 @@ export const DiscoverPage = () => {
                 width: '100%',
               }}
             >
-              <ResourceListDisplay
+              <ArticleFeedList
                 key={selectedTab}
                 styles={{
                   gap: 20,

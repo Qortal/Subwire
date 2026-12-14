@@ -1,5 +1,5 @@
 import { styled } from '@mui/material/styles';
-import { Box, Typography, Card, Avatar } from '@mui/material';
+import { Box, Typography, Card, Avatar, Skeleton } from '@mui/material';
 import {
   PlayCircleOutline as VideoIcon,
   AudiotrackOutlined as AudioIcon,
@@ -115,9 +115,15 @@ interface ArticleData {
 interface ArticleCardProps {
   qortalMetadata: QortalMetadata;
   data: ArticleData;
+  // Built from the QDN title and description while the article loads
+  isPreview?: boolean;
 }
 
-export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
+export const ArticleCard = ({
+  qortalMetadata,
+  data,
+  isPreview,
+}: ArticleCardProps) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { auth } = useGlobal();
@@ -298,7 +304,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
   return (
     <StyledCard onClick={handleClick} elevation={0}>
       {/* Media/Subscription indicator badges - positioned on card */}
-      {(isEncrypted || isOwnedPublication) && (
+      {!isPreview && (isEncrypted || isOwnedPublication) && (
         <Box
           sx={{
             position: 'absolute',
@@ -402,6 +408,8 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
           >
             <LazyImage src={coverImageUrl} alt={data.title} minHeight="100%" />
           </Box>
+        ) : isPreview ? (
+          <Skeleton variant="rectangular" width="100%" height="100%" />
         ) : (
           <Box
             sx={{
