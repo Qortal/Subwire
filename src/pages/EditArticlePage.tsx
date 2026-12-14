@@ -167,6 +167,11 @@ export const EditArticlePage = () => {
   const contentRef = useRef('');
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [coverImagePreview, setCoverImagePreview] = useState<string>('');
+  // The preview shown now, so a replaced blob URL is revoked exactly once.
+  const coverPreviewRef = useRef('');
+  useEffect(() => {
+    coverPreviewRef.current = coverImagePreview;
+  }, [coverImagePreview]);
   const [existingCoverImage, setExistingCoverImage] = useState<string>('');
   // A new cover is compressed once, when chosen.
   const [coverImageCompressed, setCoverImageCompressed] = useState(false);
@@ -277,11 +282,12 @@ export const EditArticlePage = () => {
     const cover = compressed
       ? new File([blob], file.name, { type: blob.type || 'image/webp' })
       : file;
+    const url = URL.createObjectURL(cover);
+    const previous = coverPreviewRef.current;
+    if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+    coverPreviewRef.current = url;
     setCoverImage(cover);
-    setCoverImagePreview((previous) => {
-      if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
-      return URL.createObjectURL(cover);
-    });
+    setCoverImagePreview(url);
     setCoverImageCompressed(compressed);
   };
 
