@@ -85,6 +85,8 @@ export function useSubscriptionNotificationRegistration() {
   const memberGroupIdsKey = memberGroups
     ? JSON.stringify(Array.from(memberGroups.keys()))
     : null;
+  // The member group ids the stored prefixes were built for
+  const prefixesGroupIdsKeyRef = useRef<string | null>(null);
 
   // Build group subscription prefixes and store in global atoms
   useEffect(() => {
@@ -99,6 +101,7 @@ export function useSubscriptionNotificationRegistration() {
     const groupIds: number[] = JSON.parse(memberGroupIdsKey);
 
     if (groupIds.length === 0) {
+      prefixesGroupIdsKeyRef.current = memberGroupIdsKey;
       setGroupArticleSearchPrefixes(keepIfSame([]));
       setGroupEpisodeSearchPrefixes(keepIfSame([]));
       return;
@@ -106,32 +109,29 @@ export function useSubscriptionNotificationRegistration() {
     let cancelled = false;
     (async () => {
       try {
-        const groupArticlePrefixes = await Promise.all(
-          groupIds.map((groupId) =>
-            identifierOperations.buildSearchPrefix(
-              groupId.toString(),
-              '',
-              GROUP_PRIVATE_ARTICLE
+        // Build both lists before storing either, so the two never hold
+        // prefixes for different groups
+        const [groupArticlePrefixes, groupEpisodePrefixes] = await Promise.all(
+          [GROUP_PRIVATE_ARTICLE, GROUP_PRIVATE_EPISODE].map((label) =>
+            Promise.all(
+              groupIds.map((groupId) =>
+                identifierOperations.buildSearchPrefix(
+                  groupId.toString(),
+                  '',
+                  label
+                )
+              )
             )
           )
         );
         if (cancelled) return;
+        prefixesGroupIdsKeyRef.current = memberGroupIdsKey;
         setGroupArticleSearchPrefixes(keepIfSame(groupArticlePrefixes));
-
-        const groupEpisodePrefixes = await Promise.all(
-          groupIds.map((groupId) =>
-            identifierOperations.buildSearchPrefix(
-              groupId.toString(),
-              '',
-              GROUP_PRIVATE_EPISODE
-            )
-          )
-        );
-        if (cancelled) return;
         setGroupEpisodeSearchPrefixes(keepIfSame(groupEpisodePrefixes));
       } catch (err) {
         console.error('Failed to build subscription prefixes:', err);
         if (!cancelled) {
+          prefixesGroupIdsKeyRef.current = null;
           setGroupArticleSearchPrefixes([]);
           setGroupEpisodeSearchPrefixes([]);
         }
@@ -159,6 +159,15 @@ export function useSubscriptionNotificationRegistration() {
       !primaryNamesGroup?.length ||
       !groupArticleSearchPrefixes?.length ||
       !groupEpisodeSearchPrefixes?.length
+    ) {
+      return;
+    }
+    // Wait until the prefixes belong to the current groups, so new group ids
+    // are never paired with the previous groups' prefixes
+    if (
+      prefixesGroupIdsKeyRef.current !== memberGroupIdsKey ||
+      groupArticleSearchPrefixes.length !== memberGroups.size ||
+      groupEpisodeSearchPrefixes.length !== memberGroups.size
     ) {
       return;
     }
@@ -245,6 +254,7 @@ export function useSubscriptionNotificationRegistration() {
   }, [
     notificationPermission,
     memberGroups,
+    memberGroupIdsKey,
     primaryNamesGroup,
     groupArticleSearchPrefixes,
     groupEpisodeSearchPrefixes,
