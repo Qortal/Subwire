@@ -1,4 +1,11 @@
-import { ReactNode, useMemo, useRef } from 'react';
+import {
+  ReactNode,
+  RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Box,
   Button,
@@ -13,6 +20,7 @@ import {
 import { alpha } from '@mui/material/styles';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
+import { QortalMetadata } from 'qapp-core';
 import {
   RankedPublication,
   usePublicationWindow,
@@ -23,6 +31,12 @@ import { useCardLikeCount } from '../../hooks/useCardLikeCount';
 import { useCommentCount } from '../../hooks/useCommentCount';
 import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
 import { capPerAuthor, rankTrending } from '../../utils/engagementRank';
+import {
+  coverThumbKey,
+  getCoverThumb,
+  loadCoverThumb,
+  rememberCoverFromArticle,
+} from '../../utils/coverThumbCache';
 import { HomeSection } from './HomeSection';
 import { CoverBackdrop, HomeCard } from './CoverCard';
 import { cardActionSx } from './cardActionSx';
@@ -97,6 +111,53 @@ const Stat = ({
   </Box>
 );
 
+/**
+ * The small cover thumbnail kept for cards and search, which is enough for a
+ * blurred backdrop: null when there is none yet. Looked up once, so one made
+ * while the card shows doesn't swap its cover.
+ */
+function useKeptThumb(item: QortalMetadata) {
+  const key = coverThumbKey(item);
+  const [found, setFound] = useState<
+    { key: string; thumb: string | null } | undefined
+  >(() => {
+    const thumb = getCoverThumb(key);
+    return thumb ? { key, thumb } : undefined;
+  });
+  const isFound = found?.key === key;
+
+  useEffect(() => {
+    if (isFound) return;
+    let active = true;
+    loadCoverThumb(key).then((thumb) => {
+      if (active) setFound({ key, thumb: thumb ?? null });
+    });
+    return () => {
+      active = false;
+    };
+  }, [key, isFound]);
+
+  return found?.key === key ? found.thumb : undefined;
+}
+
+/**
+ * The cover from the article itself, when no thumbnail was kept. It leaves
+ * one, so later visits, cards and search don't download the article for it.
+ */
+const ArticleCover = ({
+  item,
+  cardRef,
+}: {
+  item: QortalMetadata;
+  cardRef: RefObject<HTMLDivElement | null>;
+}) => {
+  const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
+  useEffect(() => {
+    if (cover) rememberCoverFromArticle(item, { coverImage: { src: cover } });
+  }, [cover, item]);
+  return cover ? <CoverBackdrop src={cover} /> : null;
+};
+
 const TrendingCard = ({
   publication,
   rank,
@@ -112,12 +173,16 @@ const TrendingCard = ({
   const likeCount = useCardLikeCount(item.identifier) ?? publication.likeCount;
   const commentCount =
     useCommentCount(group ? null : item) ?? publication.commentCount;
-  const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
+  const thumb = useKeptThumb(item);
   const title = item.metadata?.title?.trim() || 'Untitled';
 
   return (
     <HomeCard ref={cardRef} elevation={0}>
-      {cover && <CoverBackdrop src={cover} />}
+      {thumb ? (
+        <CoverBackdrop src={thumb} />
+      ) : (
+        thumb === null && <ArticleCover item={item} cardRef={cardRef} />
+      )}
       <CardActionArea
         onClick={() =>
           navigate(
