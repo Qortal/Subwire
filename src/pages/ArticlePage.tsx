@@ -893,11 +893,8 @@ export const ArticlePage = () => {
                   <ReadingMeta
                     content={displayArticleData.content}
                     type={displayArticleData.type}
-                    duration={
-                      videosWithMetadata[0]?.metadata?.duration ??
-                      audiosWithMetadata[0]?.metadata?.duration
-                    }
-                    mediaKind={videosWithMetadata[0] ? 'video' : 'audio'}
+                    videos={videosWithMetadata}
+                    audios={audiosWithMetadata}
                   />
                 </Box>
               </Box>

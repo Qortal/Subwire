@@ -5,12 +5,31 @@ import { formatDuration, readingStats } from '../../utils/readingTime';
 interface ReadingMetaProps {
   /** Article Markdown (decrypted when the article is a group article). */
   content?: string;
-  /** Media length in seconds, for episodes. Ignored when 0 or missing. */
-  duration?: number;
-  /** 'video' or 'audio', used to label the duration. */
-  mediaKind?: 'video' | 'audio';
+  /** The episode's videos and audios, with their loaded metadata. */
+  videos?: MediaWithDuration[];
+  audios?: MediaWithDuration[];
   type?: 'essay' | 'episode';
 }
+
+interface MediaWithDuration {
+  /** Missing when the metadata failed to load. */
+  metadata?: { duration?: number } | null;
+}
+
+// The first media whose length is known, and its kind. Published metadata
+// often has duration 0, so those are skipped.
+const findMediaLength = (
+  videos: MediaWithDuration[] = [],
+  audios: MediaWithDuration[] = []
+): { duration: number; kind: 'video' | 'audio' } | null => {
+  const media = [
+    ...videos.map((m) => ({ m, kind: 'video' as const })),
+    ...audios.map((m) => ({ m, kind: 'audio' as const })),
+  ].find(({ m }) => (m.metadata?.duration ?? 0) > 0);
+  return media
+    ? { duration: media.m.metadata?.duration ?? 0, kind: media.kind }
+    : null;
+};
 
 // Episodes with only a short description don't get a reading time.
 const MIN_EPISODE_WORDS = 100;
@@ -23,16 +42,17 @@ const metaSx = { color: 'rgba(255, 255, 255, 0.8)', whiteSpace: 'nowrap' };
  */
 export const ReadingMeta = ({
   content,
-  duration,
-  mediaKind,
+  videos,
+  audios,
   type,
 }: ReadingMetaProps) => {
   const stats = useMemo(() => readingStats(content), [content]);
+  const media = findMediaLength(videos, audios);
 
-  if (duration && duration > 0) {
+  if (media) {
     return (
       <Typography variant="body2" sx={metaSx}>
-        · {formatDuration(duration)} {mediaKind === 'audio' ? 'audio' : 'video'}
+        · {formatDuration(media.duration)} {media.kind}
       </Typography>
     );
   }
