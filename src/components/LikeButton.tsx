@@ -75,7 +75,13 @@ export const LikeButton = ({
           aria-label={`${count} ${count === 1 ? 'like' : 'likes'}`}
           sx={
             isHero
-              ? { color: 'white', fontWeight: 600, minWidth: '1ch' }
+              ? {
+                  // On phones the hero row has no room; the bar shows the count
+                  display: { xs: 'none', sm: 'block' },
+                  color: 'white',
+                  fontWeight: 600,
+                  minWidth: '1ch',
+                }
               : { color: liked ? LIKE_COLOR : 'text.secondary' }
           }
         >
