@@ -16,6 +16,7 @@ interface SearchResult {
 }
 
 const QTUBE_METADATA_SUFFIX = '_metadata';
+const DELETED_FILE_SIZE = 32;
 
 // Sizes already looked up, by service, name and identifier.
 const sizeCache = new Map<string, Promise<number | undefined>>();
@@ -53,7 +54,9 @@ async function searchFileSize(
   const match = (results as SearchResult[]).find(
     (result) => result?.identifier === identifier && result?.name === name
   );
-  return typeof match?.size === 'number' && match.size > 0
+  // A file deleted by publishing `RA==` over it is left at 32 bytes, so a
+  // size that small means there is no media left to show.
+  return typeof match?.size === 'number' && match.size > DELETED_FILE_SIZE
     ? match.size
     : undefined;
 }
