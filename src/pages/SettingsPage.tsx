@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
-import { styled } from '@mui/material/styles';
+import { styled, Theme } from '@mui/material/styles';
 import {
   Alert,
   Box,
@@ -13,6 +13,7 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import {
   Close as CloseIcon,
@@ -208,6 +209,12 @@ const DiscoverSection = () => {
   const [sort, setSort, hasAccount] = useDiscoverSort();
   const ids = useRowIds();
   const sortIds = useRowIds();
+  // On phones the choices don't fit in a row, so they stack
+  const isPhone = useMediaQuery(
+    (theme: Theme) => theme.breakpoints.down('sm'),
+    { noSsr: true }
+  );
+  const orientation = isPhone ? 'vertical' : 'horizontal';
 
   return (
     <SettingsSection title="Discover" icon={<DiscoverIcon />}>
@@ -222,6 +229,8 @@ const DiscoverSection = () => {
             exclusive
             color="primary"
             size="small"
+            orientation={orientation}
+            fullWidth={isPhone}
             value={tab}
             onChange={(_, value: number | null) => {
               if (value !== null) setTab(value);
@@ -259,6 +268,8 @@ const DiscoverSection = () => {
             exclusive
             color="primary"
             size="small"
+            orientation={orientation}
+            fullWidth={isPhone}
             value={sort}
             disabled={!hasAccount}
             onChange={(_, value: DiscoverSort | null) => {
