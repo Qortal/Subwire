@@ -14,7 +14,6 @@ import {
   CircularProgress,
   Chip,
   Divider,
-  ListItemIcon,
 } from '@mui/material';
 import {
   Edit as EditIcon,
@@ -631,12 +630,14 @@ export const Header = () => {
                     aria-label={
                       hasWhatsNew ? "Settings, see what's new" : undefined
                     }
+                    sx={{ gap: 1 }}
                   >
-                    <ListItemIcon>
-                      <SettingsIcon fontSize="small" />
-                    </ListItemIcon>
                     Settings
-                    {hasWhatsNew && <NewDot sx={{ ml: 1 }} />}
+                    {hasWhatsNew && <NewDot />}
+                    <SettingsIcon
+                      fontSize="small"
+                      sx={{ ml: 'auto', color: 'text.secondary' }}
+                    />
                   </MenuItem>,
                 ]}
               </Menu>
