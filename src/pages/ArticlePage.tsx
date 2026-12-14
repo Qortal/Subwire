@@ -38,7 +38,6 @@ import {
   Service,
 } from 'qapp-core';
 import {
-  restoreImagesForDisplay,
   deleteArticle,
   ArticleMedia,
   likeArticle,
@@ -47,6 +46,8 @@ import {
 import { formatDistanceToNow } from 'date-fns';
 import { SERVICE_DOCUMENT, useTestIdentifiers } from '../constants/qdn';
 import { renderArticleHtml } from '../utils/renderArticleHtml';
+import { replaceArticleImageRefs } from '../utils/articleImages';
+import { useArticleImageUrls } from '../hooks/useArticleImageUrls';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
@@ -540,19 +541,22 @@ export const ArticlePage = () => {
   // Disable like button if user is not logged in or is the article author (can't like your own article)
   const cannotLike = !auth?.name || auth?.name === name;
 
+  // Inline images as short object URLs instead of megabytes of data URLs
+  const imageUrls = useArticleImageUrls(displayArticleData?.images);
+
   // Process content to restore images from subwire-image:// references and convert Markdown to HTML
   const processedContent = useMemo(() => {
     if (!displayArticleData?.content) return '';
 
     // First, restore images if they exist
-    let content = displayArticleData.content;
-    if (displayArticleData?.images && displayArticleData.images.length > 0) {
-      content = restoreImagesForDisplay(content, displayArticleData.images);
-    }
+    const content = replaceArticleImageRefs(
+      displayArticleData.content,
+      imageUrls
+    );
 
     // Then, convert Markdown to safe HTML and process bare URLs
     return renderArticleHtml(content);
-  }, [displayArticleData?.content, displayArticleData?.images]);
+  }, [displayArticleData?.content, imageUrls]);
 
   const handleLike = useCallback(async () => {
     if (!auth?.name) {
