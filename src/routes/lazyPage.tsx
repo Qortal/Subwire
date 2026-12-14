@@ -1,9 +1,10 @@
 import { lazy, Suspense, type ComponentType } from 'react';
 import { PageFallback } from '../components/PageFallback';
+import { LoadErrorBoundary } from '../components/LoadErrorBoundary';
 
 /**
  * Wraps a page so its code is loaded only when the route is first shown,
- * with a loading spinner in the meantime.
+ * with a loading spinner in the meantime and a message if it fails to load.
  */
 export function lazyPage(
   load: () => Promise<ComponentType>,
@@ -13,9 +14,11 @@ export function lazyPage(
 
   function LazyPage() {
     return (
-      <Suspense fallback={<PageFallback fullPage={options.fullPage} />}>
-        <Page />
-      </Suspense>
+      <LoadErrorBoundary fullPage={options.fullPage}>
+        <Suspense fallback={<PageFallback fullPage={options.fullPage} />}>
+          <Page />
+        </Suspense>
+      </LoadErrorBoundary>
     );
   }
 
