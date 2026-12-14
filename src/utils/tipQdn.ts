@@ -289,7 +289,16 @@ type PaymentTx = {
   creatorAddress?: string;
   amount?: string | number;
   timestamp?: number;
+  /** Missing while the transaction waits to go into a block. */
+  blockHeight?: number;
 };
+
+/**
+ * Core also answers with transactions that aren't in a block yet, and one
+ * of those can still turn invalid (e.g. two payments spending one balance).
+ */
+const isConfirmed = (tx: PaymentTx) =>
+  typeof tx.blockHeight === 'number' && tx.blockHeight > 0;
 
 const owners = new Map<
   string,
@@ -328,9 +337,10 @@ function fetchPayment(signature: string): Promise<PaymentTx | null> {
     return (await response.json()) as PaymentTx;
   })().catch(() => null);
   payments.set(signature, payment);
-  // A transaction is final once found. One not found yet is asked again later.
+  // A transaction is final once it is in a block. One not found yet, or not
+  // in a block yet, is asked again later.
   void payment.then((tx) => {
-    if (tx) return;
+    if (tx && isConfirmed(tx)) return;
     setTimeout(() => {
       if (payments.get(signature) === payment) payments.delete(signature);
     }, MISSING_PAYMENT_RETRY_MS);
@@ -581,7 +591,9 @@ export async function verifyTips(
       nameOwner(record.name),
       nameOwner(record.author),
     ]);
-    return paymentMatches(tx, record, sender, recipient) ? tx : null;
+    return paymentMatches(tx, record, sender, recipient) && isConfirmed(tx!)
+      ? tx
+      : null;
   });
   const bySignature = new Map<string, { record: TipRecord; tx: PaymentTx }>();
   sorted.forEach((record, index) => {
@@ -615,7 +627,10 @@ export interface CommentTip {
   signature: string;
   amount: number;
   created: number;
-  /** ok: the payment checks out. checking: not known yet (not counted). */
+  /**
+   * ok: the payment checks out and is in a block. checking: not known yet,
+   * or not in a block yet (not counted).
+   */
   state: 'ok' | 'checking';
 }
 
@@ -690,9 +705,11 @@ export async function checkCommentTips({
           ? { tip: { ...tip, state: 'checking' }, tx: null }
           : null;
       }
-      return paymentMatches(tx, tip, sender, recipient)
+      if (!paymentMatches(tx, tip, sender, recipient)) return null;
+      // Sent but not in a block yet: it may still fail, so not counted.
+      return isConfirmed(tx)
         ? { tip: { ...tip, state: 'ok' }, tx }
-        : null;
+        : { tip: { ...tip, state: 'checking' }, tx: null };
     }
   );
   // Within the thread a payment counts once, for its earliest comment.
