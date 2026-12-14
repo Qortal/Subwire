@@ -1,4 +1,14 @@
-import { RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FocusEvent as ReactFocusEvent,
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  RefObject,
+  WheelEvent as ReactWheelEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Avatar,
   Box,
@@ -27,7 +37,7 @@ const TOP_WRITERS = 10;
 // Fewer than this fit on screen at once, so they stand still
 const MIN_TO_MOVE = 5;
 // How fast the banner drifts, in pixels a second: slow enough to read
-const DRIFT_SPEED = 15;
+const DRIFT_SPEED = 10;
 // How quickly it eases to a stop on hover and back up after (seconds)
 const EASE_TIME = 0.5;
 const CARD_HEIGHT = 64;
@@ -225,37 +235,75 @@ const SeeMoreWriters = () => {
   );
 };
 
+/** Past this many pixels a press on the banner is a drag, not a click */
+const DRAG_THRESHOLD = 6;
+// The fastest a flick may send the banner, in pixels a second
+const MAX_FLING = 1200;
+
+interface MarqueeState {
+  offset: number;
+  speed: number;
+  hovered: boolean;
+  focused: boolean;
+  pointerId: number | null;
+  startX: number;
+  startOffset: number;
+  lastX: number;
+  lastTime: number;
+  /** The pointer's speed during a drag, smoothed, in pixels a second */
+  dragSpeed: number;
+  dragging: boolean;
+  /** A drag just ended: the click that follows it doesn't open a writer */
+  swallowClick: boolean;
+}
+
 /**
- * Drifts the track sideways in a loop (it holds the writers twice, so moving
- * it by half its width starts it over unseen). While `held` is true the
- * speed eases down to a stop, and back up when it turns false, rather than
- * stopping at once. It only runs while the banner is on screen, and not at
- * all for readers who ask for less motion.
+ * Moves the track (which holds the writers twice, so shifting it by half its
+ * width starts it over unseen) in a loop. It drifts on its own, eases to a
+ * stop while the mouse is over it or a card has keyboard focus, and eases
+ * back after. It can be dragged with a mouse, a finger or a pen, and a flick
+ * carries on and slows back to the drift; a sideways scroll on a touchpad
+ * moves it too. It runs only while on screen. For readers who ask for less
+ * motion it doesn't drift, but can still be dragged.
  */
-function useDrift(
-  trackRef: RefObject<HTMLElement | null>,
-  enabled: boolean,
-  held: RefObject<boolean>
-) {
+function useMarquee(trackRef: RefObject<HTMLElement | null>, enabled: boolean) {
+  const state = useRef<MarqueeState>({
+    offset: 0,
+    // From still, so the banner eases into motion when it appears
+    speed: 0,
+    hovered: false,
+    focused: false,
+    pointerId: null,
+    startX: 0,
+    startOffset: 0,
+    lastX: 0,
+    lastTime: 0,
+    dragSpeed: 0,
+    dragging: false,
+    swallowClick: false,
+  });
+
   useEffect(() => {
     const track = trackRef.current;
     if (!enabled || !track) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const m = state.current;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
     let last = 0;
-    let offset = 0;
-    // Starts from still, so the banner eases into motion when it appears
-    let speed = 0;
 
     const step = (now: number) => {
       // A long gap (a hidden tab) counts as one short step, not a jump
       const seconds = last ? Math.min((now - last) / 1000, 0.1) : 0;
       last = now;
-      const target = held.current ? 0 : DRIFT_SPEED;
-      speed += (target - speed) * (1 - Math.exp(-seconds / EASE_TIME));
+      if (!m.dragging) {
+        const resting = m.hovered || m.focused || reduceMotion.matches;
+        const target = resting ? 0 : DRIFT_SPEED;
+        m.speed += (target - m.speed) * (1 - Math.exp(-seconds / EASE_TIME));
+        m.offset += m.speed * seconds;
+      }
       const half = track.scrollWidth / 2;
-      offset = half > 0 ? (offset + speed * seconds) % half : 0;
-      track.style.transform = `translate3d(${-offset}px, 0, 0)`;
+      m.offset = half > 0 ? ((m.offset % half) + half) % half : 0;
+      track.style.transform = `translate3d(${-m.offset}px, 0, 0)`;
       frame = requestAnimationFrame(step);
     };
     const start = () => {
@@ -267,6 +315,11 @@ function useDrift(
       cancelAnimationFrame(frame);
       frame = 0;
     };
+    // The pointer can leave the app's frame without a leave event, e.g.
+    // when the window loses focus: don't stay held then
+    const unhold = () => {
+      m.hovered = false;
+    };
 
     const observer =
       typeof IntersectionObserver === 'undefined'
@@ -277,15 +330,112 @@ function useDrift(
           });
     if (observer) observer.observe(track);
     else start();
+    window.addEventListener('blur', unhold);
+    document.documentElement.addEventListener('mouseleave', unhold);
     return () => {
       stop();
       observer?.disconnect();
+      window.removeEventListener('blur', unhold);
+      document.documentElement.removeEventListener('mouseleave', unhold);
       track.style.transform = '';
     };
-  }, [trackRef, enabled, held]);
+  }, [trackRef, enabled]);
+
+  const endDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const m = state.current;
+    if (m.pointerId !== event.pointerId) return;
+    m.pointerId = null;
+    if (m.dragging) {
+      m.dragging = false;
+      m.swallowClick = true;
+      // After a drag it moves on even under the mouse, until the mouse
+      // leaves and comes back
+      m.hovered = false;
+      // The flick carries on, then eases back to the drift
+      m.speed = Math.max(-MAX_FLING, Math.min(MAX_FLING, m.dragSpeed));
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    }
+    // A finger or pen never hovers: nothing holds the banner after it
+    if (event.pointerType !== 'mouse') m.hovered = false;
+  };
+
+  return {
+    onPointerEnter: (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.pointerType === 'mouse') state.current.hovered = true;
+    },
+    onPointerLeave: (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.pointerType === 'mouse') state.current.hovered = false;
+    },
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      if (!enabled || event.button !== 0) return;
+      const m = state.current;
+      m.pointerId = event.pointerId;
+      m.startX = event.clientX;
+      m.startOffset = m.offset;
+      m.lastX = event.clientX;
+      m.lastTime = event.timeStamp;
+      m.dragSpeed = 0;
+      m.swallowClick = false;
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      const m = state.current;
+      if (m.pointerId !== event.pointerId) return;
+      const moved = event.clientX - m.startX;
+      if (!m.dragging) {
+        if (Math.abs(moved) < DRAG_THRESHOLD) return;
+        // Captured only now, so a plain click still reaches its card
+        m.dragging = true;
+        m.speed = 0;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      m.offset = m.startOffset - moved;
+      const seconds = (event.timeStamp - m.lastTime) / 1000;
+      if (seconds > 0) {
+        const speed = -(event.clientX - m.lastX) / seconds;
+        m.dragSpeed = m.dragSpeed * 0.6 + speed * 0.4;
+      }
+      m.lastX = event.clientX;
+      m.lastTime = event.timeStamp;
+    },
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
+    onClickCapture: (event: ReactMouseEvent<HTMLElement>) => {
+      const m = state.current;
+      if (!m.swallowClick) return;
+      m.swallowClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    onWheel: (event: ReactWheelEvent<HTMLElement>) => {
+      // A sideways scroll (touchpad, or Shift and the wheel) moves it
+      const sideways =
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+          ? event.deltaX
+          : event.shiftKey
+            ? event.deltaY
+            : 0;
+      if (!enabled || !sideways) return;
+      const m = state.current;
+      m.offset += sideways;
+      m.speed = 0;
+    },
+    onFocus: (event: ReactFocusEvent<HTMLElement>) => {
+      // Only keyboard focus holds it: a click's focus would keep it still
+      state.current.focused = event.target.matches(':focus-visible');
+    },
+    onBlur: (event: ReactFocusEvent<HTMLElement>) => {
+      if (event.currentTarget.contains(event.relatedTarget)) return;
+      state.current.focused = false;
+    },
+  };
 }
 
-/** The banner: the writers drifting sideways in a loop, easing to a stop on hover or focus */
+/**
+ * The banner: the writers drifting sideways in a loop, which can be dragged
+ * and eases to a stop under the mouse
+ */
 const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
   const [avatarNames, setAvatarNames] = useState<Set<string>>(new Set());
   const key = useMemo(
@@ -294,14 +444,7 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
   );
   const moves = writers.length >= MIN_TO_MOVE;
   const trackRef = useRef<HTMLDivElement>(null);
-  // Hover and focus each hold the banner still; either one is enough
-  const hovered = useRef(false);
-  const focused = useRef(false);
-  const held = useRef(false);
-  const updateHeld = () => {
-    held.current = hovered.current || focused.current;
-  };
-  useDrift(trackRef, moves, held);
+  const marquee = useMarquee(trackRef, moves);
 
   // Only names with an avatar get one, so the others show their letter
   // instead of a broken image
@@ -324,9 +467,6 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
         // The gap after the last card too, so both copies are the same width
         pr: `${GAP}px`,
         flexShrink: 0,
-        ...(isCopy && {
-          '@media (prefers-reduced-motion: reduce)': { display: 'none' },
-        }),
       }}
     >
       {writers.map((writer) => (
@@ -342,23 +482,7 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
 
   return (
     <Box
-      onMouseEnter={() => {
-        hovered.current = true;
-        updateHeld();
-      }}
-      onMouseLeave={() => {
-        hovered.current = false;
-        updateHeld();
-      }}
-      onFocus={() => {
-        focused.current = true;
-        updateHeld();
-      }}
-      onBlur={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget)) return;
-        focused.current = false;
-        updateHeld();
-      }}
+      {...(moves ? marquee : {})}
       sx={{
         flex: 1,
         minWidth: 0,
@@ -368,14 +492,14 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
         overflow: 'hidden',
         maskImage: moves ? edgeFade : undefined,
         WebkitMaskImage: moves ? edgeFade : undefined,
-        // Without motion, a row to scroll by hand
-        '@media (prefers-reduced-motion: reduce)': {
-          overflowX: 'auto',
-          maskImage: 'none',
-          WebkitMaskImage: 'none',
-          scrollbarWidth: 'none',
-          '&::-webkit-scrollbar': { display: 'none' },
-        },
+        ...(moves && {
+          cursor: 'grab',
+          '&:active': { cursor: 'grabbing' },
+          // Sideways moves are the banner's; up and down still scroll the page
+          touchAction: 'pan-y',
+          userSelect: 'none',
+          '& img': { WebkitUserDrag: 'none', pointerEvents: 'none' },
+        }),
       }}
     >
       <Box
