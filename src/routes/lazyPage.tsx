@@ -26,7 +26,10 @@ export function lazyPage(
 }
 
 type IdleWindow = Window & {
-  requestIdleCallback?: (callback: () => void) => number;
+  requestIdleCallback?: (
+    callback: () => void,
+    options?: { timeout: number }
+  ) => number;
 };
 
 /**
@@ -36,9 +39,11 @@ type IdleWindow = Window & {
 export function prefetchWhenIdle(loaders: Array<() => Promise<unknown>>) {
   const run = () => {
     const idleWindow = window as IdleWindow;
-    const schedule =
-      idleWindow.requestIdleCallback?.bind(window) ??
-      ((callback: () => void) => window.setTimeout(callback, 1000));
+    // The timeout makes sure it still runs if the app never goes idle
+    const schedule = (callback: () => void) =>
+      idleWindow.requestIdleCallback
+        ? idleWindow.requestIdleCallback(callback, { timeout: 3000 })
+        : window.setTimeout(callback, 1000);
     schedule(() => {
       for (const load of loaders) {
         load().catch(() => {
