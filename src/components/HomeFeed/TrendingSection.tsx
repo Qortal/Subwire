@@ -10,8 +10,10 @@ import {
   Box,
   Button,
   CardActionArea,
+  Collapse,
   Skeleton,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import {
   ChatBubbleOutline as CommentsIcon,
@@ -84,6 +86,10 @@ const listSx = {
     '&::-webkit-scrollbar': { display: 'none' },
   },
 } as const;
+
+// Every card is as tall as one with a two-line title, and so are the
+// placeholders, so nothing below moves when the cards arrive
+const CARD_HEIGHT = 160;
 
 const plural = (count: number, word: string) =>
   `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -177,7 +183,7 @@ const TrendingCard = ({
   const title = item.metadata?.title?.trim() || 'Untitled';
 
   return (
-    <HomeCard ref={cardRef} elevation={0}>
+    <HomeCard ref={cardRef} elevation={0} sx={{ minHeight: CARD_HEIGHT }}>
       {thumb ? (
         <CoverBackdrop src={thumb} />
       ) : (
@@ -294,10 +300,13 @@ export const TrendingSection = ({
     return { items: capPerAuthor(items).slice(0, limit), days };
   }, [loaded, isHidden, limit]);
 
-  if (status === 'error' && quietOnError) return null;
-  if (trending && trending.items.length === 0) return null;
+  const shown = trending?.items.length ? trending.items : null;
+  // Left out when nothing trends; it keeps its placeholders while it closes
+  const isClosed =
+    (!!trending && !shown) || (status === 'error' && quietOnError);
+  const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
-  return frame(
+  const section = (
     <HomeSection
       title="Trending"
       subtitle={
@@ -309,7 +318,7 @@ export const TrendingSection = ({
       // The same public publications as here, in the same order
       onAction={() => navigate('/discover?tab=public&sort=trending')}
     >
-      {status === 'error' ? (
+      {status === 'error' && !quietOnError ? (
         <Box
           sx={{
             display: 'flex',
@@ -341,14 +350,14 @@ export const TrendingSection = ({
         <Box
           component="ol"
           role="list"
-          aria-busy={!trending}
+          aria-busy={!shown}
           aria-label={
-            trending ? 'Trending publications' : 'Loading trending publications'
+            shown ? 'Trending publications' : 'Loading trending publications'
           }
           sx={listSx}
         >
-          {trending
-            ? trending.items.map((publication, index) => (
+          {shown
+            ? shown.map((publication, index) => (
                 <li key={`${publication.name}/${publication.identifier}`}>
                   <TrendingCard publication={publication} rank={index + 1} />
                 </li>
@@ -358,7 +367,7 @@ export const TrendingSection = ({
                 <li key={index} aria-hidden>
                   <Skeleton
                     variant="rounded"
-                    height={148}
+                    height={CARD_HEIGHT}
                     sx={{ borderRadius: '12px' }}
                   />
                 </li>
@@ -366,5 +375,17 @@ export const TrendingSection = ({
         </Box>
       )}
     </HomeSection>
+  );
+
+  return (
+    // Closes smoothly instead of the page below jumping up
+    <Collapse
+      in={!isClosed}
+      appear={false}
+      unmountOnExit
+      timeout={reduceMotion ? 0 : 'auto'}
+    >
+      {frame(section)}
+    </Collapse>
   );
 };
