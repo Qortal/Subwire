@@ -75,10 +75,9 @@ import { useGroupDetails } from '../hooks/useGroupDetails';
 import { useAtom } from 'jotai';
 import { useMediaInfo } from '../hooks/useMediaInfo';
 import {
-  buildQuitterArticleShareText,
-  publishQuitterPost,
-} from '../utils/quitterQdn';
-import quitterLogo from '../assets/quitter.webp';
+  ShareToTorqDialog,
+  ShareToTorqArticle,
+} from '../components/ShareToTorqDialog';
 import { marked } from 'marked';
 
 const EditorContainer = styled(Box)(({ theme }) => ({
@@ -420,10 +419,8 @@ export const WritePage = () => {
   const [isSavingDraft, setIsSavingDraft] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState<number | null>(null);
 
-  // Quitter share dialog (post-publish)
-  const [quitterDialogOpen, setQuitterDialogOpen] = useState(false);
-  const [quitterPostText, setQuitterPostText] = useState('');
-  const [isPostingToQuitter, setIsPostingToQuitter] = useState(false);
+  // Torq share dialog (post-publish)
+  const [torqShare, setTorqShare] = useState<ShareToTorqArticle | null>(null);
   const [publishedLocation, setPublishedLocation] = useState<{
     authorName: string;
     identifier: string;
@@ -781,16 +778,16 @@ export const WritePage = () => {
       showSuccess('Article published successfully!');
       const authorName = auth.name!;
 
-      // Open Quitter share dialog with a pre-filled post (user can edit).
+      // Offer to share on Torq. The title stays out when it is encrypted.
       setPublishedLocation({ authorName, identifier });
-      setQuitterPostText(
-        buildQuitterArticleShareText({
-          title,
-          authorName,
-          identifier,
-        })
-      );
-      setQuitterDialogOpen(true);
+      setTorqShare({
+        authorName,
+        identifier,
+        title,
+        type: type === 'episode' ? 'episode' : 'essay',
+        hideTitle: Boolean(isEncrypted && encryptMetadata),
+        carryConversation: !isEncrypted,
+      });
     } catch (error: any) {
       console.error('Error publishing article:', error);
       if (loadingId) {
@@ -810,45 +807,8 @@ export const WritePage = () => {
   };
 
   const handleViewPublishedArticle = () => {
-    setQuitterDialogOpen(false);
+    setTorqShare(null);
     navigateToPublishedArticle();
-  };
-
-  const handlePostToQuitter = async () => {
-    if (!auth?.name) {
-      showError('Please authenticate with a Qortal name to post to Quitter');
-      return;
-    }
-    if (!identifierOperations) {
-      showError('Authentication required');
-      return;
-    }
-
-    let loadId: string | undefined;
-    try {
-      setIsPostingToQuitter(true);
-      loadId = showLoading('Posting to Quitter...');
-      await publishQuitterPost({
-        text: quitterPostText,
-        coverImage: coverImage || undefined,
-        identifierOperations,
-        userName: auth.name,
-        publishMultipleResources,
-      });
-      showSuccess('Posted to Quitter!');
-      setQuitterDialogOpen(false);
-      navigateToPublishedArticle();
-    } catch (error) {
-      console.error('Error posting to Quitter:', error);
-      showError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to post to Quitter. Please try again.'
-      );
-    } finally {
-      if (loadId) dismissToast(loadId);
-      setIsPostingToQuitter(false);
-    }
   };
 
   const applyFormatting = (before: string, after: string = '') => {
@@ -1923,51 +1883,16 @@ export const WritePage = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Quitter share dialog (after successful publish) */}
-      <Dialog
-        open={quitterDialogOpen}
+      {/* Torq share dialog (after successful publish) */}
+      <ShareToTorqDialog
+        open={!!torqShare}
+        article={torqShare}
         onClose={handleViewPublishedArticle}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-            <Box
-              component="img"
-              src={quitterLogo}
-              alt="Quitter"
-              sx={{ width: 28, height: 28, borderRadius: 0.75 }}
-            />
-            <Typography variant="h6" fontWeight={700}>
-              Share on Quitter?
-            </Typography>
-          </Box>
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText sx={{ mb: 2 }}>
-            Want to announce your new publication on Quitter? You can edit the
-            text before posting.
-          </DialogContentText>
-          <TextField
-            fullWidth
-            multiline
-            minRows={3}
-            value={quitterPostText}
-            onChange={(e) => setQuitterPostText(e.target.value)}
-            placeholder="Write your Quitter post..."
-          />
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={handleViewPublishedArticle}>View article</Button>
-          <Button
-            onClick={handlePostToQuitter}
-            variant="contained"
-            disabled={isPostingToQuitter}
-          >
-            {isPostingToQuitter ? 'Posting...' : 'Post to Quitter'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        heading="Published! Share it on Torq?"
+        intro="Let your followers know. You can edit the text before posting."
+        secondaryLabel="View article"
+        onSecondary={handleViewPublishedArticle}
+      />
     </EditorContainer>
   );
 };
