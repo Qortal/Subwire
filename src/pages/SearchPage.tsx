@@ -12,6 +12,7 @@ import {
   Tab,
   Tabs,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import { Search as SearchIcon } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -157,6 +158,7 @@ function PublicationList({
 
 export const SearchPage = () => {
   const navigate = useNavigate();
+  const isPhone = useMediaQuery((theme) => theme.breakpoints.down('sm'));
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') || '').slice(0, MAX_QUERY_LENGTH).trim();
   const tab = oneOf(params.get('tab'), TABS, 'all');
@@ -551,7 +553,9 @@ export const SearchPage = () => {
               onChange={(_, value: TabValue) =>
                 updateParams({ tab: value === 'all' ? null : value })
               }
-              variant="scrollable"
+              // Three tabs fit from the small breakpoint up; a scrollable
+              // strip there can flash its arrows while the page measures.
+              variant={isPhone ? 'scrollable' : 'standard'}
               scrollButtons="auto"
               allowScrollButtonsMobile
               sx={{
