@@ -46,7 +46,7 @@ export interface CommentContext {
   publisher: string;
   articleIdentifier: string;
   myName: string;
-  bodies: Map<string, Tqc1Body>;
+  bodies: Map<string, Tqc1Body | null>;
   pendingStates: Map<string, PendingState>;
   /** The comments' tips, checked on chain. */
   tips: CommentTips;
@@ -103,7 +103,7 @@ function tipShown(
 }
 
 /** The text to show: the body when it is here, else the description's. */
-function textOf(node: Tqc1Node, bodies: Map<string, Tqc1Body>) {
+function textOf(node: Tqc1Node, bodies: Map<string, Tqc1Body | null>) {
   const body = bodies.get(bodyKey(node));
   if (body) return { text: body.text, whole: true, body };
   // A tip alone needs the body only to check it: the text is whole.

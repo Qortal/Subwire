@@ -27,7 +27,7 @@ export function useCommentTips({
   S: string | null;
   publisher: string;
   tree: Tqc1Tree | null;
-  bodies: Map<string, Tqc1Body>;
+  bodies: Map<string, Tqc1Body | null>;
 }): CommentTips {
   const { identifierOperations } = useGlobal();
   const hash = useMemo(
@@ -57,12 +57,9 @@ export function useCommentTips({
     })
       .then((tips) => {
         if (!alive) return;
-        // A comment whose body isn't here yet hasn't really been checked.
-        const checked = new Set(
-          nodes
-            .filter((node) => bodies.has(bodyKey(node)))
-            .map((node) => node.identifier)
-        );
+        // Every comment is checked now: one still waiting for its body or
+        // its payment is in `tips` as checking, and one left out shows plain.
+        const checked = new Set(nodes.map((node) => node.identifier));
         setResult({ tips, checked });
         if ([...tips.values()].some((tip) => tip.state === 'checking')) {
           timer = setTimeout(() => setRound((n) => n + 1), RECHECK_MS);

@@ -460,19 +460,25 @@ export async function fetchOwnerBody(
   return parseOwnerBody(await cachedRaw(row));
 }
 
-/** Bodies of the nodes whose description says the text goes on, a few at a time. */
+/**
+ * Bodies of the nodes whose description says the text goes on, a few at a
+ * time. null: fetched, but not a tqc1 body (it never will be). Left out:
+ * not here yet.
+ */
 export async function fetchMissingBodies(
   nodes: Tqc1Node[]
-): Promise<Map<string, Tqc1Body>> {
+): Promise<Map<string, Tqc1Body | null>> {
   const wanted = nodes.filter((node) => node.needsBody && !node.deleted);
-  const bodies = new Map<string, Tqc1Body>();
+  const bodies = new Map<string, Tqc1Body | null>();
   let next = 0;
   const worker = async () => {
     while (next < wanted.length) {
       const node = wanted[next];
       next += 1;
-      const body = parseBody(await cachedRaw(node));
-      if (body) bodies.set(`${node.name}|${node.identifier}`, body);
+      const raw = await cachedRaw(node);
+      if (raw != null) {
+        bodies.set(`${node.name}|${node.identifier}`, parseBody(raw));
+      }
     }
   };
   await Promise.all(

@@ -622,7 +622,8 @@ export interface CommentTip {
 /**
  * The tips a thread's comments carry, by comment identifier. Comments
  * missing from the answer carry none that counts (they show as plain ones).
- * bodyOf gives a comment's body, or undefined while it isn't here.
+ * bodyOf gives a comment's body: null when it was read and isn't a tqc1
+ * body, undefined while it isn't here.
  */
 export async function checkCommentTips({
   S,
@@ -661,15 +662,19 @@ export async function checkCommentTips({
         created: node.created,
       };
       if (body === undefined) {
-        return {
-          tip: {
-            ...base,
-            signature: '',
-            amount: Number(token.amountText),
-            state: 'checking',
-          },
-          tx: null,
-        };
+        // Not here yet. Like a missing payment, only for a while: a body
+        // that never comes can't keep a badge up for good.
+        return now - node.created < MISSING_PAYMENT_GIVE_UP_MS
+          ? {
+              tip: {
+                ...base,
+                signature: '',
+                amount: Number(token.amountText),
+                state: 'checking',
+              },
+              tx: null,
+            }
+          : null;
       }
       const bodyTip = readBodyTip(body);
       if (!bodyTip || !tipsAgree(token, bodyTip)) return null;
