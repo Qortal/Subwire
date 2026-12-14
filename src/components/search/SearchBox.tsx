@@ -575,7 +575,9 @@ export function SearchBox({
       includeInputInList
       openOnFocus
       clearOnBlur={false}
-      clearOnEscape
+      // In the dialog a second Escape closes it, as people expect, instead
+      // of clearing the text first.
+      clearOnEscape={variant !== 'dialog'}
       blurOnSelect={false}
       selectOnFocus={false}
       handleHomeEndKeys={false}
