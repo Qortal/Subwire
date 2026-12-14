@@ -17,9 +17,14 @@ interface NormNode {
   content?: NormNode[];
 }
 
+interface MdLexer {
+  lex: (src: string) => unknown[];
+}
+
 interface ManagerInternals {
   subwireEscaper?: boolean;
   codeTypes: Set<string>;
+  createLexer: () => MdLexer;
   encodeTextForMarkdown: (
     text: string,
     node: JSONContent,
@@ -111,12 +116,61 @@ function isCodeMark(m: Mark | string, codeTypes: Set<string>): boolean {
   return codeTypes.has(typeof m === 'string' ? m : m.type);
 }
 
-/** Replace the manager's text escaper with SubWire's (once per manager). */
+// The reader (the browser) decodes every entity in text once. TipTap decodes
+// only &lt; &gt; &quot; &amp; and numeric ones. So text tokens are decoded
+// fully right after lexing, and what TipTap would decode a second time gets
+// its "&" escaped again: "&amp;lt;" stays the text "&lt;".
+const ENTITY_TEST = /&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i;
+const ENTITY = /&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi;
+const TIPTAP_ENTITY = /&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|lt|gt|quot|amp);/g;
+let decoder: HTMLTextAreaElement | undefined;
+
+function decodeEntities(s: string): string {
+  if (!ENTITY_TEST.test(s)) return s;
+  decoder ??= document.createElement('textarea');
+  const d = decoder;
+  return s.replace(ENTITY, (m) => {
+    d.innerHTML = m;
+    return d.value;
+  });
+}
+
+function decodeTextTokens(tokens: unknown[]): void {
+  for (const t of tokens) {
+    if (!t || typeof t !== 'object') continue;
+    const tok = t as { type?: unknown; text?: unknown };
+    if (tok.type === 'text' && typeof tok.text === 'string') {
+      tok.text = decodeEntities(tok.text).replace(
+        TIPTAP_ENTITY,
+        (m) => '&amp;' + m.slice(1)
+      );
+    }
+    for (const v of Object.values(t)) {
+      if (Array.isArray(v)) decodeTextTokens(v);
+    }
+  }
+}
+
+/**
+ * Replace the manager's text escaper with SubWire's, and make its parser
+ * decode entities as the reader does (once per manager).
+ */
 export function installSubwireEscaper(manager?: MarkdownManager): void {
   if (!manager) return;
   const m = manager as unknown as ManagerInternals;
   if (m.subwireEscaper) return;
   m.subwireEscaper = true;
+  const createLexer = m.createLexer.bind(m);
+  m.createLexer = () => {
+    const lexer = createLexer();
+    const lex = lexer.lex.bind(lexer);
+    lexer.lex = (src: string) => {
+      const tokens = lex(src);
+      decodeTextTokens(tokens);
+      return tokens;
+    };
+    return lexer;
+  };
   m.encodeTextForMarkdown = function (text, node, parent) {
     const inCode =
       (parent?.type && this.codeTypes.has(parent.type)) ||
@@ -283,19 +337,6 @@ export function toSubwireMarkdown(editor: Editor): string {
 }
 
 // ---- reading --------------------------------------------------------------
-const ENTITY_TEST = /&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/i;
-const ENTITY = /&(#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi;
-let decoder: HTMLTextAreaElement | undefined;
-
-function decodeEntities(s: string): string {
-  if (!ENTITY_TEST.test(s)) return s;
-  decoder ??= document.createElement('textarea');
-  const d = decoder;
-  return s.replace(ENTITY, (m) => {
-    d.innerHTML = m;
-    return d.value;
-  });
-}
 
 /** A transparent 1×1 GIF, shown instead of remote images (no web2 loads). */
 export const BLANK_IMAGE =
@@ -313,16 +354,9 @@ export function parseSubwireMarkdown(
 ): JSONContent {
   const manager = editor.markdown;
   if (!manager) return { type: 'doc', content: [] };
+  installSubwireEscaper(manager);
   const json = manager.parse(markdown || '');
-  const walk = (n: JSONContent, inCode: boolean) => {
-    if (
-      n.type === 'text' &&
-      !inCode &&
-      !(n.marks || []).some((m) => m.type === 'code') &&
-      typeof n.text === 'string'
-    ) {
-      n.text = decodeEntities(n.text);
-    }
+  const walk = (n: JSONContent) => {
     if (n.type === 'image') {
       const src = String(n.attrs?.src || '');
       const url = resolveImage(src);
@@ -335,9 +369,9 @@ export function parseSubwireMarkdown(
         n.attrs = { ...n.attrs, ref: src };
       }
     }
-    (n.content || []).forEach((c) => walk(c, inCode || n.type === 'codeBlock'));
+    (n.content || []).forEach(walk);
   };
-  walk(json, false);
+  walk(json);
   return json;
 }
 
