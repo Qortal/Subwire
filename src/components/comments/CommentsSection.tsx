@@ -13,13 +13,13 @@ import {
   Typography,
 } from '@mui/material';
 import { Lock as LockIcon } from '@mui/icons-material';
-import { useGlobal } from 'qapp-core';
+import { showError, useGlobal } from 'qapp-core';
 import {
   articleSubject,
   type OwnerSettings,
   type Tqc1Node,
 } from '../../utils/tqc1';
-import { flattenNodes } from '../../utils/tqc1Qdn';
+import { fetchOwnerBody, flattenNodes } from '../../utils/tqc1Qdn';
 import { useCommentThread } from '../../hooks/useCommentThread';
 import { CommentComposer } from './CommentComposer';
 import { CommentItem, type CommentContext } from './CommentItem';
@@ -128,15 +128,25 @@ export default function CommentsSection({
     }, 150);
   }, [tree, highlightC, rest, limit]);
 
-  const moderate = (change: (now: OwnerSettings) => OwnerSettings) => {
+  const moderate = async (change: (now: OwnerSettings) => OwnerSettings) => {
     if (!tree) return;
-    thread.setModeration(
-      change({
-        hidden: [...tree.hidden],
-        pinned: tree.pinned,
-        locked: tree.locked,
-      })
-    );
+    let now: OwnerSettings = {
+      hidden: [...tree.hidden],
+      pinned: tree.pinned,
+      locked: tree.locked,
+    };
+    // The record's lists may be in its body only: never write over them unread.
+    if (tree.ownerRowNeedingBody) {
+      const full = await fetchOwnerBody(tree.ownerRowNeedingBody);
+      if (!full) {
+        showError(
+          'Your comment settings could not be read yet. Try again in a moment.'
+        );
+        return;
+      }
+      now = full;
+    }
+    thread.setModeration(change(now));
   };
 
   const reply = useCallback(
