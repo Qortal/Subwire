@@ -19,6 +19,8 @@ import {
   usePublicSources,
 } from '../../hooks/usePublicationWindow';
 import { useArticleCover } from '../../hooks/useArticleCover';
+import { useCardLikeCount } from '../../hooks/useCardLikeCount';
+import { useCommentCount } from '../../hooks/useCommentCount';
 import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
 import { capPerAuthor, rankTrending } from '../../utils/engagementRank';
 import { HomeSection } from './HomeSection';
@@ -104,7 +106,12 @@ const TrendingCard = ({
 }) => {
   const navigate = useNavigate();
   const cardRef = useRef<HTMLDivElement>(null);
-  const { item, kind, likeCount, commentCount } = publication;
+  const { item, kind, group } = publication;
+  // The counts the cards show, so a like or comment given since the list was
+  // ranked shows here too. They come from the same searches.
+  const likeCount = useCardLikeCount(item.identifier) ?? publication.likeCount;
+  const commentCount =
+    useCommentCount(group ? null : item) ?? publication.commentCount;
   const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
   const title = item.metadata?.title?.trim() || 'Untitled';
 
