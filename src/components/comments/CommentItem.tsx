@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { alpha, useTheme } from '@mui/material/styles';
 import {
   Avatar,
@@ -13,12 +13,18 @@ import { useNavigate } from 'react-router-dom';
 import { showError, showSuccess } from 'qapp-core';
 import { formatDistanceToNowStrict } from 'date-fns';
 import {
+  buildBody,
   COMMENTS_APP,
   lowerName,
   type Tqc1Body,
   type Tqc1Node,
 } from '../../utils/tqc1';
-import { commentShows, type PendingState } from '../../utils/tqc1Qdn';
+import {
+  bodyExtras,
+  commentShows,
+  readCommentBody,
+  type PendingState,
+} from '../../utils/tqc1Qdn';
 import { bodyKey } from '../../hooks/useCommentThread';
 import { copyToClipboard } from '../../utils/clipboard';
 import { useTestIdentifiers } from '../../constants/qdn';
@@ -95,6 +101,21 @@ export function CommentItem({
   const [editDraft, setEditDraft] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [showHidden, setShowHidden] = useState(false);
+  // The body an edit starts from, to size the box by the body it publishes.
+  const [editBody, setEditBody] = useState<Tqc1Body | null>(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    let alive = true;
+    readCommentBody(node)
+      .then((found) => {
+        if (alive && found) setEditBody(found);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [editing, node]);
 
   if (!commentShows(node)) return null;
   const visibleReplies = node.replies.filter(commentShows);
@@ -108,6 +129,16 @@ export function CommentItem({
       ? node.app.trim()
       : null;
   const created = node.created || Date.now();
+  const known = editBody ?? body;
+  // What the edit publishes: its body keeps everything but the text.
+  const measureEdit = (next: string) =>
+    buildBody({
+      text: next,
+      parent: known?.parent,
+      media: known?.media,
+      edited: Date.now(),
+      extras: known ? bodyExtras(known) : undefined,
+    });
 
   const copyLink = async () => {
     try {
@@ -267,6 +298,7 @@ export function CommentItem({
               submitLabel="Save"
               knownNames={ctx.knownNames}
               autoFocus
+              measureBody={measureEdit}
               onCancel={() => {
                 setEditDraft(null);
                 setEditing(false);
