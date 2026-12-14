@@ -24,6 +24,7 @@ import { keyboardLinkProps } from '../utils/keyboardLink';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 import { ArticleCardMeta } from './ArticleCardMeta';
 import { stripInlineMarkdown } from '../utils/cardMeta';
+import { articleExcerpt } from '../utils/articleExcerpt';
 import { CommentCount } from './comments/CommentCount';
 import { rememberCoverFromArticle } from '../utils/coverThumbCache';
 
@@ -345,7 +346,11 @@ export const ArticleCard = ({
   // Use fallback values for encrypted content
   const displayTitle =
     displayData.title || (isEncrypted ? 'Subscription Content' : 'Untitled');
-  const displaySubtitle = stripInlineMarkdown(displayData.subtitle);
+  // Without a subtitle, the first line of the text (once the article, or a
+  // subscriber's decrypted copy, has loaded)
+  const displaySubtitle =
+    stripInlineMarkdown(displayData.subtitle) ||
+    articleExcerpt(decryptedContent?.content ?? data?.content);
   const cardType = isPreview
     ? undefined
     : (displayData.type ??
