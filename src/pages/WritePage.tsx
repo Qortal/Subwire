@@ -74,6 +74,7 @@ import {
 import { useGroupDetails } from '../hooks/useGroupDetails';
 import { useAtom } from 'jotai';
 import { useMediaInfo } from '../hooks/useMediaInfo';
+import { useObjectUrl } from '../hooks/useObjectUrl';
 import {
   buildQuitterArticleShareText,
   publishQuitterPost,
@@ -404,6 +405,9 @@ export const WritePage = () => {
   const [videoMetadataIsPublic, setVideoMetadataIsPublic] = useState(false);
   const hasPublicVideoMetadata = !!videoMetadata && videoMetadataIsPublic;
   const [showMetadataDialog, setShowMetadataDialog] = useState(false);
+  const videoPreviewUrl = useObjectUrl(
+    mediaFile?.type === 'video' ? mediaFile.file : null
+  );
   const contentRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const coverImageInputRef = useRef<HTMLInputElement>(null);
@@ -1718,9 +1722,9 @@ export const WritePage = () => {
                 <PreviewContainer>
                   {/* Show video preview for new video uploads */}
                   {mediaFile?.type === 'video' && mediaFile.file && (
-                    <VideoPreviewStyled controls>
+                    <VideoPreviewStyled controls key={videoPreviewUrl}>
                       <source
-                        src={URL.createObjectURL(mediaFile.file)}
+                        src={videoPreviewUrl}
                         type={mediaFile.file.type}
                       />
                     </VideoPreviewStyled>

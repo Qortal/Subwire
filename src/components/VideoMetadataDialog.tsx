@@ -275,6 +275,7 @@ export const VideoMetadataDialog = ({
 
   // Reset form when dialog opens with new video
   useEffect(() => {
+    let previewUrl: string | undefined;
     if (open && videoFile) {
       // Set default title from filename
       const nameWithoutExt = videoFile.name.replace(/\.[^/.]+$/, '');
@@ -290,7 +291,7 @@ export const VideoMetadataDialog = ({
       setIsExtractingFrames(true);
 
       // Create video preview URL
-      const previewUrl = URL.createObjectURL(videoFile);
+      previewUrl = URL.createObjectURL(videoFile);
       setVideoPreview(previewUrl);
 
       // Extract frames from video
@@ -319,10 +320,10 @@ export const VideoMetadataDialog = ({
         });
     }
 
-    // Cleanup
+    // Cleanup: revoke the URL this run created
     return () => {
-      if (videoPreview) {
-        URL.revokeObjectURL(videoPreview);
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
       }
     };
   }, [open, videoFile]);
