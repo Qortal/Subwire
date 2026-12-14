@@ -566,8 +566,8 @@ export const Header = () => {
                     }}
                   >
                     Profile
-                  </MenuItem>
-                  /* <MenuItem
+                  </MenuItem>,
+                  <MenuItem
                     key="my-publications"
                     onClick={() => {
                       handleMenuClose();
@@ -575,7 +575,7 @@ export const Header = () => {
                     }}
                   >
                     My Publications
-                  </MenuItem> */
+                  </MenuItem>
                 ]}
               </Menu>
             </>

@@ -20,6 +20,7 @@ import { useGlobal } from 'qapp-core';
 import { useState, useEffect } from 'react';
 import { loadDrafts, deleteDraft, type ArticleDraft } from '../utils/draftStorage';
 import { formatDistanceToNow } from 'date-fns';
+import { MyPublicationsLink } from '../components/MyPublicationsLink';
 
 const PageContainer = styled(Box)(({ theme }) => ({
   minHeight: 'calc(100vh - 64px)',
@@ -194,6 +195,8 @@ export const PostTypeSelectionPage = () => {
             </CardActionArea>
           </TypeCard>
         </CardsContainer>
+
+        <MyPublicationsLink />
 
         {/* Drafts Section */}
         {auth?.name && drafts.length > 0 && (
