@@ -81,17 +81,13 @@ import type { ArticleEditorHandle } from '../components/ArticleEditor/ArticleEdi
 import { EditorSkeleton } from '../components/ArticleEditor/EditorSkeleton';
 import { ArticlePreviewDialog } from '../components/ArticleEditor/ArticlePreviewDialog';
 import { createImageStore } from '../components/ArticleEditor/imageStore';
-import {
-  byteLimitProps,
-  SUBTITLE_MAX_BYTES,
-  TITLE_MAX_BYTES,
-} from '../components/ArticleEditor/byteLimit';
+import { ArticleFrame } from '../components/ArticleEditor/ArticleFrame';
+import { DraftStatusButton } from '../components/ArticleEditor/DraftStatusButton';
 import {
   draftChangeKey,
   useDraftAutosave,
 } from '../components/ArticleEditor/useDraftAutosave';
 import { UnsavedChangesDialog } from '../components/ArticleEditor/UnsavedChangesDialog';
-import { DraftStatusButton } from '../components/ArticleEditor/DraftStatusButton';
 
 const ArticleEditor = lazy(
   () => import('../components/ArticleEditor/ArticleEditor')
@@ -117,82 +113,11 @@ const EditorHeader = styled(Box)(({ theme }) => ({
   },
 }));
 
-const TitleField = styled(TextField)(({ theme }) => ({
-  '& .MuiInputBase-root': {
-    fontSize: '2.5rem',
-    fontWeight: 700,
-    border: 'none',
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-  [theme.breakpoints.down('md')]: {
-    '& .MuiInputBase-root': {
-      fontSize: '2rem',
-    },
-  },
-  [theme.breakpoints.down('sm')]: {
-    '& .MuiInputBase-root': {
-      fontSize: '1.75rem',
-    },
-  },
-}));
-
-const SubtitleField = styled(TextField)(({ theme }) => ({
-  '& .MuiInputBase-root': {
-    fontSize: '1.25rem',
-    color: theme.palette.text.secondary,
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-  [theme.breakpoints.down('sm')]: {
-    '& .MuiInputBase-root': {
-      fontSize: '1.1rem',
-    },
-  },
-}));
-
 const PublishButton = styled(Button)(() => ({
   borderRadius: 10,
   textTransform: 'none',
   fontWeight: 600,
   padding: '8px 24px',
-}));
-
-const CoverImageContainer = styled(Paper)(({ theme }) => ({
-  border: `2px dashed ${theme.palette.divider}`,
-  borderRadius: 16,
-  padding: theme.spacing(4),
-  textAlign: 'center',
-  cursor: 'pointer',
-  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-  backgroundColor: theme.palette.background.default,
-  marginBottom: theme.spacing(3),
-  '&:hover': {
-    borderColor: theme.palette.primary.main,
-    backgroundColor: theme.palette.action.hover,
-    transform: 'translateY(-2px)',
-  },
-  [theme.breakpoints.down('sm')]: {
-    padding: theme.spacing(3),
-    marginBottom: theme.spacing(2),
-  },
-}));
-
-const CoverImagePreview = styled(Box)(({ theme }) => ({
-  position: 'relative',
-  borderRadius: 12,
-  overflow: 'hidden',
-  marginBottom: theme.spacing(3),
-  border: `1px solid ${theme.palette.divider}`,
-  '& img': {
-    width: '100%',
-    height: 'auto',
-    maxHeight: 400,
-    objectFit: 'cover',
-    display: 'block',
-  },
 }));
 
 const RemoveCoverButton = styled(IconButton)(({ theme }) => ({
@@ -284,7 +209,6 @@ export const WritePage = () => {
   );
   // The editor mounts once the draft (if any) is loaded.
   const [editorKey, setEditorKey] = useState<string | null>(null);
-  const coverImageInputRef = useRef<HTMLInputElement>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [draftId, setDraftId] = useState<string>('');
@@ -760,25 +684,11 @@ export const WritePage = () => {
       ? new File([blob], file.name, { type: blob.type || 'image/webp' })
       : file;
     setCoverImage(cover);
-    setCoverImagePreview(URL.createObjectURL(cover));
+    setCoverImagePreview((previous) => {
+      if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+      return URL.createObjectURL(cover);
+    });
     setCoverImageCompressed(compressed);
-  };
-
-  const handleCoverImageUpload = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      void setCover(file);
-      event.target.value = '';
-    }
-  };
-
-  const handleCoverImageDrop = (files: File[]) => {
-    const file = files[0];
-    if (file && file.type.startsWith('image/')) {
-      void setCover(file);
-    }
   };
 
   const handleRemoveCoverImage = () => {
@@ -860,20 +770,6 @@ export const WritePage = () => {
     }
     setShowMetadataDialog(false);
   };
-
-  // Dropzone for cover image
-  const {
-    getRootProps: getCoverImageRootProps,
-    getInputProps: getCoverImageInputProps,
-    isDragActive: isCoverImageDragActive,
-  } = useDropzone({
-    onDrop: handleCoverImageDrop,
-    accept: {
-      'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.webp'],
-    },
-    multiple: false,
-    noClick: false,
-  });
 
   // Dropzone for media files
   const {
@@ -1008,295 +904,190 @@ export const WritePage = () => {
         </Container>
       </Box>
 
-      {/* Editor Content */}
-      <>
-        <Container
-          maxWidth="lg"
-          sx={{
-            py: { xs: 2, sm: 4 },
-            pb: { xs: 10, sm: 12 },
-            px: { xs: 2, sm: 3 },
-          }}
-        >
-          <Box sx={{ maxWidth: 800, margin: '0 auto' }}>
-            {/* Media File Upload - Required for episodes */}
-            {type === 'episode' && (
-              <Box sx={{ mb: { xs: 2, sm: 3 } }}>
-                <Typography
-                  variant="subtitle2"
-                  gutterBottom
-                  fontWeight={600}
-                  sx={{ fontSize: { xs: '0.875rem', sm: '0.875rem' } }}
+      {/* Header (the cover, title and subtitle) and body */}
+      <ArticleFrame
+        title={title}
+        subtitle={subtitle}
+        onTitleChange={setTitle}
+        onSubtitleChange={setSubtitle}
+        onSubtitleEnter={() => editorRef.current?.focus()}
+        coverUrl={coverImagePreview}
+        onCoverFile={(file) => void setCover(file)}
+        onRemoveCover={handleRemoveCoverImage}
+        authorName={auth?.name}
+        authorNote="Draft"
+      >
+        {/* Media File Upload - Required for episodes */}
+        {type === 'episode' && (
+          <Box sx={{ mb: { xs: 2, sm: 3 } }}>
+            <Typography
+              variant="subtitle2"
+              gutterBottom
+              fontWeight={600}
+              sx={{ fontSize: { xs: '0.875rem', sm: '0.875rem' } }}
+            >
+              Audio/Video File *
+            </Typography>
+            {mediaFile ? (
+              <MediaPreview>
+                <Box
+                  sx={{
+                    p: { xs: 2, sm: 3 },
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 2,
+                  }}
                 >
-                  Audio/Video File *
-                </Typography>
-                {mediaFile ? (
-                  <MediaPreview>
-                    <Box
+                  {mediaFile.type === 'video' ? (
+                    <VideocamIcon
                       sx={{
-                        p: { xs: 2, sm: 3 },
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 2,
-                      }}
-                    >
-                      {mediaFile.type === 'video' ? (
-                        <VideocamIcon
-                          sx={{
-                            fontSize: { xs: 32, sm: 40 },
-                            color: 'primary.main',
-                          }}
-                        />
-                      ) : (
-                        <AudioFileIcon
-                          sx={{
-                            fontSize: { xs: 32, sm: 40 },
-                            color: 'primary.main',
-                          }}
-                        />
-                      )}
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Typography
-                          variant="h6"
-                          fontWeight={600}
-                          sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}
-                        >
-                          {mediaFile.type === 'video'
-                            ? 'Video File'
-                            : 'Audio File'}
-                        </Typography>
-                        <Typography
-                          variant="body2"
-                          color="text.secondary"
-                          sx={{
-                            fontSize: { xs: '0.8rem', sm: '0.875rem' },
-                            wordBreak: 'break-word',
-                          }}
-                        >
-                          {mediaFile.name}
-                        </Typography>
-                        {mediaFile.type === 'video' &&
-                          !isEncrypted &&
-                          !videoMetadata && (
-                            <Button
-                              size="small"
-                              variant="outlined"
-                              onClick={() => setShowMetadataDialog(true)}
-                              sx={{
-                                mt: 1,
-                                fontSize: { xs: '0.75rem', sm: '0.875rem' },
-                              }}
-                            >
-                              Add Metadata
-                            </Button>
-                          )}
-                        {mediaFile.type === 'video' && isEncrypted && (
-                          <Chip
-                            label="Encrypted Video"
-                            color="primary"
-                            size="small"
-                            sx={{
-                              mt: 1,
-                              fontSize: { xs: '0.7rem', sm: '0.8125rem' },
-                            }}
-                          />
-                        )}
-                        {videoMetadata && !isEncrypted && (
-                          <Chip
-                            label="Metadata Added"
-                            color="success"
-                            size="small"
-                            sx={{
-                              mt: 1,
-                              fontSize: { xs: '0.7rem', sm: '0.8125rem' },
-                            }}
-                          />
-                        )}
-                      </Box>
-                      <RemoveCoverButton
-                        onClick={handleRemoveMediaFile}
-                        size="small"
-                      >
-                        <CloseIcon fontSize="small" />
-                      </RemoveCoverButton>
-                    </Box>
-                  </MediaPreview>
-                ) : (
-                  <MediaUploadZone
-                    elevation={0}
-                    {...getMediaRootProps()}
-                    sx={{
-                      borderColor: isMediaDragActive
-                        ? 'primary.main'
-                        : undefined,
-                      backgroundColor: isMediaDragActive
-                        ? 'action.hover'
-                        : undefined,
-                    }}
-                  >
-                    <input
-                      ref={mediaInputRef}
-                      {...getMediaInputProps()}
-                      onChange={handleMediaFileUpload}
-                    />
-                    <UploadIcon
-                      sx={{
-                        fontSize: { xs: 40, sm: 48 },
+                        fontSize: { xs: 32, sm: 40 },
                         color: 'primary.main',
-                        mb: 2,
                       }}
                     />
+                  ) : (
+                    <AudioFileIcon
+                      sx={{
+                        fontSize: { xs: 32, sm: 40 },
+                        color: 'primary.main',
+                      }}
+                    />
+                  )}
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
                     <Typography
                       variant="h6"
                       fontWeight={600}
-                      gutterBottom
                       sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}
                     >
-                      Upload Audio or Video
+                      {mediaFile.type === 'video' ? 'Video File' : 'Audio File'}
                     </Typography>
                     <Typography
                       variant="body2"
                       color="text.secondary"
-                      sx={{ fontSize: { xs: '0.8rem', sm: '0.875rem' } }}
-                    >
-                      {isMediaDragActive
-                        ? 'Drop your file here...'
-                        : 'Click to browse or drag and drop your file here'}
-                    </Typography>
-                    <Typography
-                      variant="caption"
-                      color="text.secondary"
                       sx={{
-                        mt: 1,
-                        display: 'block',
-                        fontSize: { xs: '0.7rem', sm: '0.75rem' },
+                        fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                        wordBreak: 'break-word',
                       }}
                     >
-                      Supported formats: MP3, WAV, MP4, MOV, AVI
+                      {mediaFile.name}
                     </Typography>
-                  </MediaUploadZone>
-                )}
-              </Box>
-            )}
-
-            {/* Cover Image Upload - Required for all types */}
-            <Box sx={{ mb: { xs: 2, sm: 3 } }}>
-              <Typography
-                variant="subtitle2"
-                gutterBottom
-                fontWeight={600}
-                sx={{ fontSize: { xs: '0.875rem', sm: '0.875rem' } }}
-              >
-                Cover Image *
-              </Typography>
-              {coverImagePreview ? (
-                <CoverImagePreview>
-                  <img src={coverImagePreview} alt="Cover" />
+                    {mediaFile.type === 'video' &&
+                      !isEncrypted &&
+                      !videoMetadata && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => setShowMetadataDialog(true)}
+                          sx={{
+                            mt: 1,
+                            fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                          }}
+                        >
+                          Add Metadata
+                        </Button>
+                      )}
+                    {mediaFile.type === 'video' && isEncrypted && (
+                      <Chip
+                        label="Encrypted Video"
+                        color="primary"
+                        size="small"
+                        sx={{
+                          mt: 1,
+                          fontSize: { xs: '0.7rem', sm: '0.8125rem' },
+                        }}
+                      />
+                    )}
+                    {videoMetadata && !isEncrypted && (
+                      <Chip
+                        label="Metadata Added"
+                        color="success"
+                        size="small"
+                        sx={{
+                          mt: 1,
+                          fontSize: { xs: '0.7rem', sm: '0.8125rem' },
+                        }}
+                      />
+                    )}
+                  </Box>
                   <RemoveCoverButton
-                    onClick={handleRemoveCoverImage}
+                    onClick={handleRemoveMediaFile}
                     size="small"
                   >
                     <CloseIcon fontSize="small" />
                   </RemoveCoverButton>
-                </CoverImagePreview>
-              ) : (
-                <CoverImageContainer
-                  elevation={0}
-                  {...getCoverImageRootProps()}
+                </Box>
+              </MediaPreview>
+            ) : (
+              <MediaUploadZone
+                elevation={0}
+                {...getMediaRootProps()}
+                sx={{
+                  borderColor: isMediaDragActive ? 'primary.main' : undefined,
+                  backgroundColor: isMediaDragActive
+                    ? 'action.hover'
+                    : undefined,
+                }}
+              >
+                <input
+                  ref={mediaInputRef}
+                  {...getMediaInputProps()}
+                  onChange={handleMediaFileUpload}
+                />
+                <UploadIcon
                   sx={{
-                    borderColor: isCoverImageDragActive
-                      ? 'primary.main'
-                      : undefined,
-                    backgroundColor: isCoverImageDragActive
-                      ? 'action.hover'
-                      : undefined,
+                    fontSize: { xs: 40, sm: 48 },
+                    color: 'primary.main',
+                    mb: 2,
+                  }}
+                />
+                <Typography
+                  variant="h6"
+                  fontWeight={600}
+                  gutterBottom
+                  sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}
+                >
+                  Upload Audio or Video
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ fontSize: { xs: '0.8rem', sm: '0.875rem' } }}
+                >
+                  {isMediaDragActive
+                    ? 'Drop your file here...'
+                    : 'Click to browse or drag and drop your file here'}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{
+                    mt: 1,
+                    display: 'block',
+                    fontSize: { xs: '0.7rem', sm: '0.75rem' },
                   }}
                 >
-                  <input
-                    id="cover-image-upload"
-                    ref={coverImageInputRef}
-                    {...getCoverImageInputProps()}
-                    onChange={handleCoverImageUpload}
-                  />
-                  <UploadIcon
-                    sx={{
-                      fontSize: { xs: 40, sm: 48 },
-                      color: 'primary.main',
-                      mb: 2,
-                    }}
-                  />
-                  <Typography
-                    variant="h6"
-                    fontWeight={600}
-                    gutterBottom
-                    sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}
-                  >
-                    Upload Cover Image
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ fontSize: { xs: '0.8rem', sm: '0.875rem' } }}
-                  >
-                    {isCoverImageDragActive
-                      ? 'Drop your image here...'
-                      : 'Click to browse or drag and drop your image here'}
-                  </Typography>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{
-                      mt: 1,
-                      display: 'block',
-                      fontSize: { xs: '0.7rem', sm: '0.75rem' },
-                    }}
-                  >
-                    Recommended: 1920x1080px or 16:9 aspect ratio
-                  </Typography>
-                </CoverImageContainer>
-              )}
-            </Box>
-
-            {/* Title */}
-            <TitleField
-              fullWidth
-              placeholder="Title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              variant="outlined"
-              sx={{ mb: 2 }}
-              {...byteLimitProps(title, TITLE_MAX_BYTES, 'title')}
-            />
-
-            {/* Subtitle */}
-            <SubtitleField
-              fullWidth
-              placeholder="Subtitle (optional)"
-              value={subtitle}
-              onChange={(e) => setSubtitle(e.target.value)}
-              variant="outlined"
-              sx={{ mb: 3 }}
-              {...byteLimitProps(subtitle, SUBTITLE_MAX_BYTES, 'subtitle')}
-            />
-
-            {/* Content */}
-            <Suspense fallback={<EditorSkeleton />}>
-              {editorKey !== null && (
-                <ArticleEditor
-                  key={editorKey}
-                  ref={editorRef}
-                  initialMarkdown={content}
-                  resolveImage={resolveImage}
-                  imageStore={imageStore}
-                  onChange={handleContentChange}
-                  onEdit={autosave.markEditing}
-                  onSaveShortcut={handleSaveDraft}
-                />
-              )}
-            </Suspense>
+                  Supported formats: MP3, WAV, MP4, MOV, AVI
+                </Typography>
+              </MediaUploadZone>
+            )}
           </Box>
-        </Container>
-      </>
+        )}
+
+        <Suspense fallback={<EditorSkeleton />}>
+          {editorKey !== null && (
+            <ArticleEditor
+              key={editorKey}
+              ref={editorRef}
+              initialMarkdown={content}
+              resolveImage={resolveImage}
+              imageStore={imageStore}
+              onChange={handleContentChange}
+              onEdit={autosave.markEditing}
+              onSaveShortcut={handleSaveDraft}
+            />
+          )}
+        </Suspense>
+      </ArticleFrame>
 
       <UnsavedChangesDialog autosave={autosave} />
 
@@ -1308,6 +1099,7 @@ export const WritePage = () => {
         coverUrl={coverImagePreview}
         markdown={content}
         resolveImage={resolveImage}
+        authorName={auth?.name}
         media={
           previewOpen &&
           mediaFile?.type === 'video' &&
