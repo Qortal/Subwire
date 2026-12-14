@@ -93,10 +93,12 @@ export async function deleteDraft(
   draftId: string
 ): Promise<void> {
   try {
-    const drafts = await loadDrafts(userName);
+    const key = getDraftsStorageKey(userName);
+    // Read directly: loadDrafts turns a failed read into [], and writing
+    // that back would wipe every other draft
+    const drafts = (await draftDB.getItem<ArticleDraft[]>(key)) || [];
     const filteredDrafts = drafts.filter((d) => d.id !== draftId);
 
-    const key = getDraftsStorageKey(userName);
     await draftDB.setItem(key, filteredDrafts);
   } catch (error) {
     console.error('Error deleting draft:', error);
