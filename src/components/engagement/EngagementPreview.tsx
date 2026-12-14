@@ -23,8 +23,9 @@ import { styled } from '@mui/material/styles';
 
 /**
  * How a preview was opened, which decides how it closes: `hover` when the
- * mouse leaves, `pinned` (a mouse click) and `keyboard` on a click elsewhere
- * or Escape, `touch` on a tap anywhere outside it.
+ * mouse leaves (or on a click elsewhere), `pinned` (a mouse click) and
+ * `keyboard` on a click elsewhere or Escape, `touch` on a tap anywhere outside
+ * it.
  */
 type Mode = 'hover' | 'pinned' | 'touch' | 'keyboard';
 
@@ -310,6 +311,9 @@ export function EngagementPreview({
   width = 300,
 }: EngagementPreviewProps) {
   const [mode, setMode] = useState<Mode | null>(null);
+  // The mode as it is now, before React has rendered it: the pointer and timer
+  // handlers read this, so a leave that comes before that render still counts.
+  const modeRef = useRef<Mode | null>(null);
   // Set from the first opening until the closing transition has ended.
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -327,6 +331,7 @@ export function EngagementPreview({
       close: () => {
         window.clearTimeout(openTimer.current);
         window.clearTimeout(closeTimer.current);
+        modeRef.current = null;
         setMode(null);
         if (openPreview === self) {
           openPreview = null;
@@ -344,6 +349,7 @@ export function EngagementPreview({
     window.clearTimeout(closeTimer.current);
     if (openPreview && openPreview !== self) openPreview.close();
     openPreview = self;
+    modeRef.current = next;
     onWarm?.();
     if (next === 'keyboard') {
       if (paperRef.current) paperRef.current.focus({ preventScroll: true });
@@ -362,7 +368,7 @@ export function EngagementPreview({
   // left both the count and its preview.
   const startHover = () => {
     window.clearTimeout(closeTimer.current);
-    if (mode) return;
+    if (modeRef.current) return;
     window.clearTimeout(openTimer.current);
     const soon = !!openPreview || Date.now() - lastClosedAt < SKIP_DELAY_MS;
     openTimer.current = window.setTimeout(
@@ -373,7 +379,7 @@ export function EngagementPreview({
 
   const endHover = () => {
     window.clearTimeout(openTimer.current);
-    if (mode !== 'hover') return;
+    if (modeRef.current !== 'hover') return;
     window.clearTimeout(closeTimer.current);
     closeTimer.current = window.setTimeout(close, CLOSE_DELAY_MS);
   };
@@ -391,9 +397,10 @@ export function EngagementPreview({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [mode, self]);
 
-  // Opened by a click or the keyboard: a click anywhere else closes it.
+  // A click anywhere else closes it (a hover card too, should the pointer ever
+  // leave it open). After a tap, the backdrop takes the next tap instead.
   useEffect(() => {
-    if (mode !== 'pinned' && mode !== 'keyboard') return;
+    if (!mode || mode === 'touch') return;
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (
@@ -424,18 +431,19 @@ export function EngagementPreview({
     event.stopPropagation();
     event.preventDefault();
     const how = event.detail === 0 ? 'keyboard' : pointerType.current;
+    const current = modeRef.current;
     if (how === 'mouse') {
       if (onMouseClick) {
         close();
         onMouseClick();
-      } else if (mode === 'pinned') {
+      } else if (current === 'pinned') {
         close();
       } else {
         open('pinned');
       }
       return;
     }
-    if (mode && mode !== 'hover') close();
+    if (current && current !== 'hover') close();
     else open(how === 'keyboard' ? 'keyboard' : 'touch');
   };
 
