@@ -378,7 +378,12 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
         getMarkdown: flush,
         isEmpty: () => currentMarkdown().trim() === '',
         focus: () => {
-          editorRef.current?.commands.focus();
+          const editor = editorRef.current;
+          if (!editor || editor.isDestroyed) return;
+          // commands.focus() waits a frame; focus the view now so keys typed
+          // straight after (Enter from the subtitle, then text) land here
+          editor.view.focus();
+          editor.commands.focus();
         },
       }),
       [flush, currentMarkdown]
