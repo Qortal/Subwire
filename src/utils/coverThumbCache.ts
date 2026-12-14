@@ -1,17 +1,15 @@
 /**
  * Small cover thumbnails (96x96 WebP data URLs, a few KB each) for search
  * results. Article JSON is 8 KB to 480 KB and a cover alone can be 330 KB of
- * base64, so typing must never download whole articles. Thumbs are made when
- * an ArticleCard has already loaded its article, or prefetched for the top
- * few typeahead results once the query has settled.
+ * base64, so search never downloads articles for them. Thumbs are made only
+ * when an ArticleCard has already loaded its article; until then a result
+ * shows its type tile.
  */
 import { ensureImageDataUrl } from './imageDataUrl';
-import { isAbortError, searchStore, throwIfAborted } from './searchIndex';
+import { searchStore } from './searchIndex';
 
 const THUMB_SIZE = 96;
 const MEMORY_SIZE = 300;
-const MAX_PREFETCH_SIZE = 600_000;
-const MAX_CONCURRENT = 2;
 
 export interface ThumbSource {
   name: string;
@@ -27,7 +25,6 @@ export function coverThumbKey(meta: ThumbSource): string {
 
 const memory = new Map<string, string>();
 const pending = new Set<string>();
-const missing = new Set<string>();
 const listeners = new Set<() => void>();
 
 function remember(key: string, dataUrl: string) {
@@ -185,64 +182,4 @@ export function rememberCoverFromArticle(
       pending.delete(key);
     }
   });
-}
-
-function decodeBase64Json(b64: string): unknown {
-  const bin = atob(b64.trim());
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return JSON.parse(new TextDecoder().decode(bytes));
-}
-
-async function prefetchOne(row: ThumbSource, signal: AbortSignal) {
-  const key = coverThumbKey(row);
-  if (memory.has(key) || pending.has(key) || missing.has(key)) return;
-  pending.add(key);
-  try {
-    if (await loadCoverThumb(key)) return;
-    throwIfAborted(signal);
-    const res = await fetch(
-      `/arbitrary/DOCUMENT/${encodeURIComponent(row.name)}/${encodeURIComponent(row.identifier)}?encoding=base64`,
-      { signal }
-    );
-    if (!res.ok) return;
-    const article = decodeBase64Json(await res.text()) as {
-      coverImage?: { src?: string };
-    };
-    throwIfAborted(signal);
-    const src = article?.coverImage?.src;
-    if (src) await storeThumb(key, src);
-    else missing.add(key);
-  } catch (e) {
-    if (!isAbortError(e)) missing.add(key);
-  } finally {
-    pending.delete(key);
-  }
-}
-
-/**
- * Fetches the covers of a few rows still missing a thumb, at most two at a
- * time. Large articles are skipped. Stops when the signal is aborted.
- */
-export async function prefetchCoverThumbs(
-  rows: ThumbSource[],
-  signal: AbortSignal
-): Promise<void> {
-  const queue = rows.filter((r) => {
-    const key = coverThumbKey(r);
-    return (
-      !memory.has(key) &&
-      !missing.has(key) &&
-      (r.size || 0) <= MAX_PREFETCH_SIZE
-    );
-  });
-  const worker = async () => {
-    while (queue.length && !signal.aborted) {
-      const row = queue.shift();
-      if (row) await prefetchOne(row, signal);
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(MAX_CONCURRENT, queue.length) }, worker)
-  );
 }

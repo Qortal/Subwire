@@ -25,7 +25,6 @@ import {
   pushRecentSearch,
   recentSearchesAtom,
 } from '../../state/global/search';
-import { prefetchCoverThumbs } from '../../utils/coverThumbCache';
 import { IndexedPublication } from '../../utils/searchIndex';
 import { WriterHit } from '../../utils/searchWriters';
 import { PubOption, WriterOption } from './SearchOptionRow';
@@ -237,22 +236,6 @@ export function SearchBox({
   }, [trimmed, recentList, search]);
 
   const popupOpen = open && options.length > 0;
-
-  // Prefetch small covers for the top results once the query has settled.
-  const topRowsRef = useRef<IndexedPublication[]>([]);
-  topRowsRef.current = search.publications.slice(0, 3).map((h) => h.row);
-  const topKey = topRowsRef.current.map((r) => r.identifier).join('|');
-  useEffect(() => {
-    if (!popupOpen || !topKey) return;
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => {
-      void prefetchCoverThumbs(topRowsRef.current, ctrl.signal);
-    }, 400);
-    return () => {
-      clearTimeout(timer);
-      ctrl.abort();
-    };
-  }, [popupOpen, topKey]);
 
   const remember = useCallback(
     (q: string) => setRecents((prev) => pushRecentSearch(prev, q)),
