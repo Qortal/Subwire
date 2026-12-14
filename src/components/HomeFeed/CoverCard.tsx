@@ -25,12 +25,12 @@ export const HomeCard = styled(Card)(({ theme }) => ({
         : '0 8px 16px rgba(0, 0, 0, 0.5)',
   },
   '&:hover .home-card-cover': {
-    transform: 'scale(1.1)',
+    transform: 'scale(1.2)',
   },
   '@media (prefers-reduced-motion: reduce)': {
     transition: 'none',
     '&:hover': { transform: 'none' },
-    '&:hover .home-card-cover': { transform: 'scale(1.06)' },
+    '&:hover .home-card-cover': { transform: 'scale(1.15)' },
   },
 }));
 
@@ -40,8 +40,10 @@ const CoverImage = styled('img')({
   width: '100%',
   height: '100%',
   objectFit: 'cover',
-  filter: 'blur(3px) saturate(1.15)',
-  transform: 'scale(1.06)',
+  // A strong blur keeps lettering and logos in the cover from showing
+  // through the text; the scale keeps the blurred edges outside the card
+  filter: 'blur(10px) saturate(1.1)',
+  transform: 'scale(1.15)',
   transition: 'opacity 0.4s ease, transform 0.6s ease',
   '@media (prefers-reduced-motion: reduce)': {
     transition: 'none',
@@ -54,12 +56,12 @@ const CoverShade = styled('div')(({ theme }) => {
   return {
     position: 'absolute',
     inset: 0,
-    background: `linear-gradient(180deg, ${alpha(paper, isLight ? 0.7 : 0.62)} 0%, ${alpha(paper, isLight ? 0.86 : 0.82)} 50%, ${alpha(paper, 0.96)} 100%)`,
+    background: `linear-gradient(180deg, ${alpha(paper, isLight ? 0.66 : 0.6)} 0%, ${alpha(paper, isLight ? 0.88 : 0.85)} 50%, ${alpha(paper, isLight ? 0.97 : 0.96)} 100%)`,
   };
 });
 
 /**
- * A dimmed, softly blurred cover behind a HomeCard's content. Decorative
+ * A dimmed, heavily blurred cover behind a HomeCard's content. Decorative
  * only, so it is hidden from assistive technology. Fades in once decoded.
  */
 export const CoverBackdrop = ({ src }: { src: string }) => {
