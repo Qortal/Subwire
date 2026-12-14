@@ -40,6 +40,7 @@ import { ArticleCard } from '../components/ArticleCard';
 import { ArticleFeedList } from '../components/ArticleFeedList';
 import { copyToClipboard } from '../utils/clipboard';
 import { useFetchProfile } from '../hooks/useFetchProfile';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useGroupDetails } from '../hooks/useGroupDetails';
 import { EditProfileModal } from '../components/EditProfileModal';
 import { useAtom } from 'jotai';
@@ -244,9 +245,7 @@ export const ProfilePage = () => {
   });
 
   // Get avatar URL
-  const avatarUrl = name
-    ? `/arbitrary/THUMBNAIL/${name}/qortal_avatar?async=true`
-    : undefined;
+  const avatarUrl = name ? getAvatarUrl(name) : undefined;
 
   // Handle modal close with refetch
   const handleModalClose = useCallback(() => {
@@ -463,6 +462,7 @@ export const ProfilePage = () => {
     return {
       service: 'DOCUMENT' as any,
       name: name || '',
+      exactMatchNames: true,
       identifier: '',
       limit: 20,
       reverse: true,
@@ -474,6 +474,7 @@ export const ProfilePage = () => {
     return {
       service: 'DOCUMENT' as any,
       name: name || '',
+      exactMatchNames: true,
       identifier: '',
       limit: 20,
       reverse: true,
@@ -492,6 +493,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: episodeSearchPrefix,
           reverse: true,
           prefix: true,
@@ -505,6 +507,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedArticlePrefix,
           reverse: true,
           prefix: true,
@@ -518,6 +521,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedEpisodePrefix,
           reverse: true,
           prefix: true,
@@ -542,6 +546,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedArticlePrefix,
           reverse: true,
           prefix: true,
@@ -559,6 +564,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedEpisodePrefix,
           reverse: true,
           prefix: true,
