@@ -15,6 +15,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useGlobal } from 'qapp-core';
+import { HomeFeed } from '../components/HomeFeed/HomeFeed';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -158,6 +159,8 @@ const features = [
 export const HomePage = () => {
   const navigate = useNavigate();
   const { auth } = useGlobal();
+
+  if (auth?.name) return <HomeFeed userName={auth.name} />;
 
   return (
     <>
