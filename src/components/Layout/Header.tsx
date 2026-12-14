@@ -468,27 +468,24 @@ export const Header = () => {
                 onClick={handleMenuOpen}
                 disabled={isAccountLoading}
               >
-                {isAccountLoading ? (
+                {isAccountLoading && (
                   <CircularProgress
                     size={24}
                     aria-label="Loading your account"
                   />
-                ) : (
-                  <Avatar
-                    src={
-                      auth?.name
-                        ? `/arbitrary/THUMBNAIL/${auth.name}/qortal_avatar?async=true`
-                        : undefined
-                    }
-                    alt={auth?.name ? `${auth.name} avatar` : undefined}
-                    sx={{
-                      width: { xs: 28, sm: 32 },
-                      height: { xs: 28, sm: 32 },
-                    }}
-                  >
-                    {auth?.name ? auth.name[0].toUpperCase() : <PersonIcon />}
-                  </Avatar>
                 )}
+                <Avatar
+                  src={
+                    auth?.name
+                      ? `/arbitrary/THUMBNAIL/${auth.name}/qortal_avatar?async=true`
+                      : undefined
+                  }
+                  alt={auth?.name ? `${auth.name} avatar` : undefined}
+                  sx={{ width: { xs: 28, sm: 32 }, height: { xs: 28, sm: 32 } }}
+                  style={isAccountLoading ? { display: 'none' } : undefined}
+                >
+                  {auth?.name ? auth.name[0].toUpperCase() : <PersonIcon />}
+                </Avatar>
                 <ArrowDownIcon sx={{ fontSize: 20 }} />
               </ProfileButton>
               <Menu
