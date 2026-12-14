@@ -290,7 +290,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
     borderRadius: theme.shape.borderRadius,
     overflow: 'auto',
     margin: theme.spacing(3, 0),
-    fontSize: '0.9rem',
+    fontSize: 'calc(0.9rem * var(--reader-font-scale, 1))',
     lineHeight: 1.5,
   },
   '& pre code': {
