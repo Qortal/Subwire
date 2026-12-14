@@ -108,6 +108,31 @@ const fade = (shown: boolean) => ({
 });
 
 /**
+ * Scrolls the rail just enough to show its current item below the sticky
+ * header. Done by hand, as scrollIntoView could also move the page.
+ */
+const revealCurrent = (
+  rail: HTMLElement,
+  header: HTMLElement | null,
+  behavior: ScrollBehavior
+) => {
+  const item = rail.querySelector<HTMLElement>('[aria-current="location"]');
+  if (!item) return;
+  const railBox = rail.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  // Clear of the header above and the rail's padding below
+  const top = railBox.top + (header?.offsetHeight ?? 0) + 4;
+  const bottom = railBox.bottom - 16;
+  const delta =
+    itemBox.top < top
+      ? itemBox.top - top
+      : itemBox.bottom > bottom
+        ? itemBox.bottom - bottom
+        : 0;
+  if (delta) rail.scrollBy({ top: delta, behavior });
+};
+
+/**
  * The contents as a fixed side rail on wide screens, shown while reading.
  * The reader can minimize it to a small Contents tab at the same edge.
  */
@@ -117,6 +142,8 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
   const railId = useId();
   const hideRef = useRef<HTMLButtonElement>(null);
   const showRef = useRef<HTMLButtonElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   // Set when the reader toggles, so focus follows to the other control
   const moveFocus = useRef(false);
 
@@ -135,11 +162,29 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
   };
   const railShown = visible && !collapsed;
   const tabShown = visible && collapsed;
+
+  // Keeps the current section in view in the list: at once when the rail
+  // opens, smoothly while reading
+  const wasShown = useRef(false);
+  useEffect(() => {
+    const opening = !wasShown.current;
+    wasShown.current = railShown;
+    if (!railShown || !railRef.current) return;
+    const smooth =
+      !opening &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    revealCurrent(
+      railRef.current,
+      headerRef.current,
+      smooth ? 'smooth' : 'auto'
+    );
+  }, [railShown, activeIndex]);
   const current = headings[activeIndex];
 
   return (
     <>
       <Paper
+        ref={railRef}
         id={railId}
         variant="outlined"
         data-reader-no-print
@@ -173,6 +218,7 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
         }}
       >
         <Box
+          ref={headerRef}
           data-rail-header
           sx={{
             display: 'flex',
