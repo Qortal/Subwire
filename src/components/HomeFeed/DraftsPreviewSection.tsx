@@ -1,29 +1,89 @@
-import { useEffect, useState } from 'react';
-import { styled } from '@mui/material/styles';
-import { Box, Card, CardActionArea, Chip, Typography } from '@mui/material';
+import { useEffect, useMemo, useState } from 'react';
+import { Box, CardActionArea, Chip, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { ArticleDraft, loadDrafts } from '../../utils/draftStorage';
 import { HomeSection } from './HomeSection';
+import { CoverBackdrop, HomeCard } from './CoverCard';
 import { cardActionSx } from './cardActionSx';
 
 const SHOWN_DRAFTS = 3;
 
-const DraftCard = styled(Card)(({ theme }) => ({
-  height: '100%',
-  border: `1px solid ${theme.palette.divider}`,
-  borderRadius: 12,
-  backgroundColor: theme.palette.background.paper,
-  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-  '&:hover': {
-    borderColor: theme.palette.primary.main,
-    transform: 'translateY(-2px)',
-    boxShadow:
-      theme.palette.mode === 'light'
-        ? '0 8px 16px rgba(0, 0, 0, 0.08)'
-        : '0 8px 16px rgba(0, 0, 0, 0.5)',
-  },
-}));
+/**
+ * The draft's cover as a data URL. The saved preview can be a blob URL that
+ * no longer exists after a reload, so the saved image data comes first.
+ */
+const draftCoverUrl = (draft: ArticleDraft): string | null => {
+  if (draft.coverImageData) {
+    return `data:${draft.coverImageMimeType || 'image/webp'};base64,${draft.coverImageData}`;
+  }
+  return draft.coverImagePreview?.startsWith('data:')
+    ? draft.coverImagePreview
+    : null;
+};
+
+interface DraftCardProps {
+  draft: ArticleDraft;
+  onOpen: (draft: ArticleDraft) => void;
+}
+
+const DraftCard = ({ draft, onOpen }: DraftCardProps) => {
+  const cover = useMemo(() => draftCoverUrl(draft), [draft]);
+
+  return (
+    <HomeCard elevation={0}>
+      {cover && <CoverBackdrop src={cover} />}
+      <CardActionArea
+        onClick={() => onOpen(draft)}
+        sx={{ ...cardActionSx, p: 2.5 }}
+      >
+        <Box sx={{ display: 'flex', gap: 1, mb: 1, flexWrap: 'wrap' }}>
+          <Chip
+            label={draft.type === 'episode' ? 'Episode' : 'Essay'}
+            size="small"
+            variant="outlined"
+          />
+          {draft.isEdit && (
+            <Chip
+              label="Edit"
+              size="small"
+              color="warning"
+              variant="outlined"
+            />
+          )}
+        </Box>
+        <Typography
+          variant="subtitle1"
+          fontWeight={700}
+          sx={{
+            lineHeight: 1.35,
+            mb: 0.5,
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            wordBreak: 'break-word',
+          }}
+        >
+          {draft.title || 'Untitled Draft'}
+        </Typography>
+        {draft.subtitle && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            noWrap
+            sx={{ mb: 1 }}
+          >
+            {draft.subtitle}
+          </Typography>
+        )}
+        <Typography variant="caption" color="text.secondary">
+          Last saved {formatDistanceToNow(draft.updatedAt, { addSuffix: true })}
+        </Typography>
+      </CardActionArea>
+    </HomeCard>
+  );
+};
 
 interface DraftsPreviewSectionProps {
   userName: string;
@@ -75,57 +135,7 @@ export const DraftsPreviewSection = ({
         }}
       >
         {drafts.slice(0, SHOWN_DRAFTS).map((draft) => (
-          <DraftCard key={draft.id} elevation={0}>
-            <CardActionArea
-              onClick={() => handleOpen(draft)}
-              sx={{ ...cardActionSx, p: 2.5 }}
-            >
-              <Box sx={{ display: 'flex', gap: 1, mb: 1, flexWrap: 'wrap' }}>
-                <Chip
-                  label={draft.type === 'episode' ? 'Episode' : 'Essay'}
-                  size="small"
-                  variant="outlined"
-                />
-                {draft.isEdit && (
-                  <Chip
-                    label="Edit"
-                    size="small"
-                    color="warning"
-                    variant="outlined"
-                  />
-                )}
-              </Box>
-              <Typography
-                variant="subtitle1"
-                fontWeight={700}
-                sx={{
-                  lineHeight: 1.35,
-                  mb: 0.5,
-                  display: '-webkit-box',
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: 'vertical',
-                  overflow: 'hidden',
-                  wordBreak: 'break-word',
-                }}
-              >
-                {draft.title || 'Untitled Draft'}
-              </Typography>
-              {draft.subtitle && (
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  noWrap
-                  sx={{ mb: 1 }}
-                >
-                  {draft.subtitle}
-                </Typography>
-              )}
-              <Typography variant="caption" color="text.secondary">
-                Last saved{' '}
-                {formatDistanceToNow(draft.updatedAt, { addSuffix: true })}
-              </Typography>
-            </CardActionArea>
-          </DraftCard>
+          <DraftCard key={draft.id} draft={draft} onOpen={handleOpen} />
         ))}
       </Box>
     </HomeSection>

@@ -1,8 +1,6 @@
-import { useState } from 'react';
-import { styled } from '@mui/material/styles';
+import { RefObject, useEffect, useRef, useState } from 'react';
 import {
   Box,
-  Card,
   CardActionArea,
   IconButton,
   LinearProgress,
@@ -17,32 +15,112 @@ import {
   loadRecentlyRead,
   removeRecentlyRead,
 } from '../../utils/recentlyRead';
+import {
+  getCachedArticleCover,
+  loadArticleCover,
+} from '../../utils/articleCover';
+import { useNearViewport } from '../../hooks/useNearViewport';
 import { HomeSection } from './HomeSection';
-import { cardActionSx } from './cardActionSx';
+import { CoverBackdrop, HomeCard } from './CoverCard';
+import { cardActionSx, cardCornerActionSx } from './cardActionSx';
 
 const SHOWN_ENTRIES = 3;
-
-const ReadingCard = styled(Card)(({ theme }) => ({
-  position: 'relative',
-  height: '100%',
-  border: `1px solid ${theme.palette.divider}`,
-  borderRadius: 12,
-  backgroundColor: theme.palette.background.paper,
-  transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-  '&:hover': {
-    borderColor: theme.palette.primary.main,
-    transform: 'translateY(-2px)',
-    boxShadow:
-      theme.palette.mode === 'light'
-        ? '0 8px 16px rgba(0, 0, 0, 0.08)'
-        : '0 8px 16px rgba(0, 0, 0, 0.5)',
-  },
-}));
 
 const progressLabel = (progress?: number) => {
   if (progress === undefined || progress < 0.02) return 'Not started yet';
   if (progress >= 0.98) return 'Finished';
   return `${Math.round(progress * 100)}% read`;
+};
+
+/** Loads a publication's cover once its card is close to the screen */
+const useEntryCover = (
+  ref: RefObject<HTMLElement | null>,
+  entry: RecentlyReadEntry
+) => {
+  const [cover, setCover] = useState(() =>
+    getCachedArticleCover(entry.name, entry.identifier)
+  );
+  const isNear = useNearViewport(ref, cover === undefined);
+
+  useEffect(() => {
+    if (!isNear || cover !== undefined) return;
+    let cancelled = false;
+    loadArticleCover(entry.name, entry.identifier).then((url) => {
+      if (!cancelled) setCover(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isNear, cover, entry.name, entry.identifier]);
+
+  return cover ?? null;
+};
+
+interface ReadingCardProps {
+  entry: RecentlyReadEntry;
+  onOpen: (entry: RecentlyReadEntry) => void;
+  onRemove: (entry: RecentlyReadEntry) => void;
+}
+
+const ReadingCard = ({ entry, onOpen, onRemove }: ReadingCardProps) => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const cover = useEntryCover(cardRef, entry);
+  const progress = entry.progress ?? 0;
+  const title = entry.title || 'Untitled publication';
+
+  return (
+    <HomeCard ref={cardRef} elevation={0}>
+      {cover && <CoverBackdrop src={cover} />}
+      <CardActionArea
+        onClick={() => onOpen(entry)}
+        sx={{ ...cardActionSx, p: 2.5, pr: 5 }}
+      >
+        <Typography
+          variant="subtitle1"
+          fontWeight={700}
+          sx={{
+            lineHeight: 1.35,
+            mb: 0.5,
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            wordBreak: 'break-word',
+          }}
+        >
+          {title}
+        </Typography>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          noWrap
+          sx={{ mb: 2 }}
+        >
+          by {entry.name}
+        </Typography>
+        <LinearProgress
+          variant="determinate"
+          value={Math.min(100, Math.max(0, progress * 100))}
+          aria-label="Reading progress"
+          sx={{ height: 6, borderRadius: 3, mb: 1 }}
+        />
+        <Typography variant="caption" color="text.secondary">
+          {progressLabel(entry.progress)} · Opened{' '}
+          {formatDistanceToNow(entry.ts, { addSuffix: true })}
+        </Typography>
+      </CardActionArea>
+      <Tooltip title="Remove from this list" arrow>
+        <IconButton
+          size="small"
+          aria-label={`Remove "${title}" from Continue reading`}
+          onClick={() => onRemove(entry)}
+          sx={cardCornerActionSx}
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    </HomeCard>
+  );
 };
 
 export const ContinueReadingSection = () => {
@@ -73,64 +151,14 @@ export const ContinueReadingSection = () => {
           gap: 2,
         }}
       >
-        {entries.slice(0, SHOWN_ENTRIES).map((entry) => {
-          const progress = entry.progress ?? 0;
-          return (
-            <ReadingCard
-              key={`${entry.name}/${entry.identifier}`}
-              elevation={0}
-            >
-              <CardActionArea
-                onClick={() => handleOpen(entry)}
-                sx={{ ...cardActionSx, p: 2.5, pr: 5 }}
-              >
-                <Typography
-                  variant="subtitle1"
-                  fontWeight={700}
-                  sx={{
-                    lineHeight: 1.35,
-                    mb: 0.5,
-                    display: '-webkit-box',
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: 'vertical',
-                    overflow: 'hidden',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {entry.title || 'Untitled publication'}
-                </Typography>
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  noWrap
-                  sx={{ mb: 2 }}
-                >
-                  by {entry.name}
-                </Typography>
-                <LinearProgress
-                  variant="determinate"
-                  value={Math.min(100, Math.max(0, progress * 100))}
-                  aria-label="Reading progress"
-                  sx={{ height: 6, borderRadius: 3, mb: 1 }}
-                />
-                <Typography variant="caption" color="text.secondary">
-                  {progressLabel(entry.progress)} · Opened{' '}
-                  {formatDistanceToNow(entry.ts, { addSuffix: true })}
-                </Typography>
-              </CardActionArea>
-              <Tooltip title="Remove from this list" arrow>
-                <IconButton
-                  size="small"
-                  aria-label="Remove from this list"
-                  onClick={() => handleRemove(entry)}
-                  sx={{ position: 'absolute', top: 8, right: 8 }}
-                >
-                  <CloseIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            </ReadingCard>
-          );
-        })}
+        {entries.slice(0, SHOWN_ENTRIES).map((entry) => (
+          <ReadingCard
+            key={`${entry.name}/${entry.identifier}`}
+            entry={entry}
+            onOpen={handleOpen}
+            onRemove={handleRemove}
+          />
+        ))}
       </Box>
     </HomeSection>
   );

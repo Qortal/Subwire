@@ -6,3 +6,11 @@ export const cardActionSx = {
   alignItems: 'stretch',
   justifyContent: 'flex-start',
 } as const;
+
+/** Places a control (remove, delete) in the top right corner of a HomeCard */
+export const cardCornerActionSx = {
+  position: 'absolute',
+  top: 8,
+  right: 8,
+  zIndex: 2,
+} as const;
