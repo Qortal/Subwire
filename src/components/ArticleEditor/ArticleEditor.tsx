@@ -168,9 +168,22 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       pos: number;
       raw: string;
     } | null>(null);
-    // Images a paste left out (remote or file:// pictures).
-    const [droppedImages, setDroppedImages] = useState(0);
+    // Images a paste left out (remote or file:// pictures). A new key
+    // restarts the notice, so a second paste gets its full time.
+    const [dropped, setDropped] = useState({ count: 0, key: 0, open: false });
     const droppedRef = useRef(0);
+    const showDropped = useCallback((count: number, add = false) => {
+      if (count <= 0) return;
+      setDropped((d) => ({
+        count: count + (add && d.open ? d.count : 0),
+        key: d.key + 1,
+        open: true,
+      }));
+    }, []);
+    const closeDropped = useCallback(
+      () => setDropped((d) => ({ ...d, open: false })),
+      []
+    );
 
     const resolve = useCallback(
       (r: string) => propsRef.current.resolveImage(r),
@@ -370,7 +383,7 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
           droppedRef.current = cleaned.droppedImages;
           if (cleaned.droppedImages) {
             window.setTimeout(() => {
-              if (droppedRef.current) setDroppedImages(droppedRef.current);
+              showDropped(droppedRef.current);
               droppedRef.current = 0;
             });
           }
@@ -411,12 +424,12 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
             event.preventDefault();
             droppedRef.current = 0;
             const json = parseSubwireMarkdown(current, text, resolve);
-            const dropped = keepLocalImages(json);
+            const leftOut = keepLocalImages(json);
             current
               .chain()
               .insertContent(json.content || [])
               .run();
-            if (dropped) setDroppedImages(dropped);
+            showDropped(leftOut);
             view.focus();
             return true;
           }
@@ -685,10 +698,11 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
         </Popper>
 
         <Snackbar
-          open={droppedImages > 0}
+          key={dropped.key}
+          open={dropped.open}
           autoHideDuration={12000}
           onClose={(_e, reason) => {
-            if (reason !== 'clickaway') setDroppedImages(0);
+            if (reason !== 'clickaway') closeDropped();
           }}
           anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
           sx={{ bottom: { xs: 88, sm: 96 } }}
@@ -696,10 +710,10 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
           <Alert
             severity="info"
             variant="filled"
-            onClose={() => setDroppedImages(0)}
+            onClose={closeDropped}
             sx={{ maxWidth: 560 }}
           >
-            {droppedImagesNotice(droppedImages)}
+            {droppedImagesNotice(dropped.count)}
           </Alert>
         </Snackbar>
 

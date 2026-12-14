@@ -715,6 +715,7 @@ export function describePastedHtml(html: string): {
 export function droppedImagesNotice(count: number): string {
   const what =
     count === 1 ? "1 image wasn't added" : `${count} images weren't added`;
-  const each = count === 1 ? 'the image' : 'each image';
-  return `${what}: pictures from websites or other documents can't be loaded here. Copy ${each} on its own (right-click, Copy image) and paste it, or insert it with the image button.`;
+  const it = count === 1 ? 'the image' : 'each image';
+  // Phones have no right-click, and Google Docs has no Copy image.
+  return `${what}: pictures copied along with text can't be added that way. Copy ${it} by itself (right-click or long-press, Copy image), or save it and add it with the image button.`;
 }
