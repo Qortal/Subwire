@@ -16,6 +16,7 @@ import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -233,7 +234,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
             sx={{ cursor: 'pointer', '&:hover': { opacity: 0.7 }, mt: 'auto' }}
           >
             <Avatar
-              src={`/arbitrary/THUMBNAIL/${qortalMetadata.name}/qortal_avatar?apiVersion=2`}
+              src={getAvatarUrl(qortalMetadata.name)}
               alt={qortalMetadata.name}
               sx={{ width: 32, height: 32 }}
             >
@@ -289,7 +290,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
       : undefined;
 
   // Get avatar URL
-  const avatarUrl = `/arbitrary/THUMBNAIL/${qortalMetadata.name}/qortal_avatar?apiVersion=2`;
+  const avatarUrl = getAvatarUrl(qortalMetadata.name);
 
   // Get file size from metadata (use first video/audio if multiple)
   const videoFileSize = videosWithMetadata.length > 0 ? videosWithMetadata[0].metadata.fileSize : undefined;
