@@ -35,6 +35,7 @@ import {
   discoverSelectedTabAtom,
 } from '../state/global/discover';
 import { useDiscoverSort } from '../hooks/useDiscoverSort';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { WINDOW_SIZE } from '../hooks/usePublicationWindow';
 import { recentSearchesAtom } from '../state/global/search';
 import {
@@ -207,6 +208,8 @@ const DiscoverSection = () => {
   const [storedTab, setTab] = useAtom(discoverSelectedTabAtom);
   const tab = DISCOVER_TABS[storedTab] ? storedTab : 0;
   const [sort, setSort, hasAccount] = useDiscoverSort();
+  // No account yet while it loads: keep the usual description meanwhile
+  const isAccountLoading = useIsAccountLoading();
   const ids = useRowIds();
   const sortIds = useRowIds();
   // On phones the choices don't fit in a row, so they stack
@@ -259,7 +262,7 @@ const DiscoverSection = () => {
         labelId={sortIds.labelId}
         descriptionId={sortIds.descriptionId}
         description={
-          hasAccount
+          hasAccount || isAccountLoading
             ? `Trending, Most liked and Most commented rank the newest ${WINDOW_SIZE} publications. Discover also remembers the order you used last.`
             : 'Sign in to keep an order for Discover.'
         }

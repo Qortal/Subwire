@@ -566,7 +566,10 @@ export const DiscoverPage = () => {
                 !groupArticleSearchPrefixes ||
                 // Tabs with subscription content wait for the account's groups
                 (selectedTab !== 1 &&
-                  (isAccountLoading || isLoadingGroupOwnerNames))
+                  (isAccountLoading || isLoadingGroupOwnerNames)) ||
+                // The order is kept per account: wait for the account
+                // unless the link names the order
+                (!isDiscoverSort(linkedSort) && isAccountLoading)
               }
               retryAttempts={3}
               listName={listName}
