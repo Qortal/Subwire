@@ -17,6 +17,12 @@ const NO_URLS: string[] = [];
 // or two components showing the same article share the same Blobs.
 const entries = new WeakMap<ArticleImage[], Entry>();
 
+// The article left last keeps its URLs for a while. Text with pictures copied
+// in the reader can then still be pasted on the Write page, whose editor
+// reads a pasted blob: image only while its URL works. Only one is kept.
+const KEEP_LAST_MS = 10 * 60_000;
+let keptLast: { images: ArticleImage[]; entry: Entry } | null = null;
+
 function getEntry(images: ArticleImage[]): Entry {
   let entry = entries.get(images);
   if (!entry) {
@@ -26,10 +32,19 @@ function getEntry(images: ArticleImage[]): Entry {
   return entry;
 }
 
+function free(images: ArticleImage[], entry: Entry) {
+  if (entry.users > 0) return;
+  clearTimeout(entry.revokeTimer);
+  if (keptLast?.entry === entry) keptLast = null;
+  revokeArticleImageUrls(entry.urls);
+  entries.delete(images);
+}
+
 /**
  * Object URLs for an article's inline images, in the order of `images`.
- * They stay valid while a component uses them and are freed after the last
- * one unmounts or moves on to other images.
+ * They stay valid while a component uses them. After the last one unmounts
+ * or moves on to other images, they stay valid until another article is
+ * left or for 10 minutes, then they are freed.
  */
 export function useArticleImageUrls(images?: ArticleImage[] | null): string[] {
   const urls = useMemo(
@@ -49,8 +64,12 @@ export function useArticleImageUrls(images?: ArticleImage[] | null): string[] {
       clearTimeout(entry.revokeTimer);
       entry.revokeTimer = setTimeout(() => {
         if (entry.users > 0) return;
-        revokeArticleImageUrls(entry.urls);
-        entries.delete(images);
+        const previous = keptLast;
+        keptLast = { images, entry };
+        if (previous && previous.entry !== entry) {
+          free(previous.images, previous.entry);
+        }
+        entry.revokeTimer = setTimeout(() => free(images, entry), KEEP_LAST_MS);
       }, 0);
     };
   }, [images]);
