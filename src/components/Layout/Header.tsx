@@ -39,6 +39,10 @@ import {
   userNamesAtom,
   isLoadingUserNamesAtom,
 } from '../../state/global/userNames';
+import {
+  HeaderSearchButton,
+  HeaderSearchField,
+} from '../search/HeaderSearch';
 
 import logoImg from '../../assets/subwirelogo.svg';
 
@@ -355,7 +359,10 @@ export const Header = () => {
           )}
         </Box>
 
+        <HeaderSearchField />
+
         <NavButtons>
+          <HeaderSearchButton />
           {!auth?.address ? (
             <>
               {/* Show authenticate button when not authenticated at all */}
