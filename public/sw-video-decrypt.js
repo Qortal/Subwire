@@ -71,14 +71,36 @@ async function handleEncryptedVideo(request, videoId) {
     }
 
     const start = parseInt(rangeMatch[1], 10);
-    const end = rangeMatch[2]
+    let end = rangeMatch[2]
       ? parseInt(rangeMatch[2], 10)
       : Math.min(start + 5 * 1024 * 1024 - 1, config.totalSize - 1); // 5MB chunks
+
+    const hasTotalSize =
+      Number.isFinite(config.totalSize) && config.totalSize > 0;
+    if (hasTotalSize) {
+      if (start >= config.totalSize) {
+        return new Response('Range not satisfiable', {
+          status: 416,
+          headers: { 'Content-Range': `bytes */${config.totalSize}` },
+        });
+      }
+      end = Math.min(end, config.totalSize - 1);
+    } else if (!Number.isFinite(end)) {
+      end = start + 5 * 1024 * 1024 - 1;
+    }
+    if (end < start) {
+      return new Response('Invalid range header', { status: 416 });
+    }
+
+    // AES-CTR works on 16-byte blocks, so start the fetch on a block
+    // boundary and drop the extra leading bytes after decrypting.
+    const skip = start % 16;
+    const alignedStart = start - skip;
 
     // Fetch encrypted data from the actual resource
     const encryptedResponse = await fetch(config.resourceUrl, {
       headers: {
-        Range: `bytes=${start}-${end}`,
+        Range: `bytes=${alignedStart}-${end}`,
       },
     });
 
@@ -92,16 +114,28 @@ async function handleEncryptedVideo(request, videoId) {
       });
     }
 
-    const encrypted = new Uint8Array(await encryptedResponse.arrayBuffer());
+    let encrypted = new Uint8Array(await encryptedResponse.arrayBuffer());
 
-    // Decrypt the chunk
-    const blockOffset = BigInt(start >> 4);
-    const decrypted = await decryptAesCtrChunk(
+    // A server that ignores Range sends the whole file with status 200
+    if (encryptedResponse.status === 200) {
+      encrypted = encrypted.subarray(alignedStart, end + 1);
+    }
+
+    // Decrypt the chunk (Math.floor, not >> 4, which overflows past 2 GiB)
+    const blockOffset = BigInt(Math.floor(alignedStart / 16));
+    const decryptedBlocks = await decryptAesCtrChunk(
       config.key,
       config.iv,
       blockOffset,
       encrypted
     );
+    const decrypted = decryptedBlocks.subarray(
+      Math.min(skip, decryptedBlocks.length)
+    );
+
+    if (decrypted.length === 0) {
+      return new Response('Range not satisfiable', { status: 416 });
+    }
 
     // Calculate actual end based on what we got
     const actualEnd = start + decrypted.length - 1;
