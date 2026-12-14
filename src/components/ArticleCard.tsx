@@ -7,6 +7,7 @@ import {
   LockOpen as LockOpenIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
 import { QortalMetadata, useGlobal } from 'qapp-core';
 import { formatDistanceToNow } from 'date-fns';
 import { useAtomValue } from 'jotai';
@@ -17,6 +18,7 @@ import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
+import { rememberCoverFromArticle } from '../utils/coverThumbCache';
 
 const StyledCard = styled(Card)(({ theme }) => ({
   display: 'flex',
@@ -184,6 +186,11 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
     audioMedia,
     displayData?.groupId
   );
+
+  // Keep a small cover thumb for search results
+  useEffect(() => {
+    if (data?.coverImage?.src) rememberCoverFromArticle(qortalMetadata, data);
+  }, [qortalMetadata, data]);
 
   // Safety check: if no data, show a minimal card with author info
   if (!data) {
