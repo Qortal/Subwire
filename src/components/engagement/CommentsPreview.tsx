@@ -244,7 +244,8 @@ export function CommentsPreview({
           <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
             {comments.map((item) => (
               <PreviewItem
-                key={item.node.identifier}
+                // Another name can publish under the same identifier.
+                key={`${item.node.name}\n${item.node.identifier}`}
                 item={item}
                 article={article}
                 from={location.pathname}
