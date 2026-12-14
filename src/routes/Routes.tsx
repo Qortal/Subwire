@@ -13,6 +13,7 @@ import {
   ProfilePage,
   SearchPage,
   SettingsPage,
+  WritersPage,
 } from '../pages';
 
 interface CustomWindow extends Window {
@@ -45,6 +46,10 @@ export function Routes() {
               {
                 path: 'search',
                 element: <SearchPage />,
+              },
+              {
+                path: 'writers',
+                element: <WritersPage />,
               },
               {
                 path: 'edit/:name/:identifier',
