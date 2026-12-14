@@ -485,7 +485,6 @@ export const Header = () => {
                     <MenuItem
                       key="current-name"
                       onClick={handleShowNameList}
-                      aria-haspopup="menu"
                       sx={{ gap: 1.5 }}
                     >
                       <Avatar
