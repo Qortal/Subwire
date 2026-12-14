@@ -9,6 +9,8 @@ interface LikeButtonProps {
   /** First lookup still running: shows a spinner and hides the count */
   loading?: boolean;
   disabled?: boolean;
+  /** Shown on hover when disabled, e.g. that only subscribers can like */
+  disabledReason?: string;
   onClick: () => void;
   /** 'hero' sits on the cover image (white), 'bar' on the page background */
   variant: 'hero' | 'bar';
@@ -19,12 +21,15 @@ export const LikeButton = ({
   count,
   loading = false,
   disabled = false,
+  disabledReason,
   onClick,
   variant,
 }: LikeButtonProps) => {
   const isHero = variant === 'hero';
   const isDisabled = disabled || loading;
-  const label = liked ? 'Remove your like' : 'Like this article';
+  const label =
+    (disabled && disabledReason) ||
+    (liked ? 'Remove your like' : 'Like this article');
 
   const icon = loading ? (
     <CircularProgress size={24} sx={isHero ? { color: 'white' } : undefined} />
@@ -58,17 +63,20 @@ export const LikeButton = ({
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: isHero ? 0.5 : 1 }}>
-      <IconButton
-        onClick={onClick}
-        disabled={isDisabled}
-        size={isHero ? 'medium' : 'large'}
-        aria-label="Like"
-        aria-pressed={liked}
-        title={label}
-        sx={isHero ? heroSx : barSx}
-      >
-        {icon}
-      </IconButton>
+      {/* A disabled button gets no hover, so its reason sits on a wrapper */}
+      <Box component="span" title={label} sx={{ display: 'inline-flex' }}>
+        <IconButton
+          onClick={onClick}
+          disabled={isDisabled}
+          size={isHero ? 'medium' : 'large'}
+          aria-label="Like"
+          aria-pressed={liked}
+          aria-description={disabled ? disabledReason : undefined}
+          sx={isHero ? heroSx : barSx}
+        >
+          {icon}
+        </IconButton>
+      </Box>
       {!loading && (
         <Typography
           variant="body2"
