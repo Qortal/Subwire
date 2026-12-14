@@ -28,7 +28,7 @@ import {
   pendingStates as readPendingStates,
   prepareComment,
   prepareOwnerRecord,
-  sendResources,
+  sendResourcesReportingFailures,
   type PendingState,
   type PreparedPublish,
 } from '../utils/tqc1Qdn';
@@ -187,37 +187,56 @@ export function useCommentThread({
     );
   }, [load]);
 
-  /** Shows the rows at once, sends, and takes them back if Hub fails. */
+  /**
+   * Shows the rows at once, sends, and takes back what Hub didn't publish.
+   * The first row is what was asked for, the others go with it: null when
+   * it failed, else the identifiers of the others that failed.
+   */
   const send = useCallback(
-    async (prepared: PreparedPublish, failMessage: string) => {
+    async (
+      prepared: PreparedPublish,
+      failMessage: string
+    ): Promise<Set<string> | null> => {
       const previous = prepared.rows.map((row) =>
         pendingEntry(prepared.S, row.identifier)
       );
+      const takeBack = (row: Tqc1Row, i: number) => {
+        const before = previous[i];
+        if (before) {
+          addPending(prepared.S, before.row, before.state, before.unsure);
+        } else {
+          dropPending(prepared.S, row.identifier);
+        }
+      };
       for (const row of prepared.rows) {
         addPending(prepared.S, row, 'sending');
       }
+      let failed: Set<string>;
       try {
-        await sendResources(prepared.resources);
-        for (const row of prepared.rows) {
-          markPending(prepared.S, row.identifier, 'syncing');
-        }
-        followUp();
-        return true;
+        const answer = await sendResourcesReportingFailures(prepared.resources);
+        failed = new Set(
+          answer.failed.map((resource) => String(resource.identifier))
+        );
       } catch (error) {
-        prepared.rows.forEach((row, i) => {
-          const before = previous[i];
-          if (before) {
-            addPending(prepared.S, before.row, before.state, before.unsure);
-          } else {
-            dropPending(prepared.S, row.identifier);
-          }
-        });
+        prepared.rows.forEach(takeBack);
         if (!wasDeclined(error)) {
           console.error(failMessage, error);
           showError(errorText(error) || failMessage);
         }
-        return false;
+        return null;
       }
+      // Hub published some and not others: what went out shows.
+      prepared.rows.forEach((row, i) => {
+        if (failed.has(row.identifier)) takeBack(row, i);
+        else markPending(prepared.S, row.identifier, 'syncing');
+      });
+      if (failed.size < prepared.rows.length) followUp();
+      if (failed.has(prepared.rows[0]?.identifier)) {
+        console.error(failMessage, [...failed]);
+        showError(failMessage);
+        return null;
+      }
+      return failed;
     },
     [followUp]
   );
@@ -244,7 +263,13 @@ export function useCommentThread({
           tags: hashtagsOf(text),
           hasSubjectRecord,
         });
-        return await send(prepared, 'Your comment could not be published.');
+        // The comment out without its subject record is published all
+        // the same: no error.
+        const failed = await send(
+          prepared,
+          'Your comment could not be published.'
+        );
+        return failed !== null;
       } catch (error) {
         console.error(error);
         showError('Your comment could not be published.');
@@ -265,7 +290,9 @@ export function useCommentThread({
           mentions: mentionsOf(text),
           tags: hashtagsOf(text),
         });
-        return await send(prepared, 'Your changes could not be saved.');
+        return (
+          (await send(prepared, 'Your changes could not be saved.')) !== null
+        );
       } catch (error) {
         console.error(error);
         showError(errorText(error) || 'Your changes could not be saved.');
@@ -284,7 +311,9 @@ export function useCommentThread({
           identifier: node.identifier,
           created: node.created,
         });
-        return await send(prepared, 'The comment could not be deleted.');
+        return (
+          (await send(prepared, 'The comment could not be deleted.')) !== null
+        );
       } catch (error) {
         console.error(error);
         showError('The comment could not be deleted.');
@@ -314,7 +343,9 @@ export function useCommentThread({
           locked: next.locked,
           created: existing?.created ?? null,
         });
-        return await send(prepared, 'Your change could not be saved.');
+        return (
+          (await send(prepared, 'Your change could not be saved.')) !== null
+        );
       } catch (error) {
         console.error(error);
         showError('Your change could not be saved.');
