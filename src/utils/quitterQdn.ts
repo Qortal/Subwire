@@ -5,6 +5,7 @@ import {
   SERVICE_DOCUMENT,
   useTestIdentifiers,
 } from '../constants/qdn';
+import { articleLink } from './appLinks';
 import { compressImage, fileToBase64 } from './articleQdn';
 
 const quitterAppName = useTestIdentifiers ? 'test-social-2-dev2' : 'quitter';
@@ -33,7 +34,7 @@ export function buildQuitterArticleShareText(params: {
   identifier: string;
 }): string {
   const title = (params.title || '').trim();
-  const articleUrl = `qortal://APP/${useTestIdentifiers ? 'a-test-2' : 'Subwire'}/article/${encodeURIComponent(params.authorName)}/${encodeURIComponent(params.identifier)}`;
+  const articleUrl = articleLink(params.authorName, params.identifier);
 
   const base = `New publication: ${title}`;
   return `${base}\n\n${articleUrl}`.trim();

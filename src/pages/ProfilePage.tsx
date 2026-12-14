@@ -40,6 +40,7 @@ import {
 } from '../utils/articleQdn';
 import { ArticleCard } from '../components/ArticleCard';
 import { copyToClipboard } from '../utils/clipboard';
+import { authorLink } from '../utils/appLinks';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import { useGroupDetails } from '../hooks/useGroupDetails';
 import { EditProfileModal } from '../components/EditProfileModal';
@@ -268,8 +269,7 @@ export const ProfilePage = () => {
         showError('Failed to copy link. Please try again. Missing user name.');
         return;
       }
-      const profileUrl = `qortal://APP/${useTestIdentifiers ? 'a-test-2' : 'Subwire'}/author/${encodeURIComponent(name)}`;
-      await copyToClipboard(profileUrl);
+      await copyToClipboard(authorLink(name));
       showSuccess('Profile link copied to clipboard!');
     } catch (error) {
       console.error('Error copying to clipboard:', error);
