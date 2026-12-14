@@ -1,0 +1,647 @@
+/**
+ * Tips: QORT a reader sends an article's author, tied to the article by a
+ * small public record, so everyone can see who supported it and how much.
+ *
+ * A PAYMENT carries no reference to an article, so after the payment the
+ * tipper publishes a DOCUMENT under their own name:
+ *   identifier  h('tip') + h(<article identifier>) + 8 random characters
+ *   title       tip
+ *   description ~sig<payment signature>~,~p<article identifier>~,~to<author>~,~a<amount>~
+ *   body        base64 JSON {signature, article, author, amount, timestamp}
+ * where h() is the same salted 14-character hash the like identifiers use.
+ * One prefix search with metadata finds every tip on an article.
+ *
+ * A record counts only once its payment checks out on chain: a PAYMENT of
+ * the stated amount from the address that owns the publishing name to the
+ * address that owns the author's name. A payment counts once, for its
+ * earliest record that checks out.
+ */
+import { EnumCollisionStrength } from 'qapp-core';
+
+declare const qortalRequest: (
+  params: Record<string, unknown>
+) => Promise<unknown>;
+
+export type HashFn = (value: string) => Promise<string | null | undefined>;
+
+/** The hash function the like identifiers use, from qapp-core. */
+export const tipHashFn = (identifierOperations: {
+  hashString: (
+    value: string,
+    strength: EnumCollisionStrength
+  ) => Promise<string>;
+}): HashFn => {
+  return (value: string) =>
+    identifierOperations.hashString(value, EnumCollisionStrength.HIGH);
+};
+
+const RANDOM_CHARS = 8;
+const MAX_ROWS = 100;
+const MAX_DECIMALS = 8;
+const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{40,100}$/;
+const AMOUNT = /^\d+(\.\d{1,8})?$/;
+/** A deleted resource is republished as "RA==", which Core reports as 32. */
+const DELETED_SIZE = 32;
+const OWNER_TTL_MS = 10 * 60 * 1000;
+const ARTICLE_TTL_MS = 3 * 60 * 1000;
+/** A payment not found yet may still be on its way into a block. */
+const MISSING_PAYMENT_RETRY_MS = 60 * 1000;
+/** A record may come a while after its payment (a retry), never long before. */
+const PAYMENT_BEFORE_RECORD_MS = 24 * 60 * 60 * 1000;
+const PAYMENT_AFTER_RECORD_MS = 10 * 60 * 1000;
+
+/** One tip as its record describes it. */
+export interface TipRecord {
+  /** Who sent it. */
+  name: string;
+  /** The record's identifier ('' for your own before it is published). */
+  identifier: string;
+  article: string;
+  /** The article's author, who was paid. */
+  author: string;
+  /** The payment's signature ('' for your own while it is looked up). */
+  signature: string;
+  amount: number;
+  created: number;
+}
+
+/** Your own tip from this session, shown before others can see it. */
+export interface OwnTip extends TipRecord {
+  /** A local key, stable while the signature and identifier change. */
+  key: string;
+  /**
+   * recording: the record is being published.
+   * recorded: the record is out; it shows to others once Core indexes it.
+   * unrecorded: the payment went through but the record did not.
+   */
+  status: 'recording' | 'recorded' | 'unrecorded';
+}
+
+/** Everything one person tipped an article, under one avatar. */
+export interface Tipper {
+  name: string;
+  /** QORT in all. */
+  total: number;
+  count: number;
+  /** When their newest tip was sent. */
+  latest: number;
+  /** At least one of their tips is your own and not seen by others yet. */
+  pending: boolean;
+}
+
+export type TipRow = {
+  name?: string;
+  identifier?: string;
+  created?: number;
+  updated?: number;
+  size?: number;
+  metadata?: { title?: string; description?: string } | null;
+};
+
+// --- Amounts ------------------------------------------------------------------
+
+/** Plain decimal text with up to 8 decimals, never exponent notation. */
+export const tipAmountText = (amount: number): string =>
+  amount.toFixed(MAX_DECIMALS).replace(/\.?0+$/, '');
+
+const toUnits = (amount: number | string): number =>
+  Math.round(Number(amount) * 10 ** MAX_DECIMALS);
+
+/** For display: grouped, with up to 8 decimals. */
+export const formatQort = (amount: number): string =>
+  amount.toLocaleString('en-US', { maximumFractionDigits: MAX_DECIMALS });
+
+// --- Identifiers and records --------------------------------------------------
+
+/** Where every tip record on one article starts. */
+export async function articleTipPrefix(
+  hash: HashFn,
+  article: string
+): Promise<string | null> {
+  const [tipHash, articleHash] = await Promise.all([
+    hash('tip'),
+    hash(article),
+  ]);
+  return tipHash && articleHash ? tipHash + articleHash : null;
+}
+
+export function tipDescription(input: {
+  signature: string;
+  article: string;
+  author: string;
+  amount: number;
+}): string {
+  return [
+    `~sig${input.signature}~`,
+    `~p${input.article}~`,
+    `~to${input.author}~`,
+    `~a${tipAmountText(input.amount)}~`,
+  ].join(',');
+}
+
+function marker(description: string, key: string): string {
+  const match = description.match(new RegExp(`(?:^|,)~${key}([^~]*)~(?=,|$)`));
+  return match ? match[1].trim() : '';
+}
+
+/** A search row as a tip record, or null when it isn't a whole one. */
+export function parseTipRow(row: TipRow, prefix: string): TipRecord | null {
+  const name = row?.name?.trim();
+  const identifier = row?.identifier?.trim();
+  const description = row?.metadata?.description || '';
+  if (!name || !identifier || !description) return null;
+  if (row.size === DELETED_SIZE) return null;
+  if (
+    !identifier.startsWith(prefix) ||
+    identifier.length !== prefix.length + RANDOM_CHARS
+  ) {
+    return null;
+  }
+  const signature = marker(description, 'sig');
+  const article = marker(description, 'p');
+  const author = marker(description, 'to');
+  const amountText = marker(description, 'a');
+  if (!SIGNATURE.test(signature) || !article || !author) return null;
+  if (!AMOUNT.test(amountText)) return null;
+  const amount = Number(amountText);
+  if (!(amount > 0)) return null;
+  // A tip to yourself would be paying yourself.
+  if (author.toLowerCase() === name.toLowerCase()) return null;
+  return {
+    name,
+    identifier,
+    article,
+    author,
+    signature,
+    amount,
+    created: row.created || row.updated || 0,
+  };
+}
+
+function jsonToBase64(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+function randomId(length: number): string {
+  const chars =
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => chars[byte % chars.length]).join('');
+}
+
+// --- Chain lookups ------------------------------------------------------------
+
+type PaymentTx = {
+  type?: string;
+  signature?: string;
+  recipient?: string;
+  creatorAddress?: string;
+  amount?: string | number;
+  timestamp?: number;
+};
+
+const owners = new Map<
+  string,
+  { at: number; address: Promise<string | null> }
+>();
+const payments = new Map<string, Promise<PaymentTx | null>>();
+
+async function fetchOwner(name: string): Promise<string | null> {
+  const response = await fetch(`/names/${encodeURIComponent(name)}`);
+  if (!response.ok) return null;
+  const data = (await response.json()) as { owner?: unknown };
+  return typeof data.owner === 'string' ? data.owner : null;
+}
+
+/** The address that owns a name, or null when it has none. Cached. */
+export function nameOwner(name: string): Promise<string | null> {
+  const key = name.trim().toLowerCase();
+  const hit = owners.get(key);
+  if (hit && Date.now() - hit.at < OWNER_TTL_MS) return hit.address;
+  const address = fetchOwner(name).catch(() => null);
+  owners.set(key, { at: Date.now(), address });
+  void address.then((value) => {
+    if (!value && owners.get(key)?.address === address) owners.delete(key);
+  });
+  return address;
+}
+
+function fetchPayment(signature: string): Promise<PaymentTx | null> {
+  const hit = payments.get(signature);
+  if (hit) return hit;
+  const payment = (async () => {
+    const response = await fetch(
+      `/transactions/signature/${encodeURIComponent(signature)}`
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as PaymentTx;
+  })().catch(() => null);
+  payments.set(signature, payment);
+  // A transaction is final once found. One not found yet is asked again later.
+  void payment.then((tx) => {
+    if (tx) return;
+    setTimeout(() => {
+      if (payments.get(signature) === payment) payments.delete(signature);
+    }, MISSING_PAYMENT_RETRY_MS);
+  });
+  return payment;
+}
+
+/** Whether a payment backs a tip record. */
+export function paymentMatches(
+  tx: PaymentTx | null,
+  record: Pick<TipRecord, 'amount' | 'created'>,
+  sender: string | null,
+  recipient: string | null
+): boolean {
+  if (!tx || tx.type !== 'PAYMENT' || !sender || !recipient) return false;
+  if (tx.creatorAddress !== sender || tx.recipient !== recipient) return false;
+  if (sender === recipient) return false;
+  if (tx.amount == null || toUnits(tx.amount) !== toUnits(record.amount)) {
+    return false;
+  }
+  if (typeof tx.timestamp === 'number' && record.created > 0) {
+    const lead = record.created - tx.timestamp;
+    if (lead > PAYMENT_BEFORE_RECORD_MS || lead < -PAYMENT_AFTER_RECORD_MS) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** A few at a time, so a busy article doesn't flood the node. */
+async function mapPool<T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await mapper(items[index]);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, () => worker())
+  );
+  return results;
+}
+
+/**
+ * The records whose payments check out. A payment counts once, for its
+ * earliest valid record, so a record copying someone else's signature can
+ * neither count twice nor push the real one out.
+ */
+export async function verifyTips(records: TipRecord[]): Promise<TipRecord[]> {
+  const sorted = [...records].sort((a, b) => a.created - b.created);
+  // Lookups are cached per signature and name, so copies cost nothing extra.
+  const checks = await mapPool(sorted, 4, async (record) => {
+    const [tx, sender, recipient] = await Promise.all([
+      fetchPayment(record.signature),
+      nameOwner(record.name),
+      nameOwner(record.author),
+    ]);
+    return paymentMatches(tx, record, sender, recipient);
+  });
+  const bySignature = new Map<string, TipRecord>();
+  sorted.forEach((record, index) => {
+    if (checks[index] && !bySignature.has(record.signature)) {
+      bySignature.set(record.signature, record);
+    }
+  });
+  return [...bySignature.values()];
+}
+
+/**
+ * The signature of a payment just sent, when Hub didn't hand it back: the
+ * newest PAYMENT from the sender to the recipient with this amount, made
+ * after `since`.
+ */
+export async function findPaymentSignature(input: {
+  sender: string;
+  recipient: string;
+  amount: number;
+  since: number;
+}): Promise<string | null> {
+  const query = new URLSearchParams({
+    txType: 'PAYMENT',
+    address: input.sender,
+    confirmationStatus: 'BOTH',
+    reverse: 'true',
+    limit: '10',
+  });
+  try {
+    const response = await fetch(`/transactions/search?${query}`);
+    if (!response.ok) return null;
+    const list = (await response.json()) as PaymentTx[];
+    if (!Array.isArray(list)) return null;
+    const match = list.find(
+      (tx) =>
+        tx.type === 'PAYMENT' &&
+        tx.creatorAddress === input.sender &&
+        tx.recipient === input.recipient &&
+        tx.amount != null &&
+        toUnits(tx.amount) === toUnits(input.amount) &&
+        // Allow for a clock that runs a little ahead of the node's.
+        (tx.timestamp ?? 0) >= input.since - 2 * 60 * 1000 &&
+        typeof tx.signature === 'string' &&
+        SIGNATURE.test(tx.signature)
+    );
+    return match?.signature ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The signature in what SEND_COIN resolved with, if it has one. */
+export function signatureFromSendResult(result: unknown): string | null {
+  if (result && typeof result === 'object' && 'signature' in result) {
+    const { signature } = result as { signature?: unknown };
+    if (typeof signature === 'string' && SIGNATURE.test(signature)) {
+      return signature;
+    }
+  }
+  return null;
+}
+
+/**
+ * Hub hands Core's answer back as it is, so a payment Core refused can
+ * resolve with {error, message} rather than reject.
+ */
+export function sendResultError(result: unknown): unknown {
+  if (
+    result &&
+    typeof result === 'object' &&
+    'error' in result &&
+    (result as { error?: unknown }).error != null &&
+    !signatureFromSendResult(result)
+  ) {
+    return result;
+  }
+  return null;
+}
+
+// --- Loading an article's tips ------------------------------------------------
+
+const articleLoads = new Map<
+  string,
+  { at: number; records: Promise<TipRecord[]> }
+>();
+const settled = new Map<string, TipRecord[]>();
+
+const articleKey = (article: string, author: string) =>
+  `${author.toLowerCase()}\n${article}`;
+
+/** What was last found for an article, to show at once while it loads again. */
+export function peekArticleTips(
+  article: string,
+  author: string
+): TipRecord[] | undefined {
+  return settled.get(articleKey(article, author));
+}
+
+/** The tips on one article whose payments check out. Cached for a while. */
+export function loadArticleTips(
+  article: string,
+  author: string,
+  hash: HashFn
+): Promise<TipRecord[]> {
+  const key = articleKey(article, author);
+  const hit = articleLoads.get(key);
+  if (hit && Date.now() - hit.at < ARTICLE_TTL_MS) return hit.records;
+  const records = (async () => {
+    const prefix = await articleTipPrefix(hash, article);
+    if (!prefix) return [];
+    const rows = (await qortalRequest({
+      action: 'SEARCH_QDN_RESOURCES',
+      service: 'DOCUMENT',
+      identifier: prefix,
+      prefix: true,
+      includeMetadata: true,
+      mode: 'ALL',
+      reverse: true,
+      excludeBlocked: true,
+      limit: MAX_ROWS,
+    })) as TipRow[] | null;
+    const authorKey = author.toLowerCase();
+    const parsed = (Array.isArray(rows) ? rows : [])
+      .map((row) => parseTipRow(row, prefix))
+      .filter(
+        (record): record is TipRecord =>
+          !!record &&
+          record.article === article &&
+          record.author.toLowerCase() === authorKey
+      );
+    const verified = await verifyTips(parsed);
+    settled.set(key, verified);
+    return verified;
+  })();
+  articleLoads.set(key, { at: Date.now(), records });
+  records.catch(() => {
+    if (articleLoads.get(key)?.records === records) articleLoads.delete(key);
+  });
+  return records;
+}
+
+/** Search again next time, e.g. after publishing a record. */
+export function forgetArticleTips(article: string, author: string) {
+  articleLoads.delete(articleKey(article, author));
+}
+
+// --- Grouping -----------------------------------------------------------------
+
+/** Checked tips plus your own, without counting one payment twice. */
+export function mergeTips(
+  remote: TipRecord[],
+  own: OwnTip[] | undefined
+): { records: TipRecord[]; pending: Set<TipRecord> } {
+  const pending = new Set<TipRecord>();
+  if (!own?.length) return { records: remote, pending };
+  const seen = new Set(remote.map((record) => record.signature));
+  const extra = own.filter((tip) => !tip.signature || !seen.has(tip.signature));
+  extra.forEach((tip) => pending.add(tip));
+  return { records: [...remote, ...extra], pending };
+}
+
+/** One entry per person, the most recent tipper first. */
+export function groupTippers(
+  records: TipRecord[],
+  pending: Set<TipRecord>
+): Tipper[] {
+  const byName = new Map<string, Tipper>();
+  for (const record of records) {
+    const key = record.name.toLowerCase();
+    const tipper = byName.get(key);
+    if (tipper) {
+      tipper.total += record.amount;
+      tipper.count += 1;
+      tipper.pending ||= pending.has(record);
+      if (record.created > tipper.latest) tipper.latest = record.created;
+    } else {
+      byName.set(key, {
+        name: record.name,
+        total: record.amount,
+        count: 1,
+        latest: record.created,
+        pending: pending.has(record),
+      });
+    }
+  }
+  for (const tipper of byName.values()) {
+    // Add in whole units so 0.1 + 0.2 shows as 0.3.
+    tipper.total = toUnits(tipper.total) / 10 ** MAX_DECIMALS;
+  }
+  return [...byName.values()].sort((a, b) => b.latest - a.latest);
+}
+
+// --- Your own tips ------------------------------------------------------------
+
+const ownTips = new Map<string, OwnTip[]>();
+const listeners = new Set<() => void>();
+const EMPTY: OwnTip[] = [];
+
+export function subscribeOwnTips(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function getOwnTips(article: string): OwnTip[] {
+  return ownTips.get(article) ?? EMPTY;
+}
+
+function setOwnTip(tip: OwnTip) {
+  const list = ownTips.get(tip.article) ?? [];
+  const index = list.findIndex((item) => item.key === tip.key);
+  const next =
+    index === -1
+      ? [...list, tip]
+      : list.map((item, i) => (i === index ? tip : item));
+  ownTips.set(tip.article, next);
+  listeners.forEach((listener) => listener());
+}
+
+async function publishTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
+  const prefix = await articleTipPrefix(hash, tip.article);
+  if (!prefix) throw new Error('Could not name the tip record.');
+  const identifier = prefix + randomId(RANDOM_CHARS);
+  const timestamp = Date.now();
+  await qortalRequest({
+    action: 'PUBLISH_QDN_RESOURCE',
+    service: 'DOCUMENT',
+    name: tip.name,
+    identifier,
+    title: 'tip',
+    description: tipDescription(tip),
+    data64: jsonToBase64({
+      signature: tip.signature,
+      article: tip.article,
+      author: tip.author,
+      amount: tip.amount,
+      timestamp,
+    }),
+  });
+  return { ...tip, identifier, created: timestamp, status: 'recorded' };
+}
+
+/**
+ * Publish the record for a tip whose payment went through. Never pays: on
+ * a retry it only looks the payment up again and publishes the record.
+ * Resolves with the tip's new state; the store is updated as it goes.
+ */
+async function recordTip(
+  tip: OwnTip,
+  context: { sender: string; recipient: string; since: number },
+  hash: HashFn
+): Promise<OwnTip> {
+  let current: OwnTip = { ...tip, status: 'recording' };
+  setOwnTip(current);
+  try {
+    if (!current.signature) {
+      // Core may need a moment before a new payment shows in a search.
+      for (let attempt = 0; attempt < 3 && !current.signature; attempt += 1) {
+        if (attempt > 0) await new Promise((r) => setTimeout(r, 2000));
+        const signature = await findPaymentSignature({
+          sender: context.sender,
+          recipient: context.recipient,
+          amount: current.amount,
+          since: context.since,
+        });
+        if (signature) current = { ...current, signature };
+      }
+      if (!current.signature) throw new Error('payment-not-found');
+      setOwnTip(current);
+    }
+    current = await publishTipRecord(current, hash);
+    setOwnTip(current);
+    forgetArticleTips(current.article, current.author);
+  } catch (error) {
+    current = { ...current, status: 'unrecorded' };
+    setOwnTip(current);
+    throw error;
+  }
+  return current;
+}
+
+const retryContext = new Map<
+  string,
+  { sender: string; recipient: string; since: number }
+>();
+
+/** After a successful payment: show it at once, then publish its record. */
+export function startTipRecord(
+  input: {
+    name: string;
+    article: string;
+    author: string;
+    amount: number;
+    signature: string | null;
+    sender: string;
+    recipient: string;
+    since: number;
+  },
+  hash: HashFn
+): Promise<OwnTip> {
+  const tip: OwnTip = {
+    key: `${input.since}-${randomId(6)}`,
+    name: input.name,
+    identifier: '',
+    article: input.article,
+    author: input.author,
+    signature: input.signature ?? '',
+    amount: input.amount,
+    created: Date.now(),
+    status: 'recording',
+  };
+  const context = {
+    sender: input.sender,
+    recipient: input.recipient,
+    since: input.since,
+  };
+  retryContext.set(tip.key, context);
+  return recordTip(tip, context, hash);
+}
+
+/** Try the record again for a tip already paid. No second payment. */
+export function retryTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
+  const context = retryContext.get(tip.key);
+  if (!context) return Promise.reject(new Error('Unknown tip'));
+  const latest = getOwnTips(tip.article).find((item) => item.key === tip.key);
+  // Already on its way or out: don't publish a second record.
+  if (latest && latest.status !== 'unrecorded') return Promise.resolve(latest);
+  return recordTip(tip, context, hash);
+}
+
+/** Why a record failed, in words for the reader. */
+export function tipRecordErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message === 'payment-not-found') {
+    return "Your payment isn't on the network yet. Try again in a minute.";
+  }
+  return "Your tip was sent, but it isn't shown on the article yet. You can try again at the end of the article.";
+}

@@ -953,7 +953,11 @@ export const ArticlePage = () => {
                   <FavoriteBorder />
                 )}
               </IconButton>
-              <TipAuthorButton name={name} appearance="hero-icon" />
+              <TipAuthorButton
+                name={name}
+                articleIdentifier={identifier}
+                appearance="hero-icon"
+              />
               <IconButton
                 onClick={handleShare}
                 sx={{
@@ -1215,7 +1219,7 @@ export const ArticlePage = () => {
                   {likeCount}
                 </Typography>
               </Box>
-              <TipAuthorButton name={name} />
+              <TipAuthorButton name={name} articleIdentifier={identifier} />
             </ActionBar>
 
             {/* Comments Section */}
