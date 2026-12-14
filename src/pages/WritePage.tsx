@@ -400,6 +400,9 @@ export const WritePage = () => {
   const [videoMetadata, setVideoMetadata] = useState<VideoMetadata | null>(
     null
   );
+  // Whether videoMetadata came from the full Q-Tube form (not the cover-only one)
+  const [videoMetadataIsPublic, setVideoMetadataIsPublic] = useState(false);
+  const hasPublicVideoMetadata = !!videoMetadata && videoMetadataIsPublic;
   const [showMetadataDialog, setShowMetadataDialog] = useState(false);
   const contentRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -512,27 +515,10 @@ export const WritePage = () => {
       setEncryptMetadata(false);
     }
 
-    // Handle video metadata based on encryption mode
-    if (mediaFile?.type === 'video') {
-      if (checked) {
-        // Switching TO encrypted mode - auto-generate minimal metadata
-
-        const nameWithoutExt = mediaFile.file.name.replace(/\.[^/.]+$/, '');
-        setVideoMetadata({
-          title: nameWithoutExt,
-          description: '',
-          category: 1, // Default category
-          duration: undefined,
-          videoImage: undefined,
-          extracts: [],
-          subcategory: undefined,
-        });
-      } else {
-        // Switching TO public mode - prompt for video metadata if not already set
-        if (!videoMetadata) {
-          setShowMetadataDialog(true);
-        }
-      }
+    // Keep the user's video metadata as it is. Switching to public needs the
+    // full Q-Tube details, so ask for them if only a cover was picked.
+    if (mediaFile?.type === 'video' && !checked && !hasPublicVideoMetadata) {
+      setShowMetadataDialog(true);
     }
   };
 
@@ -689,7 +675,7 @@ export const WritePage = () => {
       type === 'episode' &&
       mediaFile?.type === 'video' &&
       !isEncrypted &&
-      !videoMetadata
+      !hasPublicVideoMetadata
     ) {
       showError('Please add metadata for your video');
       return false;
@@ -720,6 +706,8 @@ export const WritePage = () => {
 
   const handleConfirmPublish = async () => {
     setPublishOptionsOpen(false);
+    // The options dialog can switch to public, so check again
+    if (!validatePublish()) return;
 
     if (!auth?.name || !identifierOperations) return;
 
@@ -737,7 +725,7 @@ export const WritePage = () => {
             type: mediaFile.type,
             file: mediaFile.file,
             // Include videoMetadata for ALL videos (encrypted and public)
-            // Encrypted videos use auto-generated minimal metadata
+            // Encrypted videos fall back to the filename when there is no title
             videoMetadata:
               mediaFile.type === 'video'
                 ? videoMetadata || undefined
@@ -1032,11 +1020,12 @@ export const WritePage = () => {
 
   const handleSaveMetadata = (metadata: VideoMetadata) => {
     setVideoMetadata(metadata);
+    setVideoMetadataIsPublic(!isEncrypted);
   };
 
   const handleCloseMetadataDialog = (saved: boolean) => {
-    // If cancelled (not saved), remove the video file
-    if (!saved && mediaFile?.type === 'video') {
+    // If cancelled before any metadata was saved, remove the video file
+    if (!saved && mediaFile?.type === 'video' && !videoMetadata) {
       setMediaFile(null);
     }
     setShowMetadataDialog(false);
@@ -1413,7 +1402,7 @@ export const WritePage = () => {
                         </Typography>
                         {mediaFile.type === 'video' &&
                           !isEncrypted &&
-                          !videoMetadata && (
+                          !hasPublicVideoMetadata && (
                             <Button
                               size="small"
                               variant="outlined"
@@ -1437,7 +1426,7 @@ export const WritePage = () => {
                             }}
                           />
                         )}
-                        {videoMetadata && !isEncrypted && (
+                        {hasPublicVideoMetadata && !isEncrypted && (
                           <Chip
                             label="Metadata Added"
                             color="success"
