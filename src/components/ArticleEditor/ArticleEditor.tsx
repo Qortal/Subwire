@@ -37,7 +37,7 @@ import {
   toSubwireMarkdown,
 } from './markdown';
 import type { ImageStore } from './imageStore';
-import { cleanPastedHtml } from './pasteHtml';
+import { cleanPastedHtml, describePastedHtml } from './pasteHtml';
 import { EditorToolbar } from './EditorToolbar';
 import { LinkDialog } from './LinkDialog';
 import { editorContentStyles } from './editorStyles';
@@ -155,29 +155,32 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
 
     // ---- images -----------------------------------------------------------
     // All the images go in with one change, so one undo takes them out.
-    const insertFiles = useCallback(async (files: File[], at?: number) => {
-      const nodes: JSONContent[] = [];
-      for (const file of files) {
-        try {
-          const added = await propsRef.current.imageStore.add(file);
-          nodes.push({
-            type: 'image',
-            attrs: { src: added.url, ref: added.ref, alt: added.name },
-          });
-        } catch (error) {
-          console.error('Error adding image:', error);
-          showError(`Could not add ${file.name || 'the image'}`);
+    const insertFiles = useCallback(
+      async (files: File[], at?: number, alt?: string) => {
+        const nodes: JSONContent[] = [];
+        for (const file of files) {
+          try {
+            const added = await propsRef.current.imageStore.add(file);
+            nodes.push({
+              type: 'image',
+              attrs: { src: added.url, ref: added.ref, alt: alt || added.name },
+            });
+          } catch (error) {
+            console.error('Error adding image:', error);
+            showError(`Could not add ${file.name || 'the image'}`);
+          }
         }
-      }
-      const editor = editorRef.current;
-      if (!editor || editor.isDestroyed || !nodes.length) return;
-      if (typeof at === 'number') {
-        const pos = Math.min(at, editor.state.doc.content.size);
-        editor.chain().insertContentAt(pos, nodes).run();
-      } else {
-        editor.chain().focus().insertContent(nodes).run();
-      }
-    }, []);
+        const editor = editorRef.current;
+        if (!editor || editor.isDestroyed || !nodes.length) return;
+        if (typeof at === 'number') {
+          const pos = Math.min(at, editor.state.doc.content.size);
+          editor.chain().insertContentAt(pos, nodes).run();
+        } else {
+          editor.chain().focus().insertContent(nodes).run();
+        }
+      },
+      []
+    );
 
     // Images pasted as HTML arrive as data: URLs; move them into the store
     // so they publish like any other inserted image.
@@ -307,17 +310,27 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
         transformPastedHTML: (html: string) => cleanPastedHtml(html).html,
         handlePaste: (view: EditorView, event: ClipboardEvent) => {
           const data = event.clipboardData;
-          const files = imageFiles(data?.files);
-          if (files.length) {
+          const current = editorRef.current;
+          if (!data || !current) return false;
+          const html = data.getData('text/html');
+          const pasted = describePastedHtml(html);
+          // An image file wins unless the HTML holds text: Word and Excel
+          // add a picture of the copied text, which is not what was meant.
+          const files = imageFiles(data.files);
+          if (files.length && !pasted.hasText) {
             event.preventDefault();
-            void insertFiles(files);
+            const alt =
+              files.length === 1 && pasted.images.length === 1
+                ? pasted.images[0].alt
+                : undefined;
+            void insertFiles(files, undefined, alt);
             return true;
           }
-          const current = editorRef.current;
-          const text = data?.getData('text/plain') || '';
+          // Markdown as plain text, or from a code editor (VS Code copies
+          // HTML of coloured spans).
+          const text = data.getData('text/plain');
           if (
-            current &&
-            !data?.types.includes('text/html') &&
+            pasted.plainMarkup &&
             !current.isActive('codeBlock') &&
             looksLikeMarkdown(text)
           ) {

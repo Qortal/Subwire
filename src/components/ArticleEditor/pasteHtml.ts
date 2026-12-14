@@ -518,3 +518,26 @@ export function cleanPastedHtml(html: string): CleanedPaste {
   removeEmptyLines(doc);
   return { html: doc.body.innerHTML, droppedImages };
 }
+
+/** What pasted HTML holds, to choose between it, files and Markdown. */
+export function describePastedHtml(html: string): {
+  hasText: boolean;
+  /** Only divs, spans and line breaks: a code editor or plain text. */
+  plainMarkup: boolean;
+  images: { alt: string }[];
+} {
+  if (!html) return { hasText: false, plainMarkup: true, images: [] };
+  const doc = parse(html);
+  removeJunk(doc);
+  const hasText = !!(doc.body.textContent || '').replace(
+    /[\s\u00A0\u200B\uFEFF]/g,
+    ''
+  );
+  const plainMarkup = Array.from(doc.body.querySelectorAll('*')).every((el) =>
+    ['DIV', 'SPAN', 'BR', 'FONT'].includes(el.tagName)
+  );
+  const images = Array.from(doc.body.querySelectorAll('img')).map((img) => ({
+    alt: (img.getAttribute('alt') || '').trim(),
+  }));
+  return { hasText, plainMarkup, images };
+}
