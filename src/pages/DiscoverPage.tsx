@@ -35,7 +35,8 @@ import {
   mySubscriptionGroupsAtom,
 } from '../state/global/profile';
 import { ArticleCard } from '../components/ArticleCard';
-import { LoaderState, LoaderItem } from '../components/LoaderState';
+import { LoaderItem } from '../components/LoaderState';
+import { DiscoverEmptyState } from '../components/DiscoverEmptyState';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import {
   ENTITY_ROOT,
@@ -334,16 +335,25 @@ export const DiscoverPage = () => {
     return <LoaderItem />;
   }, []);
 
-  const loaderList = useCallback((status: LoaderListStatus) => {
-    return (
-      <LoaderState
-        status={status}
-        emptyIcon="📝"
-        emptyTitle="No articles yet"
-        emptyMessage="Be the first to publish an article!"
-      />
-    );
-  }, []);
+  const hasSubscriptions = !!memberGroups && memberGroups.size > 0;
+  const loaderList = useCallback(
+    (status: LoaderListStatus) => {
+      return (
+        <DiscoverEmptyState
+          status={status}
+          searchQuery={searchQuery}
+          selectedTab={selectedTab}
+          hasSubscriptions={hasSubscriptions}
+          onClearSearch={() => {
+            setSearchInput('');
+            setSearchQuery('');
+          }}
+          onShowAll={() => setSelectedTab(0)}
+        />
+      );
+    },
+    [searchQuery, selectedTab, hasSubscriptions, setSelectedTab]
+  );
 
   const listItem = useCallback(
     (item: { qortalMetadata: QortalMetadata; data: any }, _index: number) => {
@@ -497,6 +507,7 @@ export const DiscoverPage = () => {
   ]);
   // Get tab title for display
   const getTabTitle = () => {
+    if (searchQuery) return `Results for “${searchQuery}”`;
     switch (selectedTab) {
       case 0:
         return 'All Publications';

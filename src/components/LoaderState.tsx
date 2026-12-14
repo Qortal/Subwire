@@ -1,13 +1,14 @@
 import { Box, CircularProgress } from '@mui/material';
 import { styled } from '@mui/system';
 import { LoaderListStatus } from 'qapp-core';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 
 interface LoaderStateProps {
   status: LoaderListStatus;
   emptyIcon?: string;
   emptyTitle?: string;
   emptyMessage?: string;
+  emptyAction?: ReactNode;
 }
 
 export function LoaderState({
@@ -15,6 +16,7 @@ export function LoaderState({
   emptyIcon = '📭',
   emptyTitle = 'No results',
   emptyMessage = 'Check back later for new content.',
+  emptyAction,
 }: LoaderStateProps) {
   if (status === 'NO_RESULTS') {
     return (
@@ -70,6 +72,7 @@ export function LoaderState({
           >
             {emptyMessage}
           </Box>
+          {emptyAction && <Box sx={{ mt: 2 }}>{emptyAction}</Box>}
         </Box>
       </Box>
     );
