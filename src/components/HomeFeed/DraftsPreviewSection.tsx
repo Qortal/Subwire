@@ -23,6 +23,7 @@ import {
   deleteDraft,
   loadDrafts,
 } from '../../utils/draftStorage';
+import { articleExcerpt } from '../../utils/articleExcerpt';
 import { HomeSection } from './HomeSection';
 import { coverControlSx, coverTagSx } from './coverWindowSx';
 import { MetaText, PublicationCard } from './PublicationCard';
@@ -87,7 +88,7 @@ const DraftCard = ({ draft, onOpen, onDelete }: DraftCardProps) => {
         </MetaText>
       }
       title={draftTitle(draft)}
-      subtitle={draft.subtitle || undefined}
+      subtitle={draft.subtitle || articleExcerpt(draft.content)}
       onOpen={() => onOpen(draft)}
       corner={
         <Tooltip title="Delete draft" arrow>

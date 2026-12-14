@@ -1,5 +1,6 @@
 import { base64ToObject } from 'qapp-core';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
+import { articleExcerpt } from './articleExcerpt';
 
 /**
  * Cover images of publications, for small previews such as the home page's
@@ -10,6 +11,8 @@ import { SERVICE_DOCUMENT } from '../constants/qdn';
 
 const covers = new Map<string, string | null>();
 const pending = new Map<string, Promise<string | null>>();
+// Each loaded publication's subtitle, or else its first line: '' for none
+const previews = new Map<string, string>();
 
 const coverKey = (name: string, identifier: string) => `${name}/${identifier}`;
 
@@ -25,6 +28,11 @@ export function getCachedArticleCover(
   identifier: string
 ): string | null | undefined {
   return covers.get(coverKey(name, identifier));
+}
+
+/** The subtitle, or else the first line, of a publication loadArticleCover loaded */
+export function getArticlePreview(name: string, identifier: string): string {
+  return previews.get(coverKey(name, identifier)) ?? '';
 }
 
 export function loadArticleCover(
@@ -45,7 +53,12 @@ export function loadArticleCover(
       if (!response.ok) return null;
       const data = base64ToObject(await response.text()) as {
         coverImage?: { src?: unknown };
+        subtitle?: unknown;
+        content?: unknown;
       } | null;
+      const subtitle =
+        typeof data?.subtitle === 'string' ? data.subtitle.trim() : '';
+      previews.set(key, subtitle || articleExcerpt(data?.content));
       // Fully encrypted publications have no public cover
       return coverSrcToUrl(data?.coverImage?.src);
     } catch {

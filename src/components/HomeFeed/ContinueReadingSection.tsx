@@ -22,6 +22,7 @@ import {
   restoreRecentlyRead,
 } from '../../utils/recentlyRead';
 import {
+  getArticlePreview,
   getCachedArticleCover,
   loadArticleCover,
 } from '../../utils/articleCover';
@@ -112,6 +113,8 @@ const ReadingCard = ({ entry, kind, onOpen, onRemove }: ReadingCardProps) => {
         </MetaText>
       }
       title={title}
+      // Read after the cover, so it shows once the publication has loaded
+      subtitle={getArticlePreview(entry.name, entry.identifier)}
       name={entry.name}
       onOpen={() => onOpen(entry)}
       footer={<ReadingProgress progress={entry.progress} />}

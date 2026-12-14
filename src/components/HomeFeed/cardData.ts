@@ -1,5 +1,8 @@
 import { RefObject, useEffect, useState } from 'react';
-import { useArticleCover } from '../../hooks/useArticleCover';
+import {
+  getArticleExcerpt,
+  useArticleCover,
+} from '../../hooks/useArticleCover';
 import { QortalMetadata } from 'qapp-core';
 import { useCardLikeCount } from '../../hooks/useCardLikeCount';
 import { useCommentCount } from '../../hooks/useCommentCount';
@@ -85,12 +88,14 @@ export function useCardCounts(
 export function usePublicationCover(
   item: QortalMetadata,
   cardRef: RefObject<HTMLDivElement | null>
-): { src: string | null; soft: boolean } {
+): { src: string | null; soft: boolean; excerpt: string } {
   const thumb = useKeptThumb(item);
   const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
   useEffect(() => {
     if (cover) rememberCoverFromArticle(item, { coverImage: { src: cover } });
   }, [cover, item]);
-  if (cover) return { src: cover, soft: false };
-  return { src: thumb ?? null, soft: !!thumb };
+  // Read after the cover, so a card renders again when its article arrives
+  const excerpt = getArticleExcerpt(item.name, item.identifier);
+  if (cover) return { src: cover, soft: false, excerpt };
+  return { src: thumb ?? null, soft: !!thumb, excerpt };
 }
