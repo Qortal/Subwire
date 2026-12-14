@@ -5,6 +5,7 @@ import {
   buildTree,
   lowerName,
   ownerIdentifier,
+  subjectIdentifier,
   threadKey,
   type OwnerSettings,
   type Tqc1Body,
@@ -21,14 +22,19 @@ import {
   fetchOwnerBody,
   fetchThreadRows,
   flattenNodes,
+  forgetOwedSubjectRecord,
   listsSubjectRecord,
   markPending,
   onThreadChange,
+  oweSubjectRecord,
+  owedSubjectRecord,
   pendingEntry,
   pendingStates as readPendingStates,
   prepareComment,
   prepareOwnerRecord,
+  prepareSubjectRecord,
   sendResourcesReportingFailures,
+  type OwedSubjectRecord,
   type PendingState,
   type PreparedPublish,
 } from '../utils/tqc1Qdn';
@@ -51,6 +57,9 @@ const errorText = (error: unknown) => {
   return String(value?.message ?? value?.error ?? '');
 };
 
+const SUBJECT_FAILED =
+  "Your comment is published, but other apps can't tell yet which article it is on. Try again later.";
+
 /** Hub's answer when the user said no: nothing to report. */
 const wasDeclined = (error: unknown) =>
   /declin|reject|cancel/i.test(errorText(error));
@@ -72,6 +81,10 @@ export interface CommentThread {
   /** True for the article's author, who can pin, hide and close. */
   canModerate: boolean;
   setModeration: (next: OwnerSettings) => Promise<boolean>;
+  /** Your comment that went out without the thread's subject record. */
+  owedSubject: OwedSubjectRecord | null;
+  /** Sends that subject record, unless one is out by now. */
+  finishSubjectRecord: () => Promise<boolean>;
 }
 
 /** One article's comment thread: loaded with one search, kept fresh, written optimistically. */
@@ -91,6 +104,7 @@ export function useCommentThread({
   const [tree, setTree] = useState<Tqc1Tree | null>(null);
   const [bodies, setBodies] = useState<Map<string, Tqc1Body | null>>(new Map());
   const [pending, setPending] = useState<Map<string, PendingState>>(new Map());
+  const [owed, setOwed] = useState<OwedSubjectRecord | null>(null);
   const treeRef = useRef<Tqc1Tree | null>(null);
   const rowsRef = useRef<Tqc1Row[]>([]);
   const loadSeq = useRef(0);
@@ -100,6 +114,7 @@ export function useCommentThread({
     let alive = true;
     setS(null);
     setTree(null);
+    setOwed(null);
     treeRef.current = null;
     setStatus(enabled ? 'loading' : 'idle');
     if (enabled && subject) {
@@ -123,6 +138,19 @@ export function useCommentThread({
         setTree(built);
         setPending(readPendingStates(S));
         setStatus('ready');
+        // A subject record your comment still owes: settled once any valid
+        // one is out, or once that comment is deleted.
+        const owedNow = owedSubjectRecord(S);
+        if (owedNow) {
+          if (
+            built.byC.get(owedNow.C)?.deleted ||
+            (await listsSubjectRecord(S, rows))
+          ) {
+            forgetOwedSubjectRecord(S);
+          }
+          if (seq !== loadSeq.current) return;
+        }
+        setOwed(owedSubjectRecord(S));
         const [found, owner] = await Promise.all([
           fetchMissingBodies(flattenNodes(built.comments)),
           built.ownerRowNeedingBody
@@ -263,13 +291,23 @@ export function useCommentThread({
           tags: hashtagsOf(text),
           hasSubjectRecord,
         });
-        // The comment out without its subject record is published all
-        // the same: no error.
         const failed = await send(
           prepared,
           'Your comment could not be published.'
         );
-        return failed !== null;
+        if (failed === null) return false;
+        // The comment is out without its subject record: no error, it is
+        // offered on its own.
+        if (failed.has(subjectIdentifier(prepared.S))) {
+          oweSubjectRecord(prepared.S, {
+            name: myName,
+            subject,
+            C: prepared.C,
+            since: Date.now(),
+          });
+          if (prepared.S === S) setOwed(owedSubjectRecord(prepared.S));
+        }
+        return true;
       } catch (error) {
         console.error(error);
         showError('Your comment could not be published.');
@@ -355,6 +393,28 @@ export function useCommentThread({
     [canModerate, S, subject, myName, send]
   );
 
+  const finishSubjectRecord = useCallback(async () => {
+    const owedNow = S ? owedSubjectRecord(S) : null;
+    if (!S || !owedNow || lowerName(owedNow.name) !== lowerName(myName)) {
+      return false;
+    }
+    try {
+      // Someone may have sent one since: then there is nothing to send.
+      const rows = await fetchThreadRows(S, { fresh: true });
+      if (!(await listsSubjectRecord(S, rows))) {
+        const prepared = await prepareSubjectRecord({ subject, myName });
+        if ((await send(prepared, SUBJECT_FAILED)) === null) return false;
+      }
+      forgetOwedSubjectRecord(S);
+      setOwed(null);
+      return true;
+    } catch (error) {
+      console.error(error);
+      showError(SUBJECT_FAILED);
+      return false;
+    }
+  }, [S, myName, subject, send]);
+
   const refresh = useCallback((fresh = true) => load(fresh), [load]);
 
   return {
@@ -369,5 +429,8 @@ export function useCommentThread({
     remove,
     canModerate,
     setModeration,
+    owedSubject:
+      owed && lowerName(owed.name) === lowerName(myName) ? owed : null,
+    finishSubjectRecord,
   };
 }

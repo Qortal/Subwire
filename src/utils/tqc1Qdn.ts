@@ -787,6 +787,85 @@ export async function prepareSubjectRecord({
   );
 }
 
+/** How long a comment's missing subject record is offered: a day. */
+const OWED_TTL_MS = 24 * 60 * 60_000;
+const OWED_KEY = 'subwire_tqc1_subject_owed';
+
+/** A comment published here without its thread's subject record. */
+export interface OwedSubjectRecord {
+  /** The name that published the comment. */
+  name: string;
+  subject: string;
+  C: string;
+  since: number;
+}
+
+let owedRecords: Map<string, OwedSubjectRecord> | null = null;
+
+// Kept in localStorage too, so the offer survives Hub reloading the app.
+function owedStore(): Map<string, OwedSubjectRecord> {
+  if (owedRecords) return owedRecords;
+  owedRecords = new Map();
+  try {
+    const raw = localStorage.getItem(OWED_KEY);
+    const saved = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    for (const [S, value] of Object.entries(saved || {})) {
+      const entry = value as Partial<OwedSubjectRecord> | null;
+      if (
+        entry &&
+        typeof entry.name === 'string' &&
+        typeof entry.subject === 'string' &&
+        typeof entry.C === 'string' &&
+        typeof entry.since === 'number'
+      ) {
+        const { name, subject, C, since } = entry;
+        owedRecords.set(S, { name, subject, C, since });
+      }
+    }
+  } catch {
+    // Storage can be off or full: the offer then lasts for this visit only.
+  }
+  return owedRecords;
+}
+
+function saveOwed() {
+  const store = owedStore();
+  const now = Date.now();
+  for (const [S, entry] of store) {
+    if (now - entry.since >= OWED_TTL_MS) store.delete(S);
+  }
+  try {
+    if (store.size) {
+      localStorage.setItem(OWED_KEY, JSON.stringify(Object.fromEntries(store)));
+    } else {
+      localStorage.removeItem(OWED_KEY);
+    }
+  } catch {
+    // See owedStore.
+  }
+}
+
+/** The subject record a comment published here still owes its thread. */
+export function owedSubjectRecord(S: string): OwedSubjectRecord | null {
+  const entry = owedStore().get(S);
+  if (!entry) return null;
+  if (Date.now() - entry.since >= OWED_TTL_MS) {
+    saveOwed();
+    return null;
+  }
+  return entry;
+}
+
+export function oweSubjectRecord(S: string, entry: OwedSubjectRecord) {
+  owedStore().set(S, entry);
+  saveOwed();
+}
+
+/** Any valid subject record is out, or the comment is gone. */
+export function forgetOwedSubjectRecord(S: string) {
+  if (owedStore().delete(S)) saveOwed();
+}
+
 /** A resource's key in Hub's answer: service, name and identifier. */
 export const resourceKey = (resource: {
   service?: unknown;
