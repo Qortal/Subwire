@@ -86,7 +86,7 @@ export const CardCounts = ({
       sx={{
         position: 'absolute',
         left: PANEL_INSET + CARD_PADDING,
-        bottom: CARD_PADDING,
+        bottom: PANEL_INSET + CARD_PADDING,
         zIndex: 2,
         display: 'flex',
         alignItems: 'center',
@@ -186,7 +186,8 @@ interface PublicationCardProps {
 /**
  * The publication card of Trending, Continue reading and the drafts, like a
  * small window of the publication's page: its cover on top, and the kind and
- * age, title, subtitle and publisher on a grey panel below, with the counts.
+ * age, title, subtitle (or the first line) and publisher on a panel below,
+ * with the counts.
  */
 export const PublicationCard = ({
   cardRef,
