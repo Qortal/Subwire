@@ -11,16 +11,12 @@ import {
   type Rankable,
 } from '../utils/engagementRank';
 import {
-  ENTITY_ARTICLE,
-  ENTITY_EPISODE,
-  ENTITY_ROOT,
-} from '../utils/articleQdn';
-import {
   buildIndexPrefixes,
   classify,
   type PubKind,
 } from '../utils/searchIndex';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
+import { useIndexPrefixes } from './useIndexPrefixes';
 
 declare const qortalRequest: (
   params: Record<string, unknown>
@@ -362,40 +358,23 @@ export function usePublicationWindow(
   return { status: hit ? 'ready' : 'loading', window: hit, retry };
 }
 
-/** Every public essay and episode, as Discover's public tab searches them. */
+/**
+ * Every public essay and episode, as the publications' public tab searches
+ * them. Ready at once after the first time, so a list coming back (Back)
+ * draws at its old size.
+ */
 export function usePublicSources(): QortalSearchParams[] | null {
-  const { identifierOperations } = useGlobal();
-  const [sources, setSources] = useState<QortalSearchParams[] | null>(null);
-  const operationsRef = useRef(identifierOperations);
-  operationsRef.current = identifierOperations;
-  const hasOperations = !!identifierOperations;
-
-  useEffect(() => {
-    const operations = operationsRef.current;
-    if (!operations) return;
-    let active = true;
-    Promise.all([
-      operations.buildSearchPrefix(ENTITY_ARTICLE, ENTITY_ROOT),
-      operations.buildSearchPrefix(ENTITY_EPISODE, ENTITY_ROOT),
-    ])
-      .then(([essays, episodes]) => {
-        if (!active || !essays || !episodes) return;
-        setSources(
-          [essays, episodes].map((identifier) => ({
+  const prefixes = useIndexPrefixes();
+  return useMemo(
+    () =>
+      prefixes
+        ? [prefixes.essay, prefixes.episode].map((identifier) => ({
             service: SERVICE_DOCUMENT,
             identifier,
             prefix: true,
             reverse: true,
           }))
-        );
-      })
-      .catch((error) => {
-        console.error('Failed to build search prefixes:', error);
-      });
-    return () => {
-      active = false;
-    };
-  }, [hasOperations]);
-
-  return sources;
+        : null,
+    [prefixes]
+  );
 }

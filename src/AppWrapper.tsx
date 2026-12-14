@@ -4,11 +4,17 @@ import { publicSalt } from './qapp-config';
 import { useLocation, useNavigationType } from 'react-router-dom';
 import { useEffect, useRef } from 'react';
 import { useTestIdentifiers } from './constants/qdn';
+import { noteNavigation } from './utils/navigationHistory';
 
 export const AppWrapper = () => {
   const location = useLocation();
   const navigationType = useNavigationType();
   const shownPathRef = useRef<string | null>(null);
+
+  // Any location but the one a fresh load starts on (key 'default')
+  useEffect(() => {
+    if (location.key !== 'default') noteNavigation();
+  }, [location.key]);
 
   useEffect(() => {
     const isNewPage = shownPathRef.current !== location.pathname;

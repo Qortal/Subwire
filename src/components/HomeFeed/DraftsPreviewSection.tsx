@@ -37,6 +37,11 @@ import {
 
 const SHOWN_DRAFTS = 3;
 
+// The drafts Home showed last, so coming back draws them at once: the page
+// below them (Back returns to a place in the list) keeps its position
+let shownDrafts: { userName: string; drafts: ArticleDraft[] } | null = null;
+const NO_DRAFTS: ArticleDraft[] = [];
+
 /**
  * The draft's cover as a data URL. The saved preview can be a blob URL that
  * no longer exists after a reload, so the saved image data comes first.
@@ -139,7 +144,21 @@ export const DraftsPreviewSection = ({
   const navigate = useNavigate();
   const slotRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  const [drafts, setDrafts] = useState<ArticleDraft[]>([]);
+  const [loaded, setLoaded] = useState(() =>
+    shownDrafts?.userName === userName ? shownDrafts : null
+  );
+  const drafts = loaded?.userName === userName ? loaded.drafts : NO_DRAFTS;
+  const setDrafts = useCallback(
+    (update: (prev: ArticleDraft[]) => ArticleDraft[]) =>
+      setLoaded((prev) => ({
+        userName,
+        drafts: update(prev?.userName === userName ? prev.drafts : NO_DRAFTS),
+      })),
+    [userName]
+  );
+  useEffect(() => {
+    if (loaded) shownDrafts = loaded;
+  }, [loaded]);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
     null
   );
@@ -156,12 +175,12 @@ export const DraftsPreviewSection = ({
   useEffect(() => {
     let cancelled = false;
     reloadDrafts().then((sorted) => {
-      if (!cancelled) setDrafts(sorted);
+      if (!cancelled) setDrafts(() => sorted);
     });
     return () => {
       cancelled = true;
     };
-  }, [reloadDrafts]);
+  }, [reloadDrafts, setDrafts]);
 
   const handleOpen = (draft: ArticleDraft) => {
     if (draft.isEdit && draft.originalIdentifier) {
@@ -187,7 +206,7 @@ export const DraftsPreviewSection = ({
         await deleteDraft(userName, target.draft.id);
         showSuccess('Draft deleted');
       } else {
-        setDrafts([]);
+        setDrafts(() => NO_DRAFTS);
         await clearAllDrafts(userName);
         showSuccess(
           target.count === 1
@@ -197,7 +216,8 @@ export const DraftsPreviewSection = ({
       }
     } catch {
       showError("Couldn't delete. Please try again.");
-      setDrafts(await reloadDrafts());
+      const saved = await reloadDrafts();
+      setDrafts(() => saved);
     }
   };
 

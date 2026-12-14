@@ -26,6 +26,7 @@ import {
   useGlobal,
   usePublish,
 } from 'qapp-core';
+import { useLocation, useNavigationType } from 'react-router-dom';
 import { ArticleCard } from './ArticleCard';
 import { LoaderItem, LoaderState } from './LoaderState';
 import { feedScrollKey, useArticleFeed } from '../hooks/useArticleFeed';
@@ -35,6 +36,7 @@ import {
   WINDOW_SIZE,
 } from '../hooks/usePublicationWindow';
 import { rankPublications, type RankMode } from '../utils/engagementRank';
+import { hasNavigatedSinceLoad } from '../utils/navigationHistory';
 
 // Cards start loading their article this far before they scroll into view.
 const CARD_PRELOAD_MARGIN = '600px 0px';
@@ -124,27 +126,155 @@ export const ArticleFeedItem = memo(function ArticleFeedItem({
   );
 });
 
-function useFeedScrollRestore(listName: string, canRestore: boolean) {
-  // Read before the cleanup below can overwrite it.
-  const savedPosition = useMemo(
-    () => Number(sessionStorage.getItem(feedScrollKey(listName))) || 0,
-    [listName]
-  );
-  const restoredListRef = useRef<string | null>(null);
+// The navigations whose place a list has restored. One restore for each Back
+// or Forward: a list that mounts later without a navigation (another tab or
+// order) leaves the page where the reader is. Each navigation has its own
+// location object, even when it returns to the same history entry.
+const restoredLocations = new WeakSet<object>();
 
+interface SavedPlace {
+  /** The page's scroll position */
+  y: number;
+  /** Where the list began on the page then, if it was showing */
+  listTop: number | null;
+}
+
+function readSavedPlace(listName: string): SavedPlace | null {
+  const saved = sessionStorage.getItem(feedScrollKey(listName));
+  if (!saved) return null;
+  try {
+    const place: unknown = JSON.parse(saved);
+    // Kept as a bare number before
+    if (typeof place === 'number') return { y: place, listTop: null };
+    if (place && typeof place === 'object') {
+      const { y, listTop } = place as Partial<SavedPlace>;
+      if (typeof y === 'number') {
+        return { y, listTop: typeof listTop === 'number' ? listTop : null };
+      }
+    }
+  } catch {
+    // Unreadable: start at the top
+  }
+  return null;
+}
+
+const pageTop = (element: HTMLElement | null) =>
+  element ? element.getBoundingClientRect().top + window.scrollY : null;
+
+// Lists put the reader back themselves, so the history entries they show on
+// opt out of the browser's own restore. It would come a moment later and
+// undo theirs whenever something above the list has changed size since.
+// Counted, in case a page shows more than one list.
+let shownLists = 0;
+
+function useOwnScrollRestore() {
   useEffect(() => {
-    if (!canRestore || restoredListRef.current === listName) return;
-    restoredListRef.current = listName;
-    if (savedPosition > 0) window.scrollTo(0, savedPosition);
-  }, [listName, canRestore, savedPosition]);
+    if (!('scrollRestoration' in window.history)) return;
+    shownLists += 1;
+    window.history.scrollRestoration = 'manual';
+    return () => {
+      shownLists -= 1;
+      // A link has added the next page's entry by now, with this setting
+      // copied: pages without a list keep the browser's restore
+      if (shownLists === 0) window.history.scrollRestoration = 'auto';
+    };
+  }, []);
+}
 
-  // A layout cleanup runs while the list is still on the page, before the
-  // next page can change the scroll position.
+/**
+ * Puts the reader back where they were in the list when they come back to
+ * it (Back or Forward). At once, as the browser would, which stands even if
+ * the list stays empty or can't load; then again once the cards show
+ * (`isShown`), measured from the list. A list loaded again, as it was left
+ * long ago, gets the same place as the best guess.
+ */
+function useFeedScrollRestore(
+  listName: string,
+  isShown: boolean,
+  listRef: RefObject<HTMLElement | null>
+) {
+  useOwnScrollRestore();
+  // Read before the cleanup below can overwrite it.
+  const savedPlace = useMemo(() => readSavedPlace(listName), [listName]);
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  // Only coming back (Back or Forward) returns to the old place. A link, the
+  // logo or Explore opens the page at its top, or where it was sent. Loading
+  // the app is a POP too, but not a return.
+  const [arrival] = useState(() => ({
+    isReturn:
+      navigationType === 'POP' &&
+      (location.key !== 'default' || hasNavigatedSinceLoad()),
+    location,
+  }));
+  const hasArrivedRef = useRef(false);
+  // The list that puts the reader back again once its cards show
+  const pendingListRef = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (hasArrivedRef.current) return;
+    hasArrivedRef.current = true;
+    if (!arrival.isReturn || restoredLocations.has(arrival.location)) return;
+    restoredLocations.add(arrival.location);
+    pendingListRef.current = listName;
+    // The page may still be shorter than it was, while the list loads
+    window.scrollTo(0, savedPlace?.y ?? 0);
+  }, [arrival, listName, savedPlace]);
+
+  useLayoutEffect(() => {
+    if (!isShown || pendingListRef.current !== listName) return;
+    pendingListRef.current = null;
+    // At the top, the reader stays there
+    if (!savedPlace || savedPlace.y <= 0) return;
+    // Measured from the list, so the reader finds the same cards when a
+    // section above it has grown or appeared since (Home's Continue reading
+    // gets the article they opened)
+    const listTop = pageTop(listRef.current);
+    const moved =
+      listTop !== null && savedPlace.listTop !== null
+        ? listTop - savedPlace.listTop
+        : 0;
+    window.scrollTo(0, Math.max(0, savedPlace.y + moved));
+  }, [listName, isShown, savedPlace, listRef]);
+
+  // Where the reader is, from scroll events. They stop counting once a Back
+  // or Forward starts: it renders in a transition, so the browser may put in
+  // the next page's scroll place before this list's cleanup runs.
+  const [reader] = useState(() => ({ y: 0, isLeaving: false }));
+  useEffect(() => {
+    reader.y = window.scrollY;
+    const onScroll = () => {
+      if (!reader.isLeaving) reader.y = window.scrollY;
+    };
+    const onPopState = () => {
+      reader.isLeaving = true;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [reader]);
+  // A Back or Forward that kept this list on the page
+  useEffect(() => {
+    reader.isLeaving = false;
+    reader.y = window.scrollY;
+  }, [reader, location.key]);
+
+  // A layout cleanup runs while the list is still on the page. After a link
+  // the scroll position is still the reader's; after Back or Forward, the
+  // one from before it.
   useLayoutEffect(
     () => () => {
-      sessionStorage.setItem(feedScrollKey(listName), String(window.scrollY));
+      const place: SavedPlace = {
+        y: reader.isLeaving ? reader.y : window.scrollY,
+        // On the page, so scrolling doesn't change it
+        listTop: pageTop(listRef.current),
+      };
+      sessionStorage.setItem(feedScrollKey(listName), JSON.stringify(place));
     },
-    [listName]
+    [listName, listRef, reader]
   );
 }
 
@@ -336,7 +466,6 @@ const NewestFeedList = ({
     hasMore,
     loadError,
     loadMore,
-    isRestored,
     resetSearch,
   } = useArticleFeed({
     listName,
@@ -347,7 +476,8 @@ const NewestFeedList = ({
 
   useListHandle(ref, resetSearch);
 
-  useFeedScrollRestore(listName, isRestored && items.length > 0);
+  const listRef = useRef<HTMLDivElement>(null);
+  useFeedScrollRestore(listName, !isLoading && items.length > 0, listRef);
 
   const shownItems = useMemo(
     () => (hideItem ? items.filter((item) => !hideItem(item)) : items),
@@ -369,6 +499,7 @@ const NewestFeedList = ({
 
   return (
     <Box
+      ref={listRef}
       sx={{
         display: 'flex',
         flexDirection: 'column',
@@ -491,7 +622,8 @@ const RankedFeedList = ({
     [rankedName]
   );
 
-  useFeedScrollRestore(rankedName, isRestored && !!ranked?.items.length);
+  const listRef = useRef<HTMLDivElement>(null);
+  useFeedScrollRestore(rankedName, !!ranked?.items.length, listRef);
 
   const showMore = () => {
     if (loaded) {
@@ -544,6 +676,7 @@ const RankedFeedList = ({
 
   return (
     <Box
+      ref={listRef}
       sx={{
         display: 'flex',
         flexDirection: 'column',
