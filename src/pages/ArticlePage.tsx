@@ -472,8 +472,8 @@ export const ArticlePage = () => {
   );
   useEffect(() => {
     if (articleData && location.state?.scrollTo === 'comments')
-      scrollToComments();
-  }, [articleData, location.state?.scrollTo]);
+      scrollToComments(location.key);
+  }, [articleData, location.state?.scrollTo, location.key]);
   const notificationPermission = useAtomValue(notificationPermissionAtom);
 
   // Track previous values to detect when they actually change

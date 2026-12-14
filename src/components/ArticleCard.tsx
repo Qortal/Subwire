@@ -17,6 +17,7 @@ import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
+import { CommentCount } from './comments/CommentCount';
 
 const StyledCard = styled(Card)(({ theme }) => ({
   display: 'flex',
@@ -523,6 +524,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
               }}
             >
               {timeAgo}
+              <CommentCount article={isEncrypted ? null : qortalMetadata} />
             </Typography>
           </Box>
         </AuthorSection>
