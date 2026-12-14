@@ -438,6 +438,20 @@ export async function readCommentBody(row: {
   return parseBody(await cachedRaw(row));
 }
 
+/**
+ * A comment's body, telling apart one that isn't a tqc1 body (null) from one
+ * that couldn't be fetched, at least not yet (undefined).
+ */
+export async function readCommentBodyIfThere(row: {
+  name: string;
+  identifier: string;
+  updated?: number | null;
+  created?: number;
+}): Promise<Tqc1Body | null | undefined> {
+  const raw = await cachedRaw(row);
+  return raw == null ? undefined : parseBody(raw);
+}
+
 /** The body's fields that aren't the standard's: an edit keeps them. */
 export function bodyExtras(body: Tqc1Body): Record<string, unknown> {
   return Object.fromEntries(

@@ -51,7 +51,7 @@ import {
   flattenNodes,
   markPending,
   prepareComment,
-  readCommentBody,
+  readCommentBodyIfThere,
   sendResourcesReportingFailures,
   type PreparedComment,
   type Resource,
@@ -396,7 +396,8 @@ async function mapPool<T, R>(
 /** Rows that may claim one payment, read back to find the one it counts for. */
 const MAX_SIGNATURE_ROWS = 20;
 const winners = new Map<string, Promise<string | null>>();
-const publishers = new Map<string, Promise<string | null>>();
+/** null: the thread has no subject record. undefined: the search failed. */
+const publishers = new Map<string, Promise<string | null | undefined>>();
 
 /**
  * Who a subject's tips go to: a QDN subject's name, or a `name:` subject's
@@ -419,7 +420,7 @@ function knowPublisher(S: string, publisher: string) {
 }
 
 /** The publisher of the thread S, from its subject record. Cached. */
-function threadPublisher(S: string): Promise<string | null> {
+function threadPublisher(S: string): Promise<string | null | undefined> {
   const hit = publishers.get(S);
   if (hit) return hit;
   const found = (async () => {
@@ -432,9 +433,10 @@ function threadPublisher(S: string): Promise<string | null> {
       excludeBlocked: true,
       limit: 5,
     })) as Tqc1Row[] | null;
-    const subject = await subjectFromRows(Array.isArray(rows) ? rows : [], S);
+    if (!Array.isArray(rows)) throw new Error('Subject search failed');
+    const subject = await subjectFromRows(rows, S);
     return subject ? subjectPublisher(subject) : null;
-  })().catch(() => null);
+  })().catch(() => undefined);
   publishers.set(S, found);
   void found.then((name) => {
     if (!name && publishers.get(S) === found) publishers.delete(S);
@@ -452,20 +454,36 @@ interface Claim {
   created: number;
 }
 
-/** Whether a claim's payment checks out: right sender, recipient, amount and time. */
-async function claimHolds(claim: Claim, tx: PaymentTx): Promise<boolean> {
+/**
+ * Claims found for a payment. incomplete: some row couldn't be read just now
+ * (a lookup failed), so a later claim may have won only for that reason.
+ */
+interface Claims {
+  claims: Claim[];
+  incomplete: boolean;
+}
+
+/**
+ * Whether a claim's payment checks out: right sender, recipient, amount and
+ * time. null: a name's owner couldn't be looked up, so it isn't known.
+ */
+async function claimHolds(
+  claim: Claim,
+  tx: PaymentTx
+): Promise<boolean | null> {
   if (lowerName(claim.name) === lowerName(claim.publisher)) return false;
   const [sender, recipient] = await Promise.all([
     nameOwner(claim.name),
     nameOwner(claim.publisher),
   ]);
+  if (!sender || !recipient) return null;
   return paymentMatches(tx, claim, sender, recipient);
 }
 
 /** The tip records that name a payment, as claims. */
-async function recordClaims(signature: string, hash: HashFn): Promise<Claim[]> {
+async function recordClaims(signature: string, hash: HashFn): Promise<Claims> {
   const tipHash = await hash('tip');
-  if (!tipHash) return [];
+  if (!tipHash) return { claims: [], incomplete: true };
   // With prefix set, Core matches the description from its start too.
   const rows = (await qortalRequest({
     action: 'SEARCH_QDN_RESOURCES',
@@ -480,11 +498,15 @@ async function recordClaims(signature: string, hash: HashFn): Promise<Claim[]> {
   })) as TipRow[] | null;
   if (!Array.isArray(rows)) throw new Error('Tip search failed');
   const claims: Claim[] = [];
+  let incomplete = false;
   for (const row of rows) {
     const fields = parseTipDescription(row?.metadata?.description || '');
     if (!fields || fields.signature !== signature) continue;
     const articleHash = await hash(fields.article);
-    if (!articleHash) continue;
+    if (!articleHash) {
+      incomplete = true;
+      continue;
+    }
     const record = parseTipRow(row, tipHash + articleHash);
     if (!record) continue;
     claims.push({
@@ -495,11 +517,11 @@ async function recordClaims(signature: string, hash: HashFn): Promise<Claim[]> {
       created: record.created,
     });
   }
-  return claims;
+  return { claims, incomplete };
 }
 
 /** The comments, in any thread, whose tip names a payment, as claims. */
-async function commentClaims(signature: string): Promise<Claim[]> {
+async function commentClaims(signature: string): Promise<Claims> {
   const sigStart = signature.slice(0, 16);
   const rows = (await qortalRequest({
     action: 'SEARCH_QDN_RESOURCES',
@@ -513,6 +535,7 @@ async function commentClaims(signature: string): Promise<Claim[]> {
   })) as Tqc1Row[] | null;
   if (!Array.isArray(rows)) throw new Error('Comment search failed');
   const claims: Claim[] = [];
+  let incomplete = false;
   for (const row of rows) {
     const id = parseCommentIdentifier(row?.identifier);
     const meta = parseDescription(row?.metadata?.description);
@@ -520,11 +543,22 @@ async function commentClaims(signature: string): Promise<Claim[]> {
     if ((row.size ?? Infinity) <= DELETED_MAX_SIZE) continue;
     // Search ignores case: the signature's start must match exactly.
     if (meta.tip.sigStart !== sigStart) continue;
-    const bodyTip = readBodyTip(await readCommentBody(row));
+    const body = await readCommentBodyIfThere(row);
+    if (body === undefined) {
+      // Not fetched (yet): it may be the earliest claim.
+      incomplete = true;
+      continue;
+    }
+    const bodyTip = readBodyTip(body);
     if (!bodyTip || bodyTip.signature !== signature) continue;
     if (!tipsAgree(meta.tip, bodyTip)) continue;
     const publisher = await threadPublisher(id.S);
-    if (!publisher) continue;
+    if (!publisher) {
+      // No subject record: skipped. The search failed: it may be the
+      // earliest claim.
+      if (publisher === undefined) incomplete = true;
+      continue;
+    }
     claims.push({
       S: id.S,
       publisher,
@@ -533,16 +567,18 @@ async function commentClaims(signature: string): Promise<Claim[]> {
       created: row.created || 0,
     });
   }
-  return claims;
+  return { claims, incomplete };
 }
 
 /**
  * The subject (thread key) one payment counts for: that of its earliest
  * claim anywhere, record or comment, whose payment checks out. Without this,
  * a reader could pay once and claim the same payment under each of the
- * author's articles. One search of each kind per signature per session;
- * null (a search failed or found nothing) isn't kept, and then each claim's
- * own check stands.
+ * author's articles. One search of each kind per signature per session.
+ * An answer is kept only when every claim could be read: null (a search
+ * failed or found nothing), or a winner found while an earlier claim
+ * couldn't be checked, is asked again next time. With null each claim's own
+ * check stands.
  */
 function signatureSubject(
   signature: string,
@@ -551,24 +587,31 @@ function signatureSubject(
 ): Promise<string | null> {
   const hit = winners.get(signature);
   if (hit) return hit;
-  const winner = (async () => {
+  const found = (async () => {
     const [records, comments] = await Promise.all([
-      hash ? recordClaims(signature, hash) : Promise.resolve([]),
+      hash
+        ? recordClaims(signature, hash)
+        : // Without the hash the tip records can't be read.
+          Promise.resolve({ claims: [], incomplete: true }),
       commentClaims(signature),
     ]);
-    const claims = [...records, ...comments].sort(
+    let complete = !records.incomplete && !comments.incomplete;
+    const claims = [...records.claims, ...comments.claims].sort(
       (a, b) => a.created - b.created
     );
     for (const claim of claims) {
-      if (await claimHolds(claim, tx)) return claim.S;
+      const holds = await claimHolds(claim, tx);
+      if (holds) return { S: claim.S, complete };
+      if (holds === null) complete = false;
     }
-    return null;
-  })().catch(() => null);
-  // Without the hash the tip records weren't read: don't keep that answer.
-  if (!hash) return winner;
+    return { S: null, complete };
+  })().catch(() => ({ S: null, complete: false }));
+  const winner = found.then(({ S }) => S);
   winners.set(signature, winner);
-  void winner.then((S) => {
-    if (!S && winners.get(signature) === winner) winners.delete(signature);
+  void found.then(({ S, complete }) => {
+    if ((!S || !complete) && winners.get(signature) === winner) {
+      winners.delete(signature);
+    }
   });
   return winner;
 }
