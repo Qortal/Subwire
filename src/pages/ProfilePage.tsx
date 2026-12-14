@@ -55,6 +55,8 @@ import { profileDataAtom, profileNameAtom } from '../state/global/profile';
 import { useTestIdentifiers } from '../constants/qdn';
 import { openSearchDialog } from '../state/global/search';
 import { TipAuthorButton } from '../components/TipAuthorButton';
+import { ProfileChip } from '../components/profile/ProfileChip';
+import { WriterSupportChips } from '../components/profile/WriterSupportChips';
 
 // Minimal header with just a home button
 const MinimalHeader = styled(Box)(({ theme }) => ({
@@ -96,7 +98,8 @@ const HomeButton = styled(IconButton)(({ theme }) => ({
 
 // Hero section with author info
 const HeroSection = styled(Box)(({ theme }) => ({
-  height: 500,
+  // Grows with a long bio and a row of chips, so its buttons stay in view
+  minHeight: 500,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -184,25 +187,6 @@ const EmptyState = styled(Box)(({ theme }) => ({
   textAlign: 'center',
   padding: theme.spacing(8, 2),
   color: theme.palette.text.secondary,
-}));
-
-const SubscriberChip = styled(Chip)(({ theme }) => ({
-  backgroundColor:
-    theme.palette.mode === 'dark'
-      ? 'rgba(255, 255, 255, 0.15)'
-      : 'rgba(0, 0, 0, 0.08)',
-  color: theme.palette.text.primary,
-  fontWeight: 600,
-  fontSize: '0.9rem',
-  padding: theme.spacing(0.5, 1),
-  height: 'auto',
-  '& .MuiChip-icon': {
-    color: theme.palette.primary.main,
-  },
-  [theme.breakpoints.down('sm')]: {
-    fontSize: '0.8rem',
-    padding: theme.spacing(0.4, 0.8),
-  },
 }));
 
 export const ProfilePage = () => {
@@ -780,10 +764,20 @@ export const ProfilePage = () => {
             {profile?.bio || ''}
           </Typography>
 
-          {/* Subscriber count */}
-          {!isOwnProfile && profile?.groupId && (
-            <Box sx={{ mt: 2, display: 'flex', justifyContent: 'center' }}>
-              {subscriptionLoading ? (
+          {/* Subscribers, and the likes and tips the writer's publications got */}
+          <Box
+            sx={{
+              mt: 2,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+              gap: 1,
+              '&:empty': { display: 'none' },
+            }}
+          >
+            {!isOwnProfile &&
+              profile?.groupId &&
+              (subscriptionLoading ? (
                 <Skeleton
                   variant="rectangular"
                   width={180}
@@ -812,14 +806,14 @@ export const ProfilePage = () => {
                     sx={{ borderRadius: 2 }}
                   />
                 ) : (
-                  <SubscriberChip
+                  <ProfileChip
                     icon={<PeopleIcon />}
                     label={`${groupDetails.memberCount} ${groupDetails.memberCount === 1 ? 'Subscriber' : 'Subscribers'}`}
                   />
                 )
-              ) : null}
-            </Box>
-          )}
+              ) : null)}
+            {name && <WriterSupportChips name={name} />}
+          </Box>
 
           <Box
             sx={{
