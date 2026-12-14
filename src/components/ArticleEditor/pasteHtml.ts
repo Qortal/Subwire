@@ -185,7 +185,12 @@ function stylesToTags(doc: Document): void {
     const family = s?.fontFamily || el.getAttribute('face') || '';
     if (MONOSPACE.test(family) && !el.closest('pre, code, kbd, samp'))
       tags.push('code');
+    // Line breaks typed in pre-wrap text (posts, comments, descriptions)
+    // stay line breaks: ProseMirror reads them from this one property.
+    const whiteSpace = s && !el.closest('pre, code') ? s.whiteSpace : '';
     el.removeAttribute('style');
+    if (/pre/.test(whiteSpace))
+      el.setAttribute('style', `white-space: ${whiteSpace}`);
     if (!tags.length || el.matches('img, br, hr, table, tr, ul, ol')) continue;
     // Wrap the element's content, so block elements stay blocks.
     const outer = doc.createElement(tags[0]);
@@ -198,9 +203,6 @@ function stylesToTags(doc: Document): void {
     inner.append(...Array.from(el.childNodes));
     el.append(outer);
   }
-  doc.body
-    .querySelectorAll('[style]')
-    .forEach((el) => el.removeAttribute('style'));
   // Headings are bold already; links are underlined already.
   doc.body
     .querySelectorAll(
