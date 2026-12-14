@@ -79,7 +79,7 @@ import {
   publishQuitterPost,
 } from '../utils/quitterQdn';
 import quitterLogo from '../assets/quitter.webp';
-import { marked } from 'marked';
+import { renderArticleHtml } from '../utils/renderArticleHtml';
 
 const EditorContainer = styled(Box)(({ theme }) => ({
   minHeight: '100vh',
@@ -1740,10 +1740,7 @@ export const WritePage = () => {
                   {content && (
                     <div
                       dangerouslySetInnerHTML={{
-                        __html: marked.parse(content, {
-                          breaks: true,
-                          gfm: true,
-                        }),
+                        __html: renderArticleHtml(content),
                       }}
                     />
                   )}

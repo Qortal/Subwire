@@ -58,7 +58,7 @@ import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 import { deleteDraft, generateDraftId } from '../utils/draftStorage';
-import { marked } from 'marked';
+import { renderArticleHtml } from '../utils/renderArticleHtml';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 
 const EditorContainer = styled(Box)(({ theme }) => ({
@@ -1433,10 +1433,7 @@ export const EditArticlePage = () => {
                           }
 
                           // Then render markdown like ArticlePage
-                          return marked.parse(previewContent, {
-                            breaks: true,
-                            gfm: true,
-                          });
+                          return renderArticleHtml(previewContent);
                         })(),
                       }}
                     />
