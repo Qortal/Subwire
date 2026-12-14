@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { styled } from '@mui/material/styles';
 import {
   Alert,
@@ -16,18 +22,15 @@ import {
 import { Search as SearchIcon } from '@mui/icons-material';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAtom } from 'jotai';
-import {
-  ListItem,
-  QortalMetadata,
-  ResourceListPreloadedDisplay,
-} from 'qapp-core';
+import { ListItem, QortalMetadata } from 'qapp-core';
 import { SearchBox } from '../components/search/SearchBox';
 import {
   WriterChips,
   WriterResultCard,
 } from '../components/search/WriterResultCard';
 import { ArticleCard } from '../components/ArticleCard';
-import { LoaderItem, LoaderState } from '../components/LoaderState';
+import { ArticleFeedItem } from '../components/ArticleFeedList';
+import { LoaderItem } from '../components/LoaderState';
 import { useUnifiedSearch } from '../hooks/useUnifiedSearch';
 import { useSearchIndex } from '../hooks/useSearchIndex';
 import { pushRecentSearch, recentSearchesAtom } from '../state/global/search';
@@ -113,14 +116,6 @@ const listItem = (item: ListItem) => (
   <ArticleCard qortalMetadata={item.qortalMetadata} data={item.data} />
 );
 const loaderItem = () => <LoaderItem />;
-const loaderList = (status: 'LOADING' | 'NO_RESULTS') => (
-  <LoaderState
-    status={status}
-    emptyIcon="🔍"
-    emptyTitle="Nothing here yet"
-    emptyMessage="Try another search."
-  />
-);
 
 function PublicationList({
   rows,
@@ -137,20 +132,82 @@ function PublicationList({
   );
   if (rows.length === 0) return null;
   return (
-    <Box sx={{ maxWidth: 900, mx: 'auto', width: '100%' }}>
-      <ResourceListPreloadedDisplay
-        key={listName}
-        listOfResources={listOfResources}
-        listName={listName}
-        limit={limit}
-        disableVirtualization
-        direction="VERTICAL"
-        returnType="JSON"
-        styles={{ gap: 20 }}
-        listItem={listItem}
-        loaderItem={loaderItem}
-        loaderList={loaderList}
-      />
+    <PublicationPages
+      key={listName}
+      listName={listName}
+      items={listOfResources}
+      limit={limit}
+    />
+  );
+}
+
+const shownKey = (listName: string) => `search-shown-${listName}`;
+const scrollKey = (listName: string) => `scroll-position-${listName}`;
+
+/**
+ * Index rows paged on the client. Each card shows its title from the index
+ * at once and loads the article only when it is about to scroll into view.
+ */
+function PublicationPages({
+  listName,
+  items,
+  limit,
+}: {
+  listName: string;
+  items: QortalMetadata[];
+  limit: number;
+}) {
+  const [shown, setShown] = useState(
+    () => Number(sessionStorage.getItem(shownKey(listName))) || limit
+  );
+  useEffect(() => {
+    sessionStorage.setItem(shownKey(listName), String(shown));
+  }, [listName, shown]);
+
+  // Back from an article lands where the reader left the list.
+  useEffect(() => {
+    const saved = Number(sessionStorage.getItem(scrollKey(listName)));
+    if (saved > 0) window.scrollTo(0, saved);
+  }, [listName]);
+  useLayoutEffect(
+    () => () => {
+      sessionStorage.setItem(scrollKey(listName), String(window.scrollY));
+    },
+    [listName]
+  );
+
+  return (
+    <Box
+      sx={{
+        maxWidth: 900,
+        mx: 'auto',
+        width: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '20px',
+      }}
+    >
+      {items.slice(0, shown).map((item, index) => (
+        <ArticleFeedItem
+          key={`${item.name}-${item.identifier}`}
+          item={item}
+          index={index}
+          listItem={listItem}
+          loaderItem={loaderItem}
+          retryAttempts={2}
+        />
+      ))}
+      {items.length > shown && (
+        <Box sx={{ textAlign: 'center', mt: 1 }}>
+          <Button
+            variant="outlined"
+            onClick={() => setShown((n) => n + limit)}
+            sx={{ textTransform: 'none', borderRadius: 2 }}
+          >
+            Show more
+          </Button>
+        </Box>
+      )}
     </Box>
   );
 }
