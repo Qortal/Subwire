@@ -557,6 +557,7 @@ export default function CommentsSection({
           articleIdentifier={identifier}
           allowComment
           initialComment={tipText ?? ''}
+          knownNames={knownNames}
           knownThread={
             tree
               ? { hasSubjectRecord: tree.hasSubjectRecord, locked: tree.locked }

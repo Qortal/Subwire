@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   Box,
@@ -36,6 +43,8 @@ import {
   threadKey,
 } from '../utils/tqc1';
 import { fetchOwnerBody, fetchThreadRows } from '../utils/tqc1Qdn';
+import { useMentionSuggestions } from '../hooks/useMentionSuggestions';
+import { MentionSuggestions } from './comments/MentionSuggestions';
 
 const PRESET_AMOUNTS = [1, 5, 10];
 const CUSTOM = 'custom';
@@ -151,6 +160,8 @@ export interface TipDialogProps {
   initialComment?: string;
   /** The thread as the page already has it, to show at once (checked again). */
   knownThread?: ThreadState | null;
+  /** Names to suggest after '@' (the author is always offered). */
+  knownNames?: string[];
 }
 
 /** Choose an amount, add words if you like, and pay through Hub. */
@@ -162,6 +173,7 @@ export const TipDialog = ({
   allowComment = false,
   initialComment = '',
   knownThread = null,
+  knownNames,
 }: TipDialogProps) => {
   const { auth, identifierOperations } = useGlobal();
   const [owner, setOwner] = useState<string | null>(null);
@@ -178,6 +190,18 @@ export const TipDialog = ({
   const [mayBeSent, setMayBeSent] = useState(false);
   const amountLabelId = useId();
   const busy = phase !== 'idle';
+  const commentRef = useRef<HTMLTextAreaElement | null>(null);
+  const mentionNames = useMemo(
+    () => (knownNames?.length ? knownNames : [name]),
+    [knownNames, name]
+  );
+  const mentions = useMentionSuggestions({
+    text: comment,
+    setText: setComment,
+    maxLength: MAX_COMMENT,
+    knownNames: mentionNames,
+    inputRef: commentRef,
+  });
 
   // Tips from the profile page, or without a name to publish under, are
   // payments only.
@@ -225,6 +249,7 @@ export const TipDialog = ({
     setSelected(String(PRESET_AMOUNTS[0]));
     setCustomAmount('');
     setComment(initialComment);
+    mentions.close();
     setThread(knownThread);
     setThreadFailed(false);
     setBalance(null);
@@ -470,8 +495,19 @@ export const TipDialog = ({
             value={comment}
             disabled={busy || !commentReady}
             autoFocus={!!initialComment && selected !== CUSTOM}
-            onChange={(e) => setComment(e.target.value.slice(0, MAX_COMMENT))}
+            inputRef={commentRef}
+            onChange={(e) => {
+              const value = e.target.value.slice(0, MAX_COMMENT);
+              setComment(value);
+              mentions.update(value, e.target.selectionStart);
+            }}
+            onSelect={(e) => {
+              const input = e.target as HTMLTextAreaElement;
+              mentions.update(input.value, input.selectionStart);
+            }}
+            onBlur={() => setTimeout(mentions.close, 150)}
             onKeyDown={(e) => {
+              if (mentions.handleKeyDown(e)) return;
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 handleSend();
@@ -491,6 +527,14 @@ export const TipDialog = ({
                 transition: 'font-size 150ms ease',
               },
             }}
+          />
+        )}
+        {commentOffered && (
+          <MentionSuggestions
+            suggestions={mentions.suggestions}
+            active={mentions.active}
+            onPick={mentions.pick}
+            floating={false}
           />
         )}
 
