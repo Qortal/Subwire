@@ -45,7 +45,9 @@ const TABBABLE =
 // below (near the bottom of the screen), beside the count and just above its
 // row: the row's other counts stay in reach and only the end of a long title
 // is covered. Above the count, over the title, when the side has no room
-// either (narrow screens).
+// either (narrow screens). When the whole card fits on no side (a tall card
+// mid-screen on a phone), it moves up or down to stay on screen, over the
+// count if need be, so none of it (such as "Read all …") is cut off.
 const POPPER_MODIFIERS = [
   {
     name: 'offset',
@@ -64,7 +66,7 @@ const POPPER_MODIFIERS = [
     name: 'flip',
     options: { fallbackPlacements: ['right-end', 'top-start'] },
   },
-  { name: 'preventOverflow', options: { padding: 8 } },
+  { name: 'preventOverflow', options: { padding: 8, altAxis: true } },
 ];
 
 // The corner each placement grows from: the one nearest the count.
