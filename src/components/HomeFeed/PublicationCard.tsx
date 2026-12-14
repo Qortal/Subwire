@@ -1,6 +1,5 @@
-import { ReactNode, RefObject, useEffect } from 'react';
+import { ReactNode, RefObject } from 'react';
 import { Box, CardActionArea, Skeleton, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
 import {
   ChatBubbleOutline as CommentsIcon,
   FavoriteBorder as LikesIcon,
@@ -15,9 +14,8 @@ import { avatarUrl } from '../../utils/avatarUrl';
 import { articlePath } from '../../utils/articlePath';
 import { warmLikeIdentifier } from '../../hooks/useCardLikers';
 import { warmThreadKey } from '../../hooks/useCommentPreview';
-import { useArticleCover } from '../../hooks/useArticleCover';
-import { rememberCoverFromArticle } from '../../utils/coverThumbCache';
-import { CoverBackdrop, HomeCard } from './CoverCard';
+import { CoverWindow, HomeCard } from './CoverCard';
+import { coverTagSx, windowPanelSx } from './coverWindowSx';
 import { cardActionSx } from './cardActionSx';
 import type { CardCountsState } from './cardData';
 import { CARD_HEIGHT } from './cardGrid';
@@ -41,29 +39,11 @@ export const MetaText = ({ children }: { children: ReactNode }) => (
   </Typography>
 );
 
-/** A soft round badge before the top line, e.g. Trending's rank */
+/** Trending's rank, on the card's cover */
 export const RankBadge = ({ rank }: { rank: number }) => (
   // The list's order already tells the rank to screen readers
-  <Box
-    aria-hidden
-    sx={({ palette }) => ({
-      minWidth: 24,
-      height: 24,
-      px: 0.75,
-      borderRadius: 12,
-      display: 'inline-flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      // A soft badge whose number keeps 5:1 contrast in both themes
-      bgcolor: alpha(palette.primary.main, 0.16),
-      color:
-        palette.mode === 'dark' ? palette.primary.light : palette.primary.dark,
-      fontSize: 13,
-      fontWeight: 700,
-      flexShrink: 0,
-    })}
-  >
-    {rank}
+  <Box aria-hidden sx={coverTagSx}>
+    #{rank}
   </Box>
 );
 
@@ -84,24 +64,6 @@ const PublisherLine = ({ name }: { name: string }) => (
     </Typography>
   </Box>
 );
-
-/**
- * The cover from the article itself, when no thumbnail was kept. It leaves
- * one, so later visits, cards and search don't download the article for it.
- */
-export const ArticleCover = ({
-  item,
-  cardRef,
-}: {
-  item: QortalMetadata;
-  cardRef: RefObject<HTMLDivElement | null>;
-}) => {
-  const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
-  useEffect(() => {
-    if (cover) rememberCoverFromArticle(item, { coverImage: { src: cover } });
-  }, [cover, item]);
-  return cover ? <CoverBackdrop src={cover} /> : null;
-};
 
 /**
  * The counts over a card's foot. Each opens a preview of who liked or
@@ -197,13 +159,18 @@ export const CardSkeleton = () => (
 
 interface PublicationCardProps {
   cardRef?: RefObject<HTMLDivElement | null>;
-  /** The blurred cover behind the card, or what loads it */
-  backdrop?: ReactNode;
-  /** The top line: a badge, the kind and a time */
+  /** The cover at the top; null or undefined shows a colour */
+  coverSrc?: string | null;
+  /** The cover is a small stand-in, shown blurred */
+  coverSoft?: boolean;
+  /** Small labels on the cover's top left, e.g. Trending's rank */
+  coverTags?: ReactNode;
+  /** The top line of the words: the kind and a time */
   meta: ReactNode;
   title: string;
-  /** The publisher, shown with their avatar */
-  name: string;
+  subtitle?: string;
+  /** The publisher, shown with their avatar; a draft has none */
+  name?: string;
   onOpen: () => void;
   /** At the card's foot, inside its button, e.g. the reading progress */
   footer?: ReactNode;
@@ -212,59 +179,96 @@ interface PublicationCardProps {
    * its button, as buttons of their own can't be inside it.
    */
   counts?: ReactNode;
-  /** A control in the top right corner (see cardCornerRevealSx) */
+  /** A control in the top right corner, on the cover (see coverControlSx) */
   corner?: ReactNode;
 }
 
 /**
- * The compact publication card of Trending and Continue reading: a blurred
- * cover, the kind and age, the title, the publisher with their avatar, and
- * the counts.
+ * The publication card of Trending, Continue reading and the drafts, like a
+ * small window of the publication's page: its cover on top, and the kind and
+ * age, title, subtitle and publisher on a grey panel below, with the counts.
  */
 export const PublicationCard = ({
   cardRef,
-  backdrop,
+  coverSrc,
+  coverSoft,
+  coverTags,
   meta,
   title,
+  subtitle,
   name,
   onOpen,
   footer,
   counts,
   corner,
 }: PublicationCardProps) => (
-  <HomeCard ref={cardRef} elevation={0} sx={{ minHeight: CARD_HEIGHT }}>
-    {backdrop}
-    <CardActionArea
-      onClick={onOpen}
-      sx={{ ...cardActionSx, p: `${CARD_PADDING}px`, gap: 0.75 }}
-    >
+  <HomeCard
+    ref={cardRef}
+    elevation={0}
+    sx={{ minHeight: CARD_HEIGHT, display: 'flex', flexDirection: 'column' }}
+  >
+    <CardActionArea onClick={onOpen} sx={{ ...cardActionSx, flex: 1, p: 0 }}>
+      <CoverWindow src={coverSrc} soft={coverSoft} seed={title}>
+        {coverTags && (
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              display: 'flex',
+              gap: 0.75,
+            }}
+          >
+            {coverTags}
+          </Box>
+        )}
+      </CoverWindow>
       <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 1,
-          minWidth: 0,
-          minHeight: 24,
-          // Clear of the corner control
-          pr: corner ? 4 : 0,
-        }}
+        sx={(theme) => ({
+          ...windowPanelSx(theme),
+          p: `${CARD_PADDING}px`,
+          pt: 1.5,
+          gap: 0.75,
+        })}
       >
-        {meta}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            minWidth: 0,
+            minHeight: 20,
+          }}
+        >
+          {meta}
+        </Box>
+        <Typography
+          variant="subtitle1"
+          component="h3"
+          fontWeight={700}
+          sx={{ lineHeight: 1.35, ...clampLines(2) }}
+        >
+          {title}
+        </Typography>
+        {subtitle && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ lineHeight: 1.45, ...clampLines(2) }}
+          >
+            {subtitle}
+          </Typography>
+        )}
+        {name && <PublisherLine name={name} />}
+        {footer && <Box sx={{ mt: 'auto', pt: 0.5 }}>{footer}</Box>}
+        {counts && (
+          // Keeps the counts' place: they sit over it
+          <Box
+            aria-hidden
+            sx={{ mt: 'auto', pt: 0.5, height: COUNTS_HEIGHT }}
+          />
+        )}
       </Box>
-      <Typography
-        variant="subtitle1"
-        component="h3"
-        fontWeight={700}
-        sx={{ lineHeight: 1.35, ...clampLines(2) }}
-      >
-        {title}
-      </Typography>
-      <PublisherLine name={name} />
-      {footer && <Box sx={{ mt: 'auto', pt: 0.5 }}>{footer}</Box>}
-      {counts && (
-        // Keeps the counts' place: they sit over it
-        <Box aria-hidden sx={{ mt: 'auto', pt: 0.5, height: COUNTS_HEIGHT }} />
-      )}
     </CardActionArea>
     {counts}
     {corner}

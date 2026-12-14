@@ -17,17 +17,15 @@ import {
 import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
 import { capPerAuthor, rankTrending } from '../../utils/engagementRank';
 import { HomeSection } from './HomeSection';
-import { CoverBackdrop } from './CoverCard';
 import { cardRowSx } from './cardGrid';
 import {
-  ArticleCover,
   CardCounts,
   CardSkeleton,
   MetaText,
   PublicationCard,
   RankBadge,
 } from './PublicationCard';
-import { kindLabel, useCardCounts, useKeptThumb } from './cardData';
+import { kindLabel, useCardCounts, usePublicationCover } from './cardData';
 
 const TrendingCard = ({
   publication,
@@ -42,29 +40,23 @@ const TrendingCard = ({
   const { item, kind, group } = publication;
   // Live counts, so a like or comment given since the list was ranked shows
   const counts = useCardCounts(item, group, publication);
-  const thumb = useKeptThumb(item);
+  const cover = usePublicationCover(item, cardRef);
   const title = item.metadata?.title?.trim() || 'Untitled';
 
   return (
     <PublicationCard
       cardRef={cardRef}
-      backdrop={
-        thumb ? (
-          <CoverBackdrop src={thumb} />
-        ) : (
-          thumb === null && <ArticleCover item={item} cardRef={cardRef} />
-        )
-      }
+      coverSrc={cover.src}
+      coverSoft={cover.soft}
+      coverTags={<RankBadge rank={rank} />}
       meta={
-        <>
-          <RankBadge rank={rank} />
-          <MetaText>
-            {kindLabel(kind)} ·{' '}
-            {formatDistanceToNow(item.created, { addSuffix: true })}
-          </MetaText>
-        </>
+        <MetaText>
+          {kindLabel(kind)} ·{' '}
+          {formatDistanceToNow(item.created, { addSuffix: true })}
+        </MetaText>
       }
       title={title}
+      subtitle={item.metadata?.description?.trim() || undefined}
       name={item.name}
       onOpen={() =>
         navigate(articlePath(item.name, item.identifier), {

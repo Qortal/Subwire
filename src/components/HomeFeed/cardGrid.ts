@@ -1,11 +1,12 @@
-// The size and row layout of the compact publication cards (Trending and
-// Continue reading).
+// The size and row layout of the publication cards (Trending, Continue
+// reading and the drafts).
 
 /**
- * Every card is at least as tall as one with a two-line title and counts,
- * and so are the placeholders, so nothing below moves when the cards arrive.
+ * Every card is at least as tall as one with its cover, a two-line title, a
+ * line of subtitle and counts, and so are the placeholders, so nothing below
+ * moves when the cards arrive.
  */
-export const CARD_HEIGHT = 160;
+export const CARD_HEIGHT = 280;
 
 /**
  * A short row of cards: a grid from small screens up; below that one row
