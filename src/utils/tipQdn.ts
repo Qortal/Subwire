@@ -554,6 +554,8 @@ function signatureSubject(
     }
     return null;
   })().catch(() => null);
+  // Without the hash the tip records weren't read: don't keep that answer.
+  if (!hash) return winner;
   winners.set(signature, winner);
   void winner.then((S) => {
     if (!S && winners.get(signature) === winner) winners.delete(signature);
