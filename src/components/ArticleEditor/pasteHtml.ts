@@ -337,9 +337,25 @@ function fixLists(doc: Document): void {
 }
 
 // ---- images ---------------------------------------------------------------
+const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u;
+
+// X, Discord, Facebook, WhatsApp and Gmail draw emoji as pictures with the
+// emoji itself (or its :name:) as the alt text.
+function emojiText(img: Element): string | null {
+  const alt = (img.getAttribute('alt') || '').trim();
+  if (!alt || alt.length > 40) return null;
+  if (EMOJI.test(alt) && [...alt].length <= 8) return alt;
+  return /emoji/i.test(img.getAttribute('class') || '') ? alt : null;
+}
+
 function dropRemoteImages(doc: Document): number {
   let dropped = 0;
   doc.body.querySelectorAll('img').forEach((img) => {
+    const emoji = emojiText(img);
+    if (emoji) {
+      img.replaceWith(emoji);
+      return;
+    }
     const src = img.getAttribute('src') || '';
     if (/^data:image\//i.test(src) || /^blob:/i.test(src)) return;
     if (src && !/^data:/i.test(src)) dropped++;
