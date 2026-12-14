@@ -1,5 +1,5 @@
 import { styled } from '@mui/material/styles';
-import { Box, Typography, Card, Avatar } from '@mui/material';
+import { Box, Typography, Card } from '@mui/material';
 import {
   PlayCircleOutline as VideoIcon,
   AudiotrackOutlined as AudioIcon,
@@ -17,6 +17,7 @@ import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
+import { LazyAvatar } from './LazyAvatar';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -233,13 +234,13 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
             }}
             sx={{ cursor: 'pointer', '&:hover': { opacity: 0.7 }, mt: 'auto' }}
           >
-            <Avatar
+            <LazyAvatar
               src={getAvatarUrl(qortalMetadata.name)}
               alt={qortalMetadata.name}
               sx={{ width: 32, height: 32 }}
             >
               {qortalMetadata.name.charAt(0).toUpperCase()}
-            </Avatar>
+            </LazyAvatar>
             <Box sx={{ flex: 1, minWidth: 0 }}>
               <Typography variant="body2" fontWeight={600}>
                 {qortalMetadata.name}
@@ -489,7 +490,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
           onClick={handleAuthorClick}
           sx={{ cursor: 'pointer', '&:hover': { opacity: 0.7 } }}
         >
-          <Avatar
+          <LazyAvatar
             src={avatarUrl}
             alt={qortalMetadata.name}
             sx={{
@@ -500,7 +501,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
             }}
           >
             {qortalMetadata.name.charAt(0).toUpperCase()}
-          </Avatar>
+          </LazyAvatar>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography
               variant="body2"
