@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAtomValue } from 'jotai';
+import { useLocation } from 'react-router-dom';
 import { Button, IconButton, Snackbar } from '@mui/material';
 import { Close as CloseIcon } from '@mui/icons-material';
 import { hiddenPublisherChangeAtom } from '../state/global/hiddenPublishers';
@@ -16,18 +17,46 @@ export const HiddenPublisherSnackbar = () => {
   // Only keyboard focus holds it open; after a click it hides as usual
   const [hasFocus, setHasFocus] = useState(false);
   const undoRef = useRef<HTMLButtonElement>(null);
+  // Whether the reader last used the keyboard or a pointer
+  const usedKeyboardRef = useRef(false);
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    const onKey = () => {
+      usedKeyboardRef.current = true;
+    };
+    const onPointer = () => {
+      usedKeyboardRef.current = false;
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPointer, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPointer, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!change) return;
     setOpenId(change.id);
     setHasFocus(false);
-    // The card that was hidden took the focus with it: hand it to Undo
+    // The card that was hidden took keyboard focus with it: hand it to
+    // Undo. Not after a click, where focus in it would hold it open.
+    if (!usedKeyboardRef.current) return;
     const timer = setTimeout(() => {
       const active = document.activeElement;
       if (!active || active === document.body) undoRef.current?.focus();
     }, 50);
     return () => clearTimeout(timer);
   }, [change]);
+
+  // It's about the page it was raised on: close it on another page
+  const pathnameRef = useRef(pathname);
+  useEffect(() => {
+    if (pathnameRef.current === pathname) return;
+    pathnameRef.current = pathname;
+    setOpenId(null);
+  }, [pathname]);
 
   const open = !!change && openId === change.id;
 
