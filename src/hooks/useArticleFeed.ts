@@ -133,6 +133,15 @@ async function loadNextPage(
   state.expiry = state.failed ? 0 : Date.now() + FEED_CACHE_MS;
 }
 
+// Forgets feeds that can no longer be reused, so visiting many profiles
+// doesn't keep every list in memory.
+function pruneFeeds() {
+  const now = Date.now();
+  for (const [listName, state] of feeds) {
+    if (!state.pending && state.expiry <= now) feeds.delete(listName);
+  }
+}
+
 interface UseArticleFeedOptions {
   listName: string;
   // null while the search identifiers are still being built.
@@ -209,6 +218,7 @@ export function useArticleFeed({
         .finally(() => {
           fresh.pending = null;
         });
+      pruneFeeds();
       feeds.set(listName, fresh);
       state = fresh;
       sessionStorage.removeItem(feedScrollKey(listName));
