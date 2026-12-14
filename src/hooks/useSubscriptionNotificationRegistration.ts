@@ -13,6 +13,7 @@ import {
   GROUP_PRIVATE_ARTICLE,
   GROUP_PRIVATE_EPISODE,
 } from '../utils/articleQdn';
+import { alertLinkAppName } from '../utils/appLinks';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 
 declare const qortalRequest: (params: any) => Promise<any>;
@@ -195,7 +196,7 @@ export function useSubscriptionNotificationRegistration() {
     prevNotificationValuesRef.current = currentValues;
     
     const groupIds = Array.from(memberGroups.keys());
-    const appName = 'subwire';
+    const appName = alertLinkAppName();
     const baseFilters = {
       service: SERVICE_DOCUMENT,
       excludeBlocked: true,
