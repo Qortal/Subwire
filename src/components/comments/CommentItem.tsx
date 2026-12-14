@@ -27,7 +27,7 @@ import {
 } from '../../utils/tqc1Qdn';
 import { bodyKey } from '../../hooks/useCommentThread';
 import { copyToClipboard } from '../../utils/clipboard';
-import { useTestIdentifiers } from '../../constants/qdn';
+import { articleLink } from '../../utils/appLinks';
 import { CommentText } from './CommentText';
 import { CommentComposer } from './CommentComposer';
 
@@ -146,9 +146,8 @@ export function CommentItem({
 
   const copyLink = async () => {
     try {
-      const base = useTestIdentifiers ? 'a-test-2' : 'Subwire';
       await copyToClipboard(
-        `qortal://APP/${base}/article/${encodeURIComponent(ctx.publisher)}/${encodeURIComponent(ctx.articleIdentifier)}?comment=${node.C}`
+        `${articleLink(ctx.publisher, ctx.articleIdentifier)}?comment=${node.C}`
       );
       showSuccess('Link copied to clipboard!');
     } catch (error) {
