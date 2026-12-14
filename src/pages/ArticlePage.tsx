@@ -551,18 +551,6 @@ export const ArticlePage = () => {
       content = restoreImagesForDisplay(content, displayArticleData.images);
     }
 
-    // Normalize smart quotes used as code delimiters (e.g. 'word' or 'word') to backticks so they render as inline code
-    const BACKTICK = '\u0060';
-    const LEFT_SINGLE = '\u2018';
-    const RIGHT_SINGLE = '\u2019';
-    content = content.replace(
-      new RegExp(
-        `([${LEFT_SINGLE}${RIGHT_SINGLE}])([^\\s${LEFT_SINGLE}${RIGHT_SINGLE}]+)\\1`,
-        'g'
-      ),
-      `${BACKTICK}$2${BACKTICK}`
-    );
-
     // Then, convert Markdown to HTML and process bare URLs
     const html = marked.parse(content, {
       breaks: true, // Support line breaks
