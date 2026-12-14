@@ -655,6 +655,29 @@ export const SearchPage = () => {
             Couldn’t load publications. Writers can still be searched.
           </Alert>
         )}
+        {q && search.hiddenMatches > 0 && (
+          <Alert
+            severity="info"
+            variant="outlined"
+            sx={{ mb: 3 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => navigate('/settings#hidden-publishers')}
+                sx={{ textTransform: 'none', whiteSpace: 'nowrap' }}
+              >
+                Hidden publishers
+              </Button>
+            }
+          >
+            {search.hiddenMatches === 1
+              ? '1 match is'
+              : `${search.hiddenMatches} matches are`}{' '}
+            from publishers you’ve hidden, so{' '}
+            {search.hiddenMatches === 1 ? 'it isn’t' : 'they aren’t'} shown.
+          </Alert>
+        )}
         {!q
           ? renderEmptyQuery()
           : nothingFound && tab === 'all'
