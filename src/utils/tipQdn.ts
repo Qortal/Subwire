@@ -125,6 +125,8 @@ export interface TipComment {
   C: string;
   text: string;
   published: boolean;
+  /** The thread's subject record went out with it: not sent again. */
+  subjectSent?: boolean;
 }
 
 /** Your own tip from this session, shown before others can see it. */
@@ -1017,7 +1019,9 @@ const isTipComment = (value: unknown): value is TipComment => {
     COMMENT_ID.test(comment.C) &&
     typeof comment.text === 'string' &&
     comment.text.trim() !== '' &&
-    typeof comment.published === 'boolean'
+    typeof comment.published === 'boolean' &&
+    (comment.subjectSent === undefined ||
+      typeof comment.subjectSent === 'boolean')
   );
 };
 
@@ -1317,7 +1321,8 @@ async function recordTip(
       : current.tipComment;
     if (pendingComment) {
       const hasSubjectRecord =
-        known.hasSubjectRecord ?? (await threadHasSubjectRecord(current));
+        !!pendingComment.subjectSent ||
+        (known.hasSubjectRecord ?? (await threadHasSubjectRecord(current)));
       comment = await tipCommentPublish(
         current,
         pendingComment,
@@ -1344,9 +1349,18 @@ async function recordTip(
         }
       }
     }
+    const subjectRecord = comment?.rows.find(
+      (row) => row.identifier !== comment?.identifier
+    );
     const tipComment =
       current.tipComment && pendingComment
-        ? { ...current.tipComment, published: commentOut }
+        ? {
+            ...current.tipComment,
+            published: commentOut,
+            ...(subjectRecord && !failedIds.has(subjectRecord.identifier)
+              ? { subjectSent: true }
+              : {}),
+          }
         : current.tipComment;
     current = {
       ...current,
