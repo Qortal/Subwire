@@ -57,7 +57,7 @@ import {
   VideoMetadata,
   MediaAttachment,
 } from '../utils/articleQdn';
-import { VideoMetadataDialog } from '../components/VideoMetadataDialog';
+import { LazyVideoMetadataDialog } from '../components/LazyVideoMetadataDialog';
 import {
   saveDraft,
   deleteDraft,
@@ -1772,7 +1772,7 @@ export const WritePage = () => {
       )}
 
       {/* Video Metadata Dialog */}
-      <VideoMetadataDialog
+      <LazyVideoMetadataDialog
         open={showMetadataDialog}
         onClose={handleCloseMetadataDialog}
         onSave={handleSaveMetadata}
