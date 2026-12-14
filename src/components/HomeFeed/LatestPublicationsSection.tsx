@@ -27,17 +27,19 @@ const LatestPublicationItem = ({ metadata }: { metadata: QortalMetadata }) => {
 export const LatestPublicationsSection = () => {
   const navigate = useNavigate();
   const { hidden, isHidden } = useHiddenPublishers();
-  // Fetch a few extra when some publishers are hidden, to fill the section
+  // Reads further pages when hidden publishers would leave the section short
   const { publications: latest, hasError } = useLatestPublications(
-    hidden.length > 0 ? SHOWN_PUBLICATIONS * 3 : SHOWN_PUBLICATIONS
+    SHOWN_PUBLICATIONS,
+    hidden
   );
+  // Also filtered here, so a card goes as soon as its publisher is hidden,
+  // while the next ones load
   const publications = useMemo(
-    () =>
-      latest
-        ?.filter((metadata) => !isHidden(metadata.name))
-        .slice(0, SHOWN_PUBLICATIONS) ?? null,
+    () => latest?.filter((metadata) => !isHidden(metadata.name)) ?? null,
     [latest, isHidden]
   );
+  const allHidden =
+    !hasError && hidden.length > 0 && publications?.length === 0;
 
   return (
     <HomeSection
@@ -79,20 +81,45 @@ export const LatestPublicationsSection = () => {
             <Typography variant="h6" fontWeight={600} gutterBottom>
               {hasError
                 ? "Couldn't load the latest publications"
-                : 'No publications yet'}
+                : allHidden
+                  ? 'Nothing new to show'
+                  : 'No publications yet'}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
               {hasError
                 ? 'Please try again in a moment, or browse them all.'
-                : 'Be the first to publish something!'}
+                : allHidden
+                  ? "The newest publications are all from publishers you've hidden."
+                  : 'Be the first to publish something!'}
             </Typography>
-            <Button
-              variant="outlined"
-              onClick={() => navigate(hasError ? '/discover' : '/write')}
-              sx={{ textTransform: 'none', fontWeight: 600 }}
+            <Box
+              sx={{
+                display: 'flex',
+                gap: 1.5,
+                justifyContent: 'center',
+                flexWrap: 'wrap',
+              }}
             >
-              {hasError ? 'Explore Publications' : 'Start Writing'}
-            </Button>
+              <Button
+                variant="outlined"
+                onClick={() =>
+                  navigate(hasError || allHidden ? '/discover' : '/write')
+                }
+                sx={{ textTransform: 'none', fontWeight: 600 }}
+              >
+                {hasError || allHidden
+                  ? 'Explore Publications'
+                  : 'Start Writing'}
+              </Button>
+              {allHidden && (
+                <Button
+                  onClick={() => navigate('/settings#hidden-publishers')}
+                  sx={{ textTransform: 'none', fontWeight: 600 }}
+                >
+                  Hidden publishers
+                </Button>
+              )}
+            </Box>
           </Box>
         )}
       </Box>
