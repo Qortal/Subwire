@@ -1137,15 +1137,8 @@ let restored = false;
 function restoreOwnTips() {
   if (restored) return;
   restored = true;
-  let stored: unknown;
-  try {
-    stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
-  } catch {
-    return;
-  }
-  if (!stored || typeof stored !== 'object') return;
   const now = Date.now();
-  for (const list of Object.values(stored as Record<string, unknown>)) {
+  for (const list of Object.values(readStoredTips())) {
     if (!Array.isArray(list)) continue;
     for (const tip of list) {
       if (!isStoredTip(tip) || isExpired(tip, now)) continue;
@@ -1160,9 +1153,38 @@ function restoreOwnTips() {
   }
 }
 
+/** The stored tips, as they are now (another tab may have changed them). */
+function readStoredTips(): Record<string, unknown> {
+  try {
+    const stored: unknown = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) || '{}'
+    );
+    return stored && typeof stored === 'object'
+      ? (stored as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 function saveOwnTips() {
   const now = Date.now();
   const byAddress: Record<string, StoredTip[]> = {};
+  const known = new Set<string>();
+  for (const list of ownTips.values()) {
+    for (const tip of list) known.add(tip.key);
+  }
+  // Another tab or window keeps its tips here too: keep the ones this tab
+  // doesn't know, and write over only its own.
+  for (const [address, list] of Object.entries(readStoredTips())) {
+    if (!Array.isArray(list)) continue;
+    for (const tip of list) {
+      if (!isStoredTip(tip) || known.has(tip.key) || isExpired(tip, now)) {
+        continue;
+      }
+      (byAddress[address] ??= []).push(tip);
+    }
+  }
   for (const list of ownTips.values()) {
     for (const tip of list) {
       if (tip.status === 'recorded' || isExpired(tip, now)) continue;
