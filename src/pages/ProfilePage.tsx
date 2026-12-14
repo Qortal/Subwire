@@ -322,18 +322,28 @@ export const ProfilePage = () => {
 
   // Track previous profile existence to detect when profile actually loads
   const prevProfileExistsRef = useRef(false);
+  // Name the list wait belongs to, and when that wait started
+  const listWaitRef = useRef<{ name?: string | null; start: number }>({
+    name: null,
+    start: 0,
+  });
   
   // Wait up to 3 seconds for profile to load before showing the list
   // This ensures encrypted content is included from the start if available
   useEffect(() => {
-    // Reset when name changes
-    setIsReadyToShowList(false);
-    prevProfileExistsRef.current = false;
+    // Reset when name changes (not when the account finishes loading)
+    if (listWaitRef.current.name !== name) {
+      listWaitRef.current = { name, start: Date.now() };
+      setIsReadyToShowList(false);
+      prevProfileExistsRef.current = false;
+    }
 
-    // Set up 3-second timeout
+    // Set up 3-second timeout (counted from the name change)
+    const elapsed = Date.now() - listWaitRef.current.start;
+    const delay = Math.max(0, 3000 - elapsed);
     const timeout = setTimeout(() => {
       setIsReadyToShowList(true);
-    }, 3000);
+    }, delay);
 
     // If we get a profile (with or without groupId), we can show the list immediately
     const checkProfile = () => {
