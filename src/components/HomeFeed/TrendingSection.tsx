@@ -23,6 +23,8 @@ import { alpha } from '@mui/material/styles';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import { QortalMetadata } from 'qapp-core';
+import { LazyAvatar } from '../LazyAvatar';
+import { avatarUrl } from '../../utils/avatarUrl';
 import {
   RankedPublication,
   usePublicationWindow,
@@ -236,9 +238,22 @@ const TrendingCard = ({
         >
           {title}
         </Typography>
-        <Typography variant="body2" color="text.secondary" noWrap>
-          by {item.name}
-        </Typography>
+        <Box
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}
+        >
+          {/* The name beside it says whose it is */}
+          <LazyAvatar
+            src={avatarUrl(item.name)}
+            alt=""
+            aria-hidden
+            sx={{ width: 22, height: 22, fontSize: 12, flexShrink: 0 }}
+          >
+            {item.name.charAt(0).toUpperCase()}
+          </LazyAvatar>
+          <Typography variant="body2" color="text.secondary" noWrap>
+            by {item.name}
+          </Typography>
+        </Box>
         <Box
           sx={{
             mt: 'auto',
