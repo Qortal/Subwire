@@ -39,6 +39,7 @@ import {
   tipsAgree,
   TQC1_PREFIX,
   TQC1_SERVICE,
+  tqc1Subjects,
   type Tqc1Body,
   type Tqc1Node,
   type Tqc1Row,
@@ -205,6 +206,13 @@ export async function articleTipPrefix(
   ]);
   return tipHash && articleHash ? tipHash + articleHash : null;
 }
+
+/**
+ * What a tip sent from a writer's page is on, in place of an article: their
+ * name, written as a comment on a name has it. Its records have a prefix of
+ * their own, so one search finds a writer's.
+ */
+export const writerTipSubject = (name: string) => tqc1Subjects.name(name);
 
 export function tipDescription(input: {
   signature: string;
@@ -1740,14 +1748,25 @@ export function retryTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
   return recordTip(latest, hash, { retry: true });
 }
 
-/** Why a record or comment failed, in words for the reader. */
-export function tipRecordErrorMessage(error: unknown): string {
+/**
+ * Why a record or comment failed, in words for the reader. from: where the
+ * tip was sent, an article or the writer's page.
+ */
+export function tipRecordErrorMessage(
+  error: unknown,
+  from: 'article' | 'writer' = 'article'
+): string {
   const code = error instanceof Error ? error.message : '';
+  const onWriter = from === 'writer';
   if (code === 'payment-not-found') {
-    return "Your payment isn't on the network yet. Try again in a minute at the end of the article.";
+    return onWriter
+      ? "Your payment isn't on the network yet. Try again in a minute on their page."
+      : "Your payment isn't on the network yet. Try again in a minute at the end of the article.";
   }
   if (code === 'tip-expired') {
-    return 'Your tip was paid but can no longer be shown on the article.';
+    return onWriter
+      ? 'Your tip was paid but can no longer be counted on their page.'
+      : 'Your tip was paid but can no longer be shown on the article.';
   }
   if (code === 'comment-unpublished') {
     return "Your tip was sent. Your comment isn't published yet.";
@@ -1755,5 +1774,7 @@ export function tipRecordErrorMessage(error: unknown): string {
   if (code === 'subject-unpublished') {
     return "Your tip and comment are published, but other apps can't tell yet which article your comment is on. Try again later.";
   }
-  return "Your tip was sent, but it isn't shown on the article yet. You can try again at the end of the article within a day.";
+  return onWriter
+    ? "Your tip was sent, but it isn't counted on their page yet. You can try again there within a day."
+    : "Your tip was sent, but it isn't shown on the article yet. You can try again at the end of the article within a day.";
 }

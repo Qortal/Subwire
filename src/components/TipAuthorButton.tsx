@@ -33,8 +33,9 @@ interface TipAuthorButtonProps {
   /** The author's registered name. */
   name?: string;
   /**
-   * The article being read. When set, a tip also publishes a small record
-   * under the tipper's name so it shows on the article.
+   * The article being read. A tip also publishes a small record under the
+   * tipper's name so it shows on the article, or without one, so it counts
+   * on the writer's page.
    */
   articleIdentifier?: string;
   /** Offer to publish a comment with the tip (public articles only). */
