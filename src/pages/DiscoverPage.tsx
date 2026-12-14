@@ -43,6 +43,7 @@ import {
   ENTITY_EPISODE,
 } from '../utils/articleQdn';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
+import { didListSearchFail } from '../utils/listSearchCheck';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -334,6 +335,9 @@ export const DiscoverPage = () => {
     return <LoaderItem />;
   }, []);
 
+  const listRef = useRef<{ resetSearch?: () => void } | null>(null);
+  const listSourcesRef = useRef<Array<Record<string, unknown> | undefined>>([]);
+
   const loaderList = useCallback((status: LoaderListStatus) => {
     return (
       <LoaderState
@@ -341,6 +345,8 @@ export const DiscoverPage = () => {
         emptyIcon="📝"
         emptyTitle="No articles yet"
         emptyMessage="Be the first to publish an article!"
+        onRetry={() => listRef.current?.resetSearch?.()}
+        checkForFailure={() => didListSearchFail(listSourcesRef.current)}
       />
     );
   }, []);
@@ -495,6 +501,14 @@ export const DiscoverPage = () => {
     searchQuery,
     searchNames,
   ]);
+
+  // Sources the empty-list check searches again to tell "failed" from "empty"
+  useEffect(() => {
+    listSourcesRef.current = [
+      { ...search },
+      ...(secondaryDataSources || []).map((source) => source?.params),
+    ];
+  }, [search, secondaryDataSources]);
   // Get tab title for display
   const getTabTitle = () => {
     switch (selectedTab) {
@@ -804,6 +818,7 @@ export const DiscoverPage = () => {
             >
               <ResourceListDisplay
                 key={selectedTab}
+                ref={listRef}
                 styles={{
                   gap: 20,
                 }}
