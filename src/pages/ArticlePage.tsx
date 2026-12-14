@@ -976,6 +976,7 @@ export const ArticlePage = () => {
               <TipAuthorButton
                 name={name}
                 articleIdentifier={identifier}
+                allowComment={!articleData.groupId}
                 appearance="hero-icon"
               />
               <IconButton
@@ -1266,7 +1267,11 @@ export const ArticlePage = () => {
                   </Typography>
                 </Box>
               )}
-              <TipAuthorButton name={name} articleIdentifier={identifier} />
+              <TipAuthorButton
+                name={name}
+                articleIdentifier={identifier}
+                allowComment={!articleData.groupId}
+              />
               <TipSupporters article={identifier} author={name} />
             </ActionBar>
 
