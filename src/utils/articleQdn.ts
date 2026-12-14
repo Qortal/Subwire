@@ -145,13 +145,15 @@ export async function processArticleImages(
         images.push(existingImages[oldIndex]);
       });
 
-    // Update subwire-image:// references with new indices
-    oldToNewIndexMap.forEach((newIndex, oldIndex) => {
-      processedContent = processedContent.replace(
-        new RegExp(`subwire-image://${oldIndex}`, 'g'),
-        `subwire-image://${newIndex}`
-      );
-    });
+    // Update subwire-image:// references with new indices in one pass, so
+    // that remapping index 1 never touches index 10, 11 and so on
+    processedContent = processedContent.replace(
+      /subwire-image:\/\/(\d+)/g,
+      (ref, index) =>
+        oldToNewIndexMap.has(Number(index))
+          ? `subwire-image://${oldToNewIndexMap.get(Number(index))}`
+          : ref
+    );
   }
 
   // Process new images (blob URLs)
@@ -210,20 +212,13 @@ export function restoreImagesForDisplay(
   content: string,
   images: ArticleImage[]
 ): string {
-  let restoredContent = content;
-
-  images.forEach((image, index) => {
-    // Create data URL from base64
-    const dataUrl = `data:image/webp;base64,${image.src}`;
-
-    // Replace subwire-image reference with actual data URL
-    restoredContent = restoredContent.replace(
-      `subwire-image://${index}`,
-      dataUrl
-    );
+  // One pass over every reference: each index is read whole (10 is never
+  // taken for 1), and an image used more than once is restored every time
+  return content.replace(/subwire-image:\/\/(\d+)/g, (ref, index) => {
+    const src = String(images[Number(index)]?.src || '').replace(/\s+/g, '');
+    if (!src) return ref;
+    return src.startsWith('data:') ? src : `data:image/webp;base64,${src}`;
   });
-
-  return restoredContent;
 }
 
 export interface ArticleImage {
