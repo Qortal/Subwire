@@ -60,6 +60,7 @@ import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
 import { TipAuthorButton } from '../components/TipAuthorButton';
+import { TipSupporters } from '../components/TipSupporters';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 
 declare const qortalRequest: (params: {
@@ -315,6 +316,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
 const ActionBar = styled(Box)(({ theme }) => ({
   display: 'flex',
   alignItems: 'center',
+  flexWrap: 'wrap',
   gap: theme.spacing(2),
   padding: theme.spacing(3, 0),
   borderTop: `1px solid ${theme.palette.divider}`,
@@ -1220,6 +1222,7 @@ export const ArticlePage = () => {
                 </Typography>
               </Box>
               <TipAuthorButton name={name} articleIdentifier={identifier} />
+              <TipSupporters article={identifier} author={name} />
             </ActionBar>
 
             {/* Comments Section */}
