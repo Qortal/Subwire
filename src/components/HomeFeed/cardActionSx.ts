@@ -17,6 +17,24 @@ export const cardCornerActionSx = {
   zIndex: 2,
 } as const;
 
+/**
+ * A control in a card's top right corner, such as Remove or the publisher's
+ * menu. Where the device can hover, it shows while the card is hovered or
+ * focused, so the cards stay calm.
+ */
+export const cardCornerRevealSx = {
+  position: 'absolute',
+  top: 8,
+  right: 8,
+  zIndex: 3,
+  '@media (hover: hover)': {
+    opacity: 0,
+    transition: 'opacity 0.15s ease',
+    '*:hover > &, *:focus-within > &, &:has([aria-expanded="true"]), &:focus-visible':
+      { opacity: 1 },
+  },
+} as const;
+
 /** Quiet text button for section tools such as Clear */
 export const sectionToolSx = {
   textTransform: 'none',

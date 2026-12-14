@@ -2,7 +2,6 @@ import { RefObject, useEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
-  CardActionArea,
   IconButton,
   LinearProgress,
   Snackbar,
@@ -26,12 +25,17 @@ import {
   getCachedArticleCover,
   loadArticleCover,
 } from '../../utils/articleCover';
+import { articlePath } from '../../utils/articlePath';
+import { classify, type PubKind } from '../../utils/searchIndex';
 import { useNearViewport } from '../../hooks/useNearViewport';
+import { useIndexPrefixes } from '../../hooks/useIndexPrefixes';
 import { HomeSection } from './HomeSection';
-import { CoverBackdrop, HomeCard } from './CoverCard';
+import { CoverBackdrop } from './CoverCard';
+import { cardRowSx } from './cardGrid';
+import { MetaText, PublicationCard } from './PublicationCard';
+import { kindLabel } from './cardData';
 import {
-  cardActionSx,
-  cardCornerActionSx,
+  cardCornerRevealSx,
   focusFirstCardIfLost,
   sectionToolSx,
 } from './cardActionSx';
@@ -70,69 +74,60 @@ const useEntryCover = (
 
 interface ReadingCardProps {
   entry: RecentlyReadEntry;
+  /** Essay or episode, once the identifier prefixes are known */
+  kind: PubKind | null;
   onOpen: (entry: RecentlyReadEntry) => void;
   /** fromKeyboard: activated with Enter or Space, not a pointer */
   onRemove: (entry: RecentlyReadEntry, fromKeyboard: boolean) => void;
 }
 
-const ReadingCard = ({ entry, onOpen, onRemove }: ReadingCardProps) => {
+/** The reading progress, where the other cards show their counts */
+const ReadingProgress = ({ progress }: { progress?: number }) => (
+  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, height: 20 }}>
+    <LinearProgress
+      variant="determinate"
+      value={Math.min(100, Math.max(0, (progress ?? 0) * 100))}
+      aria-label="Reading progress"
+      sx={{ flex: 1, height: 6, borderRadius: 3 }}
+    />
+    <Typography variant="caption" color="text.secondary" noWrap>
+      {progressLabel(progress)}
+    </Typography>
+  </Box>
+);
+
+const ReadingCard = ({ entry, kind, onOpen, onRemove }: ReadingCardProps) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const cover = useEntryCover(cardRef, entry);
-  const progress = entry.progress ?? 0;
   const title = entry.title || 'Untitled publication';
+  const opened = formatDistanceToNow(entry.ts, { addSuffix: true });
 
   return (
-    <HomeCard ref={cardRef} elevation={0}>
-      {cover && <CoverBackdrop src={cover} />}
-      <CardActionArea
-        onClick={() => onOpen(entry)}
-        sx={{ ...cardActionSx, p: 2.5, pr: 5 }}
-      >
-        <Typography
-          variant="subtitle1"
-          fontWeight={700}
-          sx={{
-            lineHeight: 1.35,
-            mb: 0.5,
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-            wordBreak: 'break-word',
-          }}
-        >
-          {title}
-        </Typography>
-        <Typography
-          variant="body2"
-          color="text.secondary"
-          noWrap
-          sx={{ mb: 2 }}
-        >
-          by {entry.name}
-        </Typography>
-        <LinearProgress
-          variant="determinate"
-          value={Math.min(100, Math.max(0, progress * 100))}
-          aria-label="Reading progress"
-          sx={{ height: 6, borderRadius: 3, mb: 1 }}
-        />
-        <Typography variant="caption" color="text.secondary">
-          {progressLabel(entry.progress)} · Opened{' '}
-          {formatDistanceToNow(entry.ts, { addSuffix: true })}
-        </Typography>
-      </CardActionArea>
-      <Tooltip title="Remove from this list" arrow>
-        <IconButton
-          size="small"
-          aria-label={`Remove "${title}" from Continue reading`}
-          onClick={(event) => onRemove(entry, event.detail === 0)}
-          sx={cardCornerActionSx}
-        >
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
-    </HomeCard>
+    <PublicationCard
+      cardRef={cardRef}
+      backdrop={cover ? <CoverBackdrop src={cover} /> : null}
+      meta={
+        <MetaText>
+          {kind ? `${kindLabel(kind)} · opened ${opened}` : `Opened ${opened}`}
+        </MetaText>
+      }
+      title={title}
+      name={entry.name}
+      onOpen={() => onOpen(entry)}
+      footer={<ReadingProgress progress={entry.progress} />}
+      corner={
+        <Tooltip title="Remove from this list" arrow>
+          <IconButton
+            size="small"
+            aria-label={`Remove "${title}" from Continue reading`}
+            onClick={(event) => onRemove(entry, event.detail === 0)}
+            sx={cardCornerRevealSx}
+          >
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      }
+    />
   );
 };
 
@@ -158,8 +153,9 @@ const undoMessage = ({ removed }: UndoState) => {
 
 export const ContinueReadingSection = () => {
   const navigate = useNavigate();
+  const prefixes = useIndexPrefixes();
   const slotRef = useRef<HTMLDivElement>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLUListElement>(null);
   const snackbarRef = useRef<HTMLDivElement>(null);
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const [entries, setEntries] = useState<RecentlyReadEntry[]>(() =>
@@ -188,7 +184,7 @@ export const ContinueReadingSection = () => {
   }, [undo, undoOpen]);
 
   const handleOpen = (entry: RecentlyReadEntry) => {
-    navigate(`/publication/${entry.name}/${entry.identifier}`, {
+    navigate(articlePath(entry.name, entry.identifier), {
       state: { from: '/', resumeReading: true },
     });
   };
@@ -250,19 +246,24 @@ export const ContinueReadingSection = () => {
         >
           <Box
             ref={gridRef}
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-              gap: 2,
-            }}
+            component="ul"
+            role="list"
+            aria-label="Recently opened publications"
+            sx={cardRowSx}
           >
             {entries.slice(0, SHOWN_ENTRIES).map((entry) => (
-              <ReadingCard
-                key={`${entry.name}/${entry.identifier}`}
-                entry={entry}
-                onOpen={handleOpen}
-                onRemove={handleRemove}
-              />
+              <li key={`${entry.name}/${entry.identifier}`}>
+                <ReadingCard
+                  entry={entry}
+                  kind={
+                    prefixes
+                      ? (classify(entry.identifier, prefixes)?.kind ?? null)
+                      : null
+                  }
+                  onOpen={handleOpen}
+                  onRemove={handleRemove}
+                />
+              </li>
             ))}
           </Box>
         </HomeSection>
