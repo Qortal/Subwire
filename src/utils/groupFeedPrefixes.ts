@@ -41,17 +41,12 @@ async function findPrefixesWithContent(
   groupPrefixes: string[],
   names: string[]
 ): Promise<string[]> {
-  const sharedPrefix = sharedPrefixOf(groupPrefixes[0]);
-  const prefixByGroupHash = new Map(
-    groupPrefixes.map((prefix) => [groupHashOf(prefix), prefix])
-  );
-
   let response: unknown;
   try {
     response = await qortalRequest({
       action: 'SEARCH_QDN_RESOURCES',
       service: SERVICE_DOCUMENT,
-      identifier: sharedPrefix,
+      identifier: sharedPrefixOf(groupPrefixes[0]),
       prefix: true,
       names,
       exactMatchNames: true,
@@ -77,29 +72,19 @@ async function findPrefixesWithContent(
       .map((item) => groupHashOf(item.identifier as string))
   );
 
-  const memberPrefixesWithContent = groupPrefixes.filter((prefix) =>
+  // Search only the user's groups that have publications. The shared prefix
+  // isn't used for the feed itself: it would also return the owners' other
+  // groups, and nothing in the list filters those out.
+  return groupPrefixes.filter((prefix) =>
     groupHashesWithContent.has(groupHashOf(prefix))
   );
-
-  // Every result is in one of the user's groups: a single search with the
-  // shared prefix finds the same publications.
-  const onlyMemberContent = Array.from(groupHashesWithContent).every((hash) =>
-    prefixByGroupHash.has(hash)
-  );
-  if (onlyMemberContent && memberPrefixesWithContent.length > 1) {
-    return [sharedPrefix];
-  }
-
-  // Otherwise search only the user's groups that have publications.
-  return memberPrefixesWithContent;
 }
 
 /**
  * Narrows the per-group search prefixes of one type (articles or episodes) to
- * the searches that can return anything: none when the group owners haven't
- * published to any of the user's groups, the one group's prefix, or the
- * shared prefix when every publication found is in one of the user's groups.
- * Costs one search, cached for the session, instead of one search per group.
+ * the groups the owners have published to: often none, so the feed skips
+ * those searches. Costs one search, cached for 5 minutes, instead of one
+ * search per group.
  */
 export function narrowGroupPrefixes(
   groupPrefixes: string[],
