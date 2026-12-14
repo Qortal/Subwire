@@ -482,20 +482,36 @@ export const Header = () => {
                 ] : [
                   /* Main menu view */
                   ...(auth?.name ? [
-                    <MenuItem key="current-name" onClick={handleShowNameList}>
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          width: '100%',
-                        }}
+                    <MenuItem
+                      key="current-name"
+                      onClick={handleShowNameList}
+                      aria-haspopup="menu"
+                      sx={{ gap: 1.5 }}
+                    >
+                      <Avatar
+                        src={avatarUrl(auth.name)}
+                        alt=""
+                        sx={{ width: 32, height: 32, fontSize: 15 }}
                       >
-                        <Typography variant="body2" fontWeight={600}>
-                          {auth.name}
+                        {auth.name.charAt(0).toUpperCase()}
+                      </Avatar>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={600} noWrap>
+                          @{auth.name}
                         </Typography>
-                        <ArrowDownIcon sx={{ fontSize: 16 }} />
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          component="div"
+                        >
+                          {names.length > 1
+                            ? `Switch name (${names.length})`
+                            : 'Switch name'}
+                        </Typography>
                       </Box>
+                      <ArrowDownIcon
+                        sx={{ fontSize: 18, transform: 'rotate(-90deg)' }}
+                      />
                     </MenuItem>,
                     <Divider key="divider2" />
                   ] : []),
