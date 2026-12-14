@@ -5,6 +5,7 @@
 // and leaves out what the article cannot hold (remote images, scripts,
 // styles, empty lines).
 import { isAllowedLink } from './extensions';
+import { markdownUrl } from './markdown';
 
 export interface CleanedPaste {
   html: string;
@@ -356,8 +357,7 @@ function inlineMarkdown(node: Node, counter: { dropped: number }): string {
       const href = node.getAttribute('href') || '';
       const text = inner();
       if (!text.trim() || !isAllowedLink(href)) return text;
-      const safe = /[\s()<>]/.test(href) ? `<${href}>` : href;
-      return `[${text}](${safe})`;
+      return `[${text}](${markdownUrl(href)})`;
     }
     default: {
       const text = inner();
@@ -536,8 +536,12 @@ export function describePastedHtml(html: string): {
   const plainMarkup = Array.from(doc.body.querySelectorAll('*')).every((el) =>
     ['DIV', 'SPAN', 'BR', 'FONT'].includes(el.tagName)
   );
+  // The page's alt text, as one line of a sensible length.
   const images = Array.from(doc.body.querySelectorAll('img')).map((img) => ({
-    alt: (img.getAttribute('alt') || '').trim(),
+    alt: (img.getAttribute('alt') || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 250),
   }));
   return { hasText, plainMarkup, images };
 }

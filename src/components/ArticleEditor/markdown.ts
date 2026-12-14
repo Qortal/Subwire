@@ -181,6 +181,43 @@ export function installSubwireEscaper(manager?: MarkdownManager): void {
   };
 }
 
+// ---- link and image attributes ---------------------------------------------
+// Written so nothing in them can end the syntax around them early. A space,
+// "<" or ">" would end an address (and the rest would be read as raw HTML),
+// "|" would split a table cell, and a blank line, "]" or a quote would end
+// an alt text or a title. Control characters (below \x20) are encoded too.
+const URL_UNSAFE = /[\s<>|\\`\x7f]|[^\x20-\uffff]/g;
+const PARENS_BALANCED = /^(?:[^()]|\([^()]*\))*$/;
+
+/** A link or image address, safe to write bare in Markdown. */
+export function markdownUrl(url: string): string {
+  const out = url.replace(URL_UNSAFE, (c) => encodeURIComponent(c));
+  // Paired parentheses (Wikipedia links) read fine, in Torq too.
+  return PARENS_BALANCED.test(out)
+    ? out
+    : out.replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** A link or image title, written in double quotes. */
+export function markdownTitle(title: string): string {
+  return oneLine(oneLine(title).replace(/"/g, "'").replace(/\\+$/, ''));
+}
+
+/**
+ * Image alt text. marked writes it into the alt="" attribute unescaped, so
+ * a double quote would end the attribute; a backtick could start code.
+ */
+export function markdownAlt(alt: string): string {
+  return oneLine(
+    oneLine(alt)
+      .replace(/[[\]`]/g, '')
+      .replace(/"/g, "'")
+      .replace(/\\+$/, '')
+  );
+}
+
 // ---- comparing documents --------------------------------------------------
 // " bold " and " **bold** " look the same; compare them as the same.
 function expelSpaces(nodes: NormNode[]): NormNode[] {
@@ -217,9 +254,16 @@ function normalizeNode(node: JSONContent): NormNode | null {
     const attrs: Record<string, unknown> = { ...node.attrs };
     // An image is written as its ref when it has one (subwire-image://N or
     // a draft ref); the displayed src does not matter.
-    if (node.type === 'image' && attrs.ref) {
-      attrs.src = attrs.ref;
+    if (node.type === 'image') {
+      if (attrs.ref) attrs.src = attrs.ref;
       delete attrs.ref;
+      // Compared as they are written (see markdownUrl and markdownAlt); a
+      // pasted image's width and height are not written at all.
+      attrs.src = markdownUrl(String(attrs.src ?? ''));
+      attrs.alt = markdownAlt(String(attrs.alt ?? ''));
+      attrs.title = markdownTitle(String(attrs.title ?? ''));
+      delete attrs.width;
+      delete attrs.height;
     }
     const a: Record<string, unknown> = {};
     for (const k of Object.keys(attrs).sort()) {
@@ -235,6 +279,11 @@ function normalizeNode(node: JSONContent): NormNode | null {
         const at = Object.fromEntries(
           Object.entries((m.attrs || {}) as Record<string, unknown>)
             .filter(([k, v]) => v != null && (k === 'href' || k === 'title'))
+            .map(([k, v]) => [
+              k,
+              k === 'href' ? markdownUrl(String(v)) : markdownTitle(String(v)),
+            ])
+            .filter(([, v]) => v !== '')
             .sort()
         );
         return Object.keys(at).length
