@@ -45,10 +45,17 @@ const isListable = (
   );
 };
 
+interface ProbeResult {
+  prefixes: string[];
+  // True when the probe found too many results to tell which groups have
+  // publications, so every group's prefix is kept
+  tooMany: boolean;
+}
+
 async function findPrefixesWithContent(
   groupPrefixes: string[],
   names: string[]
-): Promise<string[]> {
+): Promise<ProbeResult> {
   const response = await qortalRequest({
     action: 'SEARCH_QDN_RESOURCES',
     service: SERVICE_DOCUMENT,
@@ -64,8 +71,11 @@ async function findPrefixesWithContent(
 
   // Unknown answer, or more results than one search shows: keep one search
   // per group so nothing is missed.
-  if (!Array.isArray(response) || response.length >= PROBE_LIMIT) {
-    return groupPrefixes;
+  if (!Array.isArray(response)) {
+    return { prefixes: groupPrefixes, tooMany: false };
+  }
+  if (response.length >= PROBE_LIMIT) {
+    return { prefixes: groupPrefixes, tooMany: true };
   }
 
   const groupHashesWithContent = new Set(
@@ -75,17 +85,21 @@ async function findPrefixesWithContent(
   // Search only the user's groups that have publications. The shared prefix
   // isn't used for the feed itself: it would also return the owners' other
   // groups, and nothing in the list filters those out.
-  return groupPrefixes.filter((prefix) =>
-    groupHashesWithContent.has(groupHashOf(prefix))
-  );
+  return {
+    prefixes: groupPrefixes.filter((prefix) =>
+      groupHashesWithContent.has(groupHashOf(prefix))
+    ),
+    tooMany: false,
+  };
 }
 
 /**
  * Narrows the per-group search prefixes of one type (articles or episodes) to
  * the groups the owners have published to: often none, so the feed skips
  * those searches. Costs one search, cached for 5 minutes, instead of one
- * search per group. If that search fails or finds too many results to tell,
- * every group's prefix is kept. Never rejects.
+ * search per group. If that search fails, every group's prefix is kept; if
+ * it finds too many results to tell, every prefix is kept for the session.
+ * Never rejects.
  */
 export function narrowGroupPrefixes(
   groupPrefixes: string[],
@@ -99,7 +113,16 @@ export function narrowGroupPrefixes(
   const cached = cache.get(key);
   if (cached && cached.expiry > Date.now()) return cached.result;
 
-  const result = findPrefixesWithContent(groupPrefixes, names).catch(
+  const result: Promise<string[]> = findPrefixesWithContent(
+    groupPrefixes,
+    names
+  ).then(
+    ({ prefixes, tooMany }) => {
+      // Narrowing can't help here, so don't probe again this session: one
+      // search per group is always correct.
+      if (tooMany) cache.set(key, { expiry: Infinity, result });
+      return prefixes;
+    },
     (error) => {
       console.error('Failed to search group publications:', error);
       return groupPrefixes;
