@@ -6,12 +6,15 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
+import { alpha } from '@mui/material/styles';
+import { useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import {
   AuthorPublication,
   useMoreFromAuthor,
 } from '../../hooks/useMoreFromAuthor';
+import { useArticleCover } from '../../hooks/useArticleCover';
 
 interface MoreFromAuthorProps {
   name: string;
@@ -34,11 +37,65 @@ const gridSx = {
 const PublicationCard = ({ item }: { item: AuthorPublication }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const cover = useArticleCover(item.name, item.identifier, cardRef);
   const title = item.metadata?.title?.trim() || 'Untitled';
   const subtitle = item.metadata?.description?.trim();
 
   return (
-    <Card variant="outlined" sx={{ borderRadius: 3, height: '100%' }}>
+    <Card
+      ref={cardRef}
+      variant="outlined"
+      sx={{ borderRadius: 3, height: '100%', position: 'relative' }}
+    >
+      {cover && (
+        <Box
+          aria-hidden
+          sx={({ palette }) => {
+            const paper = palette.background.paper;
+            const isDark = palette.mode === 'dark';
+            return {
+              position: 'absolute',
+              inset: 0,
+              overflow: 'hidden',
+              pointerEvents: 'none',
+              // The cover, dimmed under a wash of the card colour that is
+              // strongest at the top, where the text sits, so it reads in either
+              // theme
+              '&::after': {
+                content: '""',
+                position: 'absolute',
+                inset: 0,
+                background: `linear-gradient(180deg, ${alpha(paper, 0.92)} 0%, ${alpha(
+                  paper,
+                  0.8
+                )} 50%, ${alpha(paper, isDark ? 0.55 : 0.6)} 100%)`,
+              },
+              '@keyframes moreFromCoverIn': {
+                from: { opacity: 0 },
+                to: { opacity: 1 },
+              },
+              animation: 'moreFromCoverIn 0.4s ease',
+              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+            };
+          }}
+        >
+          <Box
+            component="img"
+            src={cover}
+            alt=""
+            decoding="async"
+            sx={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              filter: 'blur(2px) saturate(1.1)',
+              // Hides the blurred edge
+              transform: 'scale(1.08)',
+            }}
+          />
+        </Box>
+      )}
       <CardActionArea
         onClick={() =>
           navigate(`/publication/${item.name}/${item.identifier}`, {
@@ -46,6 +103,7 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
           })
         }
         sx={{
+          position: 'relative',
           height: '100%',
           p: 2,
           display: 'flex',
