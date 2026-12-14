@@ -136,11 +136,10 @@ export function useDraftAutosave({
     const onHide = () => {
       if (document.visibilityState === 'hidden' && isDirty()) void saveNow();
     };
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!isDirty()) return;
-      void saveNow();
-      event.preventDefault();
-      event.returnValue = '';
+    // Saves without asking: in Hub (Electron) a cancelled unload silently
+    // keeps the window from closing or the app from reloading.
+    const onBeforeUnload = () => {
+      if (isDirty()) void saveNow();
     };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('beforeunload', onBeforeUnload);
