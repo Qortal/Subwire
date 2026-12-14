@@ -61,7 +61,14 @@ export const HomeSection = ({
       </Box>
       {(secondaryAction || (actionLabel && onAction)) && (
         <Box
-          sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            flexShrink: 0,
+            // The last button's text lines up with the cards' right edge
+            mr: { sm: -1 },
+          }}
         >
           {secondaryAction}
           {actionLabel && onAction && (
@@ -74,7 +81,7 @@ export const HomeSection = ({
                 fontWeight: 600,
                 flexShrink: 0,
                 px: 1,
-                mx: -1,
+                ml: -1,
               }}
             >
               {actionLabel}
