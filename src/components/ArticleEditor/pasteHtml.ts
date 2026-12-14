@@ -69,12 +69,14 @@ function removeJunk(root: ParentNode): void {
   const comments: Node[] = [];
   while (walker.nextNode()) comments.push(walker.currentNode);
   comments.forEach((c) => c.parentNode?.removeChild(c));
-  // Office namespaces: <o:p> holds text, VML shapes (<v:...>) and the rest go.
+  // Office namespaces: VML drawings (<v:...>) go. The others hold the
+  // document's text, as <o:p>, Word's content controls (<w:sdt>: a cover
+  // page's title, the table of contents) and smart tags (<st1:...>) do.
   root.querySelectorAll('*').forEach((el) => {
     const tag = el.tagName.toLowerCase();
     if (!tag.includes(':')) return;
-    if (tag === 'o:p') unwrap(el);
-    else el.remove();
+    if (tag.startsWith('v:')) el.remove();
+    else unwrap(el);
   });
 }
 
