@@ -281,6 +281,7 @@ export function NameSwitchList({
     <>
       {hasSearch && !isLoading && (
         <ListSubheader
+          role="none"
           disableGutters
           sx={{
             px: 1.5,
