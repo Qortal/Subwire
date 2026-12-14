@@ -174,6 +174,21 @@ function savePending() {
 
 const rowKey = (row: Tqc1Row) => `${row.name.toLowerCase()}|${row.identifier}`;
 
+/** How far Hub's time on a publish may fall behind the time taken here. */
+const CLOCK_SKEW_MS = 5_000;
+
+/** Whether search lists the pending version of a row (or a newer one). */
+function listsPending(row: Tqc1Row, pending: Tqc1Row) {
+  // A change to a row already on QDN: the earlier version doesn't count.
+  if (pending.updated != null) {
+    return (
+      row.updated != null && row.updated >= pending.updated - CLOCK_SKEW_MS
+    );
+  }
+  // A new row: its identifier is new, so any listing of it is this one.
+  return (row.updated ?? row.created ?? 0) >= (pending.created ?? 0) - 60_000;
+}
+
 /** Search rows with this app's pending rows laid over them. */
 export function withPending(S: string, rows: Tqc1Row[]): Tqc1Row[] {
   const store = pendingStore();
@@ -193,13 +208,7 @@ export function withPending(S: string, rows: Tqc1Row[]): Tqc1Row[] {
   for (const entry of pending) {
     const row = listed.get(rowKey(entry.row));
     // Search lists it with the change: the pending copy has done its job.
-    if (
-      row &&
-      (row.updated ?? row.created ?? 0) >=
-        (entry.row.updated ?? entry.row.created ?? 0) - 60_000
-    ) {
-      continue;
-    }
+    if (row && listsPending(row, entry.row)) continue;
     keep.push(entry);
     if (row) merged[merged.indexOf(row)] = { ...row, ...entry.row };
     else merged.push(entry.row);
