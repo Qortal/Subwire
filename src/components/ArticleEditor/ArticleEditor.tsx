@@ -105,6 +105,16 @@ function imageFiles(list: FileList | null | undefined): File[] {
   return Array.from(list || []).filter((f) => f.type.startsWith('image/'));
 }
 
+/** The language VS Code (and editors built on it) put on copied code. */
+function vscodeLanguage(data: DataTransfer): string | undefined {
+  try {
+    const mode = JSON.parse(data.getData('vscode-editor-data') || '{}').mode;
+    return typeof mode === 'string' && mode ? mode : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Pasted Markdown keeps only images this browser holds (data: images then go
 // to the image store); web and other articles' images are left out.
 function keepLocalImages(doc: JSONContent): number {
@@ -374,13 +384,18 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
             void insertFiles(files, undefined, alt);
             return true;
           }
+          // Code copied from VS Code names its language, and the code block
+          // extension makes a code block of it; a Markdown file's text is
+          // read as Markdown.
+          const language = vscodeLanguage(data);
+          if (language && language !== 'markdown') return false;
           // Markdown as plain text, or from a code editor (VS Code copies
           // HTML of coloured spans).
           const text = data.getData('text/plain');
           if (
-            pasted.plainMarkup &&
             !current.isActive('codeBlock') &&
-            looksLikeMarkdown(text)
+            (language === 'markdown' ||
+              (pasted.plainMarkup && looksLikeMarkdown(text)))
           ) {
             event.preventDefault();
             droppedRef.current = 0;
