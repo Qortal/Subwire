@@ -30,12 +30,16 @@ export const HiddenPublishersSection = ({
   const listRef = useRef<HTMLUListElement>(null);
   const emptyRef = useRef<HTMLParagraphElement>(null);
 
+  const showsFilter = hidden.length > FILTER_FROM;
+  // A filter left over from a longer list no longer applies once the box is gone
+  const filterText = showsFilter ? filter.trim() : '';
+
   const shown = useMemo(() => {
-    const text = filter.trim().toLowerCase();
+    const text = filterText.toLowerCase();
     return text
       ? hidden.filter((name) => name.toLowerCase().includes(text))
       : hidden;
-  }, [hidden, filter]);
+  }, [hidden, filterText]);
 
   const handleUnhide = (name: string, index: number) => {
     unhide(name);
@@ -59,7 +63,7 @@ export const HiddenPublishersSection = ({
       description="Their publications don't show in Discover, Home or search. Their pages and links still open. This isn't blocking: they aren't told."
     >
       <Box sx={{ ml: { sm: 4.5 } }}>
-        {hidden.length > FILTER_FROM && (
+        {showsFilter && (
           <TextField
             size="small"
             fullWidth
@@ -93,7 +97,7 @@ export const HiddenPublishersSection = ({
           </Typography>
         ) : shown.length === 0 ? (
           <Typography variant="body2" color="text.secondary" sx={{ py: 1.5 }}>
-            No hidden publisher matches “{filter.trim()}”.
+            No hidden publisher matches “{filterText}”.
           </Typography>
         ) : (
           <Box
