@@ -132,10 +132,9 @@ export function createImageStore(): ImageStore {
       return total;
     },
     revokeAll() {
+      // Only the object URLs go: the last draft save on leaving the page runs
+      // after this and still needs the images themselves.
       images.forEach((image) => URL.revokeObjectURL(image.url));
-      images.clear();
-      byUrl.clear();
-      base64Cache.clear();
     },
   };
 }
