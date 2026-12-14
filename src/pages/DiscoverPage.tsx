@@ -149,10 +149,13 @@ export const DiscoverPage = () => {
     },
     [setSearchParams]
   );
-  const changeTab = (next: number) => {
-    storeTab(next);
-    if (searchParams.has('tab')) dropLinked('tab');
-  };
+  const changeTab = useCallback(
+    (next: number) => {
+      storeTab(next);
+      if (searchParams.has('tab')) dropLinked('tab');
+    },
+    [storeTab, searchParams, dropLinked]
+  );
   const changeSort = useCallback(
     (next: DiscoverSort) => {
       storeSort(next);
@@ -256,14 +259,14 @@ export const DiscoverPage = () => {
         <DiscoverEmptyState
           status={status}
           selectedTab={selectedTab}
-          onShowAll={() => setSelectedTab(0)}
+          onShowAll={() => changeTab(0)}
           onRetry={() => listRetryRef.current.retry()}
           canRetry={() => listRetryRef.current.canRetry()}
           checkForFailure={() => listRetryRef.current.checkForFailure()}
         />
       );
     },
-    [selectedTab, setSelectedTab]
+    [selectedTab, changeTab]
   );
 
   const listItem = useCallback(
