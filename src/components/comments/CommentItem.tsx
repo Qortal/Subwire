@@ -76,7 +76,8 @@ const actionSx = {
 function textOf(node: Tqc1Node, bodies: Map<string, Tqc1Body>) {
   const body = bodies.get(bodyKey(node));
   if (body) return { text: body.text, whole: true, body };
-  if (node.needsBody) {
+  // A tip alone needs the body only to check it: the text is whole.
+  if (node.needsBody && (node.textCut || node.hasMedia)) {
     return { text: `${node.text ?? ''}…`, whole: false, body: null };
   }
   return { text: node.text ?? '', whole: true, body: null };
