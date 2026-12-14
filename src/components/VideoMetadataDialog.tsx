@@ -586,13 +586,13 @@ export const VideoMetadataDialog = ({
             </Box>
 
             <FormControl fullWidth required>
-              <InputLabel id="video-category-label">Category *</InputLabel>
+              <InputLabel id="video-category-label">Category</InputLabel>
               <Select
                 labelId="video-category-label"
                 value={selectedCategory?.id?.toString() || ''}
                 onChange={handleCategoryChange}
                 required
-                input={<OutlinedInput label="Category *" />}
+                input={<OutlinedInput label="Category" />}
                 sx={{
                   borderRadius: 2,
                   '&:hover .MuiOutlinedInput-notchedOutline': {
