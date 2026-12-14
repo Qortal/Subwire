@@ -11,6 +11,8 @@ export interface CleanedPaste {
   html: string;
   /** Images that were left out because they live elsewhere (web, files). */
   droppedImages: number;
+  /** blob: images of another page, to be read while it is open. */
+  blobImages: string[];
 }
 
 export interface CleanOptions {
@@ -681,7 +683,15 @@ export function cleanPastedHtml(
   droppedImages += tablesToMarkdown(doc);
   removeInvisible(doc);
   removeEmptyLines(doc);
-  return { html: doc.body.innerHTML, droppedImages };
+  const blobImages = Array.from(doc.body.querySelectorAll('img'))
+    .filter((img) => !img.hasAttribute('data-ref'))
+    .map((img) => img.getAttribute('src') || '')
+    .filter((src) => /^blob:/i.test(src));
+  return {
+    html: doc.body.innerHTML,
+    droppedImages,
+    blobImages: Array.from(new Set(blobImages)),
+  };
 }
 
 /** What pasted HTML holds, to choose between it, files and Markdown. */

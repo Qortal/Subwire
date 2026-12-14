@@ -101,6 +101,15 @@ function dataUrlToFile(dataUrl: string): File | null {
   }
 }
 
+// The picture behind another page's blob: URL: SubWire's reader or another
+// SubWire tab. It can be read while that page is open, on the same site.
+async function readPageImage(url: string): Promise<File> {
+  const blob = await (await fetch(url)).blob();
+  if (!blob.type.startsWith('image/')) throw new Error('Not an image');
+  const ext = blob.type.split('/')[1]?.split('+')[0] || 'png';
+  return new File([blob], `image.${ext}`, { type: blob.type });
+}
+
 function imageFiles(list: FileList | null | undefined): File[] {
   return Array.from(list || []).filter((f) => f.type.startsWith('image/'));
 }
@@ -116,10 +125,14 @@ function vscodeLanguage(data: DataTransfer): string | undefined {
 }
 
 // Pasted Markdown keeps this article's own images (their refs resolved) and
-// images this browser holds (inline data: images then go to the image
-// store); web and other articles' images are left out.
-function keepLocalImages(doc: JSONContent): number {
+// images this browser holds (inline data: images then go to the image store,
+// blob: images are read in); web and other articles' images are left out.
+function keepLocalImages(doc: JSONContent): {
+  dropped: number;
+  blobs: string[];
+} {
   let dropped = 0;
+  const blobs: string[] = [];
   const walk = (node: JSONContent) => {
     if (!node.content) return;
     node.content = node.content.filter((child) => {
@@ -133,7 +146,10 @@ function keepLocalImages(doc: JSONContent): number {
         (src.startsWith('data:image/') && src !== BLANK_IMAGE) ||
         src.startsWith('blob:');
       if (local && ref && ref !== src) return true;
-      if (src.startsWith('blob:')) return true;
+      if (src.startsWith('blob:')) {
+        blobs.push(src);
+        return true;
+      }
       if (local) {
         child.attrs = { ...child.attrs, ref: null };
         return true;
@@ -143,7 +159,7 @@ function keepLocalImages(doc: JSONContent): number {
     });
   };
   walk(doc);
-  return dropped;
+  return { dropped, blobs };
 }
 
 const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
@@ -157,6 +173,8 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
     const dirtyRef = useRef(false);
     const sourceRef = useRef<string | null>(null);
     const fixingRef = useRef(new Set<string>());
+    // blob: images that came with a paste (kept, so a redo reads them again).
+    const pastedBlobsRef = useRef(new Set<string>());
 
     const [sourceMode, setSourceMode] = useState(false);
     const [sourceText, setSourceText] = useState('');
@@ -246,54 +264,80 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       []
     );
 
-    // Images pasted as HTML arrive as data: URLs; move them into the store
-    // so they publish like any other inserted image.
-    const fixDataImages = useCallback((editor: Editor) => {
-      const found = new Set<string>();
-      editor.state.doc.descendants((node) => {
-        const src = node.attrs?.src;
-        if (
-          node.type.name === 'image' &&
-          !node.attrs.ref &&
-          typeof src === 'string' &&
-          src.startsWith('data:') &&
-          !fixingRef.current.has(src)
-        ) {
-          found.add(src);
+    // Gives every image with this src and no ref the attrs, or removes it
+    // (attrs null). Not an undo step: undo takes out the paste itself.
+    const replaceImages = useCallback(
+      (src: string, attrs: { src: string; ref: string } | null): number => {
+        const current = editorRef.current;
+        if (!current || current.isDestroyed) return 0;
+        const tr = current.state.tr;
+        let count = 0;
+        current.state.doc.descendants((node, pos) => {
+          if (
+            node.type.name !== 'image' ||
+            node.attrs.ref ||
+            node.attrs.src !== src
+          )
+            return;
+          count++;
+          const at = tr.mapping.map(pos);
+          if (attrs)
+            tr.setNodeMarkup(at, undefined, { ...node.attrs, ...attrs });
+          else tr.delete(at, at + node.nodeSize);
+        });
+        if (tr.docChanged) {
+          tr.setMeta('addToHistory', false);
+          current.view.dispatch(tr);
         }
-      });
-      found.forEach((src) => {
-        const file = dataUrlToFile(src);
-        if (!file) return;
-        fixingRef.current.add(src);
-        propsRef.current.imageStore
-          .add(file)
-          .then(({ ref: imageRef, url }) => {
-            const current = editorRef.current;
-            if (!current || current.isDestroyed) return;
-            const tr = current.state.tr;
-            current.state.doc.descendants((node, pos) => {
-              if (
-                node.type.name === 'image' &&
-                !node.attrs.ref &&
-                node.attrs.src === src
-              ) {
-                tr.setNodeMarkup(pos, undefined, {
-                  ...node.attrs,
-                  src: url,
-                  ref: imageRef,
-                });
+        return count;
+      },
+      []
+    );
+
+    // Images pasted as HTML arrive as data: URLs, or as blob: URLs of another
+    // SubWire page; move them into the store so they publish like any other
+    // inserted image. A blob: image that can't be read is left out.
+    const fixDataImages = useCallback(
+      (editor: Editor) => {
+        const found = new Set<string>();
+        editor.state.doc.descendants((node) => {
+          const src = node.attrs?.src;
+          if (
+            node.type.name === 'image' &&
+            !node.attrs.ref &&
+            typeof src === 'string' &&
+            (src.startsWith('data:') || pastedBlobsRef.current.has(src)) &&
+            !fixingRef.current.has(src)
+          ) {
+            found.add(src);
+          }
+        });
+        found.forEach((src) => {
+          const fromPage = !src.startsWith('data:');
+          fixingRef.current.add(src);
+          (fromPage ? readPageImage(src) : Promise.resolve(dataUrlToFile(src)))
+            .then(async (file) => {
+              // A data: URL that isn't an image stays as it is.
+              if (!file) return;
+              const added = await propsRef.current.imageStore.add(file);
+              replaceImages(src, { src: added.url, ref: added.ref });
+            })
+            .catch((error) => {
+              if (!fromPage) {
+                console.error('Error adding image:', error);
+                return;
               }
-            });
-            if (tr.docChanged) {
-              tr.setMeta('addToHistory', false);
-              current.view.dispatch(tr);
-            }
-          })
-          .catch((error) => console.error('Error adding image:', error))
-          .finally(() => fixingRef.current.delete(src));
-      });
-    }, []);
+              // The page is closed, or the picture is another site's. Counted
+              // in the paste's own notice if that is still to come.
+              const gone = replaceImages(src, null);
+              if (droppedRef.current) droppedRef.current += gone;
+              else showDropped(gone, true);
+            })
+            .finally(() => fixingRef.current.delete(src));
+        });
+      },
+      [replaceImages, showDropped]
+    );
 
     // ---- links, source view and shortcuts ---------------------------------
     const openLink = useCallback(() => {
@@ -381,6 +425,7 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
           // ProseMirror parses before asking handlePaste/handleDrop; they
           // clear this when they insert the files themselves.
           droppedRef.current = cleaned.droppedImages;
+          cleaned.blobImages.forEach((b) => pastedBlobsRef.current.add(b));
           if (cleaned.droppedImages) {
             window.setTimeout(() => {
               showDropped(droppedRef.current);
@@ -424,12 +469,13 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
             event.preventDefault();
             droppedRef.current = 0;
             const json = parseSubwireMarkdown(current, text, resolve);
-            const leftOut = keepLocalImages(json);
+            const kept = keepLocalImages(json);
+            kept.blobs.forEach((b) => pastedBlobsRef.current.add(b));
             current
               .chain()
               .insertContent(json.content || [])
               .run();
-            showDropped(leftOut);
+            showDropped(kept.dropped);
             view.focus();
             return true;
           }
