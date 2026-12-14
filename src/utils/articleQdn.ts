@@ -108,6 +108,9 @@ export function extractImageReferences(content: string): string[] {
   return matches;
 }
 
+const MISSING_IMAGE_MESSAGE =
+  'An image in your article could not be attached. Please remove it and insert it again.';
+
 /**
  * Process images from markdown content
  * Extracts images, compresses them, and replaces blob URLs with permanent references
@@ -156,6 +159,19 @@ export async function processArticleImages(
     );
   }
 
+  // A blob: URL only exists in this browser session. One that isn't in
+  // uploadedImages (for example left over from a restored draft) can't be
+  // attached, and publishing it would leave a broken image for every reader.
+  const uploadedUrls = new Set(uploadedImages.values());
+  if (
+    imageReferences.some(
+      (ref) => ref.startsWith('blob:') && !uploadedUrls.has(ref)
+    )
+  ) {
+    throw new Error(MISSING_IMAGE_MESSAGE);
+  }
+  const attachedBlobs = new Set<string>();
+
   // Process new images (blob URLs)
   for (const imageRef of imageReferences) {
     // Skip existing subwire-image:// references - already handled above
@@ -175,10 +191,18 @@ export async function processArticleImages(
         ([_, url]) => url === imageRef
       )?.[0];
 
-      if (imageName) {
+      if (imageName && !attachedBlobs.has(imageRef)) {
+        attachedBlobs.add(imageRef);
+
         // Fetch the blob and convert to base64
-        const response = await fetch(imageRef);
-        const blob = await response.blob();
+        let blob: Blob;
+        try {
+          const response = await fetch(imageRef);
+          blob = await response.blob();
+        } catch (error) {
+          console.error('Could not read image', imageName, error);
+          throw new Error(MISSING_IMAGE_MESSAGE);
+        }
         const file = new File([blob], imageName, { type: blob.type });
 
         // Compress and convert to base64
@@ -193,10 +217,10 @@ export async function processArticleImages(
 
         // Replace blob URL with permanent reference using image index
         // This allows us to reconstruct the image URLs when rendering
-        processedContent = processedContent.replace(
-          imageRef,
-          `subwire-image://${images.length - 1}`
-        );
+        // (every occurrence, in case the same image was inserted twice)
+        processedContent = processedContent
+          .split(imageRef)
+          .join(`subwire-image://${images.length - 1}`);
       }
     }
   }
