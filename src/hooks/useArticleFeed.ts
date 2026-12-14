@@ -22,6 +22,9 @@ interface SourceState {
   buffer: QortalMetadata[];
   before?: number;
   done: boolean;
+  // The last search failed. The source isn't done: the items it would have
+  // returned are still missing, so the feed can't go past them.
+  error: boolean;
 }
 
 interface FeedState {
@@ -32,8 +35,6 @@ interface FeedState {
   seen: Set<string>;
   hasMore: boolean;
   pending: Promise<void> | null;
-  // A search failed, so the feed may be missing items and isn't reused.
-  failed: boolean;
 }
 
 // Survives page changes, so going back to a list shows the same items.
@@ -45,11 +46,10 @@ export const feedScrollKey = (listName: string) =>
 const isListable = (item: QortalMetadata) =>
   item.size !== DELETED_RESOURCE_SIZE && item.size < MAX_RESOURCE_SIZE;
 
-async function fillSource(
-  state: FeedState,
-  source: SourceState,
-  pageSize: number
-) {
+const hasLoadError = (state: FeedState) =>
+  state.sources.some((source) => source.error);
+
+async function fillSource(source: SourceState, pageSize: number) {
   while (!source.done && source.buffer.length < pageSize) {
     let response: unknown = null;
     try {
@@ -66,9 +66,8 @@ async function fillSource(
       console.error('Failed to search publications:', error);
     }
     if (!Array.isArray(response)) {
-      // Stop this source for now; the next visit searches again.
-      state.failed = true;
-      source.done = true;
+      // Keep the place, so a retry asks for the same page again.
+      source.error = true;
       break;
     }
     if (response.length === 0) {
@@ -91,7 +90,9 @@ function takeNewest(
   dedupeByIdentifier: boolean
 ) {
   while (page.length < pageSize) {
-    // A source that may still have newer items must be refilled first.
+    // A source that may still have newer items must be refilled first. A
+    // source whose search failed stops the page here too, so no older items
+    // from the other sources are shown ahead of the ones it is missing.
     if (state.sources.some((s) => !s.done && s.buffer.length === 0)) return;
     let newest: SourceState | null = null;
     for (const source of state.sources) {
@@ -118,19 +119,23 @@ async function loadNextPage(
   pageSize: number,
   dedupeByIdentifier: boolean
 ) {
+  // Loading a page again after a failure retries the failed searches.
+  for (const source of state.sources) source.error = false;
   const page: QortalMetadata[] = [];
   for (let round = 0; round < 5 && page.length < pageSize; round++) {
     await Promise.all(
       state.sources
-        .filter((s) => !s.done && s.buffer.length < pageSize)
-        .map((s) => fillSource(state, s, pageSize))
+        .filter((s) => !s.done && !s.error && s.buffer.length < pageSize)
+        .map((s) => fillSource(s, pageSize))
     );
     takeNewest(state, page, pageSize, dedupeByIdentifier);
     if (state.sources.every((s) => s.done && s.buffer.length === 0)) break;
+    if (state.sources.some((s) => s.error && s.buffer.length === 0)) break;
   }
+  // Items already shown stay, even when this page failed.
   state.items = [...state.items, ...page];
   state.hasMore = state.sources.some((s) => !s.done || s.buffer.length > 0);
-  state.expiry = state.failed ? 0 : Date.now() + FEED_CACHE_MS;
+  state.expiry = Date.now() + FEED_CACHE_MS;
 }
 
 // Forgets feeds that can no longer be reused, so visiting many profiles
@@ -171,6 +176,7 @@ export function useArticleFeed({
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [isRestored, setIsRestored] = useState(false);
 
   const key = useMemo(
@@ -188,10 +194,14 @@ export function useArticleFeed({
     }
     let active = true;
     let state = feeds.get(listName);
+    // A feed whose first page failed has nothing to show, so the next visit
+    // searches again. One with items keeps them and offers a retry.
     const canReuse =
       !!state &&
       state.key === key &&
-      (!!state.pending || state.expiry > Date.now());
+      (!!state.pending ||
+        (state.expiry > Date.now() &&
+          !(hasLoadError(state) && state.items.length === 0)));
 
     if (!state || !canReuse) {
       const { sources: parsedSources } = JSON.parse(key) as {
@@ -204,12 +214,12 @@ export function useArticleFeed({
           params,
           buffer: [],
           done: false,
+          error: false,
         })),
         items: [],
         seen: new Set(),
         hasMore: false,
         pending: null,
-        failed: false,
       };
       fresh.pending = loadNextPage(fresh, pageSize, dedupeByIdentifier)
         .then(() => {
@@ -233,9 +243,11 @@ export function useArticleFeed({
     const hasItems = current.items.length > 0;
     setIsLoading(!!current.pending && !hasItems);
     setIsLoadingMore(!!current.pending && hasItems);
+    setLoadError(!current.pending && hasLoadError(current));
     (current.pending ?? Promise.resolve()).then(() => {
       if (!active || feeds.get(listName) !== current) return;
       setHasMore(current.hasMore);
+      setLoadError(hasLoadError(current));
       setIsLoading(false);
       setIsLoadingMore(false);
     });
@@ -245,10 +257,12 @@ export function useArticleFeed({
     };
   }, [key, listName, pageSize, dedupeByIdentifier, addList]);
 
+  // Also the retry after a failed page: it searches that page again.
   const loadMore = useCallback(async () => {
     const state = feeds.get(listName);
     if (!state || state.key !== key || state.pending || !state.hasMore) return;
     setIsLoadingMore(true);
+    setLoadError(false);
     state.pending = loadNextPage(state, pageSize, dedupeByIdentifier);
     try {
       await state.pending;
@@ -258,9 +272,18 @@ export function useArticleFeed({
     if (feeds.get(listName) === state) {
       addList(listName, state.items);
       setHasMore(state.hasMore);
+      setLoadError(hasLoadError(state));
     }
     setIsLoadingMore(false);
   }, [key, listName, pageSize, dedupeByIdentifier, addList]);
 
-  return { items, isLoading, isLoadingMore, hasMore, loadMore, isRestored };
+  return {
+    items,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    loadError,
+    loadMore,
+    isRestored,
+  };
 }
