@@ -40,6 +40,7 @@ import {
 import { ArticleCard } from '../components/ArticleCard';
 import { copyToClipboard } from '../utils/clipboard';
 import { useFetchProfile } from '../hooks/useFetchProfile';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useGroupDetails } from '../hooks/useGroupDetails';
 import { EditProfileModal } from '../components/EditProfileModal';
 import { useAtom } from 'jotai';
@@ -244,9 +245,7 @@ export const ProfilePage = () => {
   });
 
   // Get avatar URL
-  const avatarUrl = name
-    ? `/arbitrary/THUMBNAIL/${name}/qortal_avatar?async=true`
-    : undefined;
+  const avatarUrl = name ? getAvatarUrl(name) : undefined;
 
   // Handle modal close with refetch
   const handleModalClose = useCallback(() => {
