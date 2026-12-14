@@ -239,7 +239,7 @@ export const SearchPage = () => {
   const activeAuthors = useMemo(() => topAuthors(snapshot, 8), [snapshot]);
 
   const openWriter = useCallback(
-    (name: string) => navigate(`/author/${name}`),
+    (name: string) => navigate(`/author/${encodeURIComponent(name)}`),
     [navigate]
   );
 
