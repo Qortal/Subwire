@@ -557,6 +557,11 @@ export default function CommentsSection({
           articleIdentifier={identifier}
           allowComment
           initialComment={tipText ?? ''}
+          knownThread={
+            tree
+              ? { hasSubjectRecord: tree.hasSubjectRecord, locked: tree.locked }
+              : null
+          }
           onClose={(sent) => {
             setTipText(null);
             tipDone.current?.(sent);

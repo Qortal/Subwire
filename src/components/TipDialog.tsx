@@ -104,7 +104,7 @@ async function fetchBalance(address: string): Promise<number | null> {
   }
 }
 
-interface ThreadState {
+export interface ThreadState {
   hasSubjectRecord: boolean;
   locked: boolean;
 }
@@ -142,6 +142,8 @@ export interface TipDialogProps {
   allowComment?: boolean;
   /** Words to start the comment with, such as a draft from the comment box. */
   initialComment?: string;
+  /** The thread as the page already has it, to show at once (checked again). */
+  knownThread?: ThreadState | null;
 }
 
 /** Choose an amount, add words if you like, and pay through Hub. */
@@ -152,6 +154,7 @@ export const TipDialog = ({
   articleIdentifier,
   allowComment = false,
   initialComment = '',
+  knownThread = null,
 }: TipDialogProps) => {
   const { auth, identifierOperations } = useGlobal();
   const [owner, setOwner] = useState<string | null>(null);
@@ -161,6 +164,7 @@ export const TipDialog = ({
   const [customAmount, setCustomAmount] = useState('');
   const [comment, setComment] = useState('');
   const [thread, setThread] = useState<ThreadState | null>(null);
+  const [threadFailed, setThreadFailed] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [phase, setPhase] = useState<'idle' | 'checking' | 'paying'>('idle');
   const amountLabelId = useId();
@@ -170,6 +174,12 @@ export const TipDialog = ({
   // payments only.
   const canRecord = !!articleIdentifier && !!auth?.name;
   const commentOffered = allowComment && canRecord && !thread?.locked;
+  // Until the thread is known (open or closed) the box waits, so nothing
+  // typed in it can vanish or be left out of the send. If it couldn't be
+  // checked, Send checks it again.
+  const commentReady = commentOffered && (!!thread || threadFailed);
+  const waitingForThread =
+    commentOffered && !commentReady && comment.trim() !== '';
 
   // Only the latest lookup may set the owner, so a slow answer for a previous
   // author can't replace the current one.
@@ -206,7 +216,8 @@ export const TipDialog = ({
     setSelected(String(PRESET_AMOUNTS[0]));
     setCustomAmount('');
     setComment(initialComment);
-    setThread(null);
+    setThread(knownThread);
+    setThreadFailed(false);
     setBalance(null);
     loadOwner();
     if (auth?.address) {
@@ -215,7 +226,9 @@ export const TipDialog = ({
     if (allowComment && canRecord && articleIdentifier) {
       fetchThreadState(name, articleIdentifier)
         .then((state) => alive && setThread(state))
-        .catch(() => {});
+        .catch(() => {
+          if (alive) setThreadFailed(true);
+        });
     }
     return () => {
       alive = false;
@@ -229,7 +242,7 @@ export const TipDialog = ({
     selected === CUSTOM ? parseAmount(customAmount) : Number(selected);
   const customInvalid =
     selected === CUSTOM && customAmount.trim() !== '' && amount === null;
-  const words = commentOffered ? comment.trim() : '';
+  const words = commentReady ? comment.trim() : '';
   // Hub's fee for the payment and for each resource published after it.
   const resources = canRecord
     ? 1 + (words ? (thread?.hasSubjectRecord === false ? 2 : 1) : 0)
@@ -260,12 +273,21 @@ export const TipDialog = ({
 
   const handleSend = async () => {
     if (!name || !owner || amount === null || busy || isOwnWallet) return;
+    if (waitingForThread) return;
     setPhase('checking');
     try {
       let hasSubjectRecord: boolean | undefined;
       if (words && articleIdentifier) {
         // The author may have closed comments since the dialog opened.
-        const state = await fetchThreadState(name, articleIdentifier);
+        let state: ThreadState;
+        try {
+          state = await fetchThreadState(name, articleIdentifier);
+        } catch {
+          showError(
+            "The comments couldn't be checked, so your tip wasn't sent. Try again, or clear the comment to send the tip alone."
+          );
+          return;
+        }
         setThread(state);
         if (state.locked) {
           showError(
@@ -426,7 +448,7 @@ export const TipDialog = ({
             label="Add a comment with your tip"
             placeholder="Optional"
             value={comment}
-            disabled={busy}
+            disabled={busy || !commentReady}
             autoFocus={!!initialComment && selected !== CUSTOM}
             onChange={(e) => setComment(e.target.value.slice(0, MAX_COMMENT))}
             onKeyDown={(e) => {
@@ -435,7 +457,11 @@ export const TipDialog = ({
                 handleSend();
               }
             }}
-            helperText={`Optional. Shown in the comments with your tip, as ${auth?.name}.`}
+            helperText={
+              commentReady
+                ? `Optional. Shown in the comments with your tip, as ${auth?.name}.`
+                : 'Checking the comments…'
+            }
             slotProps={{ htmlInput: { maxLength: MAX_COMMENT } }}
             sx={{
               mb: 1.5,
@@ -494,7 +520,14 @@ export const TipDialog = ({
         <Button
           variant="contained"
           onClick={handleSend}
-          disabled={!owner || amount === null || busy || short || isOwnWallet}
+          disabled={
+            !owner ||
+            amount === null ||
+            busy ||
+            short ||
+            isOwnWallet ||
+            waitingForThread
+          }
           startIcon={
             busy ? <CircularProgress size={18} color="inherit" /> : null
           }
