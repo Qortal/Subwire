@@ -51,7 +51,11 @@ import { processLinks } from '../utils/processLinks';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
-import { ReadingMeta } from '../components/reader';
+import {
+  ReadingMeta,
+  ReadingProgress,
+  ReaderToolbar,
+} from '../components/reader';
 import { useHasLiked } from '../hooks/useHasLiked';
 import { useLikeCount } from '../hooks/useLikeCount';
 import { copyToClipboard } from '../utils/clipboard';
@@ -429,6 +433,7 @@ export const ArticlePage = () => {
   // const [comment, setComment] = useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const videoRef = useRef<any>(null);
+  const readerRef = useRef<HTMLDivElement>(null);
 
   // Fetch the article using usePublish
   const { resource, isLoading, hasResource } = usePublish(2, 'JSON', {
@@ -833,6 +838,7 @@ export const ArticlePage = () => {
 
   return (
     <>
+      <ReadingProgress targetRef={readerRef} />
       {/* Minimal header with back button */}
       <MinimalHeader>
         <BackButton onClick={handleBack} size="large">
@@ -1084,6 +1090,7 @@ export const ArticlePage = () => {
 
           {/* Article Content */}
           <Container maxWidth="md" sx={{ py: 4 }}>
+            <ReaderToolbar contentRef={readerRef} html={processedContent} />
             {/* Show paywall if content is encrypted and decryption failed */}
             {articleData.encryptedContent && decryptionFailed ? (
               <EncryptedContentContainer>
@@ -1137,6 +1144,7 @@ export const ArticlePage = () => {
               </EncryptedContentContainer>
             ) : (
               <ArticleContent
+                ref={readerRef}
                 onClick={(e) => {
                   const target = e.target as HTMLElement;
                   const link = target.closest('a');
