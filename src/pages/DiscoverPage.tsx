@@ -1,12 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { styled } from '@mui/material/styles';
-import {
-  Container,
-  Typography,
-  Box,
-  Tabs,
-  Tab,
-} from '@mui/material';
+import { Container, Typography, Box, Tabs, Tab } from '@mui/material';
 import {
   useGlobal,
   QortalMetadata,
@@ -56,7 +50,10 @@ const selectedTabAtom = atomWithStorage<number>(
 export const DiscoverPage = () => {
   const { identifierOperations } = useGlobal();
   const { snapshot: searchIndex } = useSearchIndex();
-  const activeWriters = useMemo(() => topAuthors(searchIndex, 6), [searchIndex]);
+  const activeWriters = useMemo(
+    () => topAuthors(searchIndex, 6),
+    [searchIndex]
+  );
   const [selectedTab, setSelectedTab] = useAtom(selectedTabAtom);
   const [searchPrefix, setSearchPrefix] = useState<string | null>(null);
   const [episodeSearchPrefix, setEpisodeSearchPrefix] = useState<string | null>(
@@ -313,43 +310,43 @@ export const DiscoverPage = () => {
       </PageHeader>
 
       {/* Tab Navigation */}
-        <Box
-          sx={{
-            bgcolor: 'background.paper',
-            borderBottom: 1,
-            borderColor: 'divider',
-          }}
-        >
-          <Container maxWidth="lg" sx={{ px: { xs: 2, sm: 3 } }}>
-            <Tabs
-              value={selectedTab}
-              onChange={(_, newValue) => {
-                setSelectedTab(newValue);
-              }}
-              variant="scrollable"
-              scrollButtons="auto"
-              allowScrollButtonsMobile
-              sx={{
-                '& .MuiTab-root': {
-                  fontSize: { xs: '0.875rem', sm: '1rem' },
-                  minWidth: { xs: 'auto', sm: 120 },
-                  px: { xs: 2, sm: 3 },
-                },
-              }}
-            >
-              {tabs.map((tab) => (
-                <Tab
-                  key={tab}
-                  label={tab}
-                  sx={{
-                    textTransform: 'none',
-                    fontWeight: 500,
-                  }}
-                />
-              ))}
-            </Tabs>
-          </Container>
-        </Box>
+      <Box
+        sx={{
+          bgcolor: 'background.paper',
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <Container maxWidth="lg" sx={{ px: { xs: 2, sm: 3 } }}>
+          <Tabs
+            value={selectedTab}
+            onChange={(_, newValue) => {
+              setSelectedTab(newValue);
+            }}
+            variant="scrollable"
+            scrollButtons="auto"
+            allowScrollButtonsMobile
+            sx={{
+              '& .MuiTab-root': {
+                fontSize: { xs: '0.875rem', sm: '1rem' },
+                minWidth: { xs: 'auto', sm: 120 },
+                px: { xs: 2, sm: 3 },
+              },
+            }}
+          >
+            {tabs.map((tab) => (
+              <Tab
+                key={tab}
+                label={tab}
+                sx={{
+                  textTransform: 'none',
+                  fontWeight: 500,
+                }}
+              />
+            ))}
+          </Tabs>
+        </Container>
+      </Box>
 
       {/* Content */}
       <Container
@@ -357,62 +354,62 @@ export const DiscoverPage = () => {
         sx={{ py: { xs: 3, sm: 6 }, px: { xs: 2, sm: 3 } }}
       >
         {/* Publication Search Results */}
-          <>
-            <Typography
-              variant="h6"
-              fontWeight={600}
-              gutterBottom
-              sx={{ mb: 4, fontSize: { xs: '1.125rem', sm: '1.25rem' } }}
-            >
-              {getTabTitle()}
-            </Typography>
+        <>
+          <Typography
+            variant="h6"
+            fontWeight={600}
+            gutterBottom
+            sx={{ mb: 4, fontSize: { xs: '1.125rem', sm: '1.25rem' } }}
+          >
+            {getTabTitle()}
+          </Typography>
 
-            <Box
-              sx={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 2,
-                maxWidth: 900,
-                margin: '0 auto',
-                width: '100%',
+          <Box
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              maxWidth: 900,
+              margin: '0 auto',
+              width: '100%',
+            }}
+          >
+            <ResourceListDisplay
+              key={selectedTab}
+              styles={{
+                gap: 20,
               }}
-            >
-              <ResourceListDisplay
-                key={selectedTab}
-                styles={{
-                  gap: 20,
-                }}
-                isLoading={
-                  !searchPrefix ||
-                  !episodeSearchPrefix ||
-                  !groupEpisodeSearchPrefixes ||
-                  !groupArticleSearchPrefixes
-                }
-                retryAttempts={3}
-                listName={`${tabs[selectedTab].toUpperCase().replace(/\s+/g, '_')}_ARTICLES`}
-                direction="VERTICAL"
-                disableVirtualization
-                disablePagination
-                returnType="JSON"
-                loaderList={loaderList}
-                entityParams={
-                  selectedTab === 2
-                    ? undefined // Subscriptions tab uses only secondaryDataSources
-                    : {
-                        entityType: ENTITY_ARTICLE,
-                        parentId: ENTITY_ROOT,
-                      }
-                }
-                search={search}
-                listItem={listItem}
-                loaderItem={loaderItem}
-                filterDuplicateIdentifiers={{
-                  enabled: true,
-                }}
-                secondaryDataSources={secondaryDataSources}
-              />
-            </Box>
-          </>
+              isLoading={
+                !searchPrefix ||
+                !episodeSearchPrefix ||
+                !groupEpisodeSearchPrefixes ||
+                !groupArticleSearchPrefixes
+              }
+              retryAttempts={3}
+              listName={`${tabs[selectedTab].toUpperCase().replace(/\s+/g, '_')}_ARTICLES`}
+              direction="VERTICAL"
+              disableVirtualization
+              disablePagination
+              returnType="JSON"
+              loaderList={loaderList}
+              entityParams={
+                selectedTab === 2
+                  ? undefined // Subscriptions tab uses only secondaryDataSources
+                  : {
+                      entityType: ENTITY_ARTICLE,
+                      parentId: ENTITY_ROOT,
+                    }
+              }
+              search={search}
+              listItem={listItem}
+              loaderItem={loaderItem}
+              filterDuplicateIdentifiers={{
+                enabled: true,
+              }}
+              secondaryDataSources={secondaryDataSources}
+            />
+          </Box>
+        </>
       </Container>
     </>
   );
