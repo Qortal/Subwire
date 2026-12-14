@@ -194,201 +194,197 @@ export function ArticleFrame({
 
   const coverInput = <input {...getInputProps()} aria-label="Cover image" />;
 
-  if (!coverUrl) {
-    return (
-      <ContentSection sx={{ mt: { xs: 2, sm: 3 } }}>
-        <ContentContainer maxWidth="lg">
-          <Container maxWidth="md" sx={{ py: { xs: 1, sm: 2 } }}>
-            {coverInput}
-            <ButtonBase
-              {...getRootProps({ onClick: open, role: 'button' })}
-              focusRipple
+  // The body (children) keeps one place in the tree with or without a cover,
+  // so adding or removing the cover never remounts the editor.
+  return (
+    <>
+      {coverUrl && (
+        <HeroSection
+          {...getRootProps()}
+          aria-label="Article header"
+          role="group"
+          sx={heroCoverSx(coverUrl)}
+        >
+          {coverInput}
+          <Box
+            sx={{
+              position: 'absolute',
+              top: { xs: 12, sm: 16 },
+              right: { xs: 12, sm: 16 },
+              zIndex: 2,
+              display: 'flex',
+              gap: 1,
+            }}
+          >
+            <Button
+              size="small"
+              startIcon={<ChangeCoverIcon />}
+              onClick={open}
               sx={{
-                width: '100%',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 0.5,
-                py: { xs: 3, sm: 4 },
-                px: 2,
-                mb: 3,
-                borderRadius: '16px',
-                border: 2,
-                borderStyle: 'dashed',
-                borderColor: isDragActive ? 'primary.main' : 'divider',
-                bgcolor: isDragActive ? 'action.hover' : 'transparent',
-                color: 'text.secondary',
-                transition:
-                  'border-color 0.2s ease, background-color 0.2s ease',
-                '&:hover, &.Mui-focusVisible': {
-                  borderColor: 'primary.main',
-                  bgcolor: 'action.hover',
-                },
+                ...glassSx,
+                textTransform: 'none',
+                borderRadius: 10,
+                px: 1.5,
               }}
             >
-              <AddCoverIcon sx={{ fontSize: 40, color: 'primary.main' }} />
-              <Typography
-                variant="subtitle1"
-                fontWeight={600}
-                color="text.primary"
+              Change cover
+            </Button>
+            <Tooltip title="Remove cover">
+              <IconButton
+                size="small"
+                aria-label="Remove cover"
+                onClick={onRemoveCover}
+                sx={glassSx}
               >
-                {isDragActive ? 'Drop the image here' : 'Add a cover image'}
-              </Typography>
-              <Typography variant="body2">
-                Required. Your title is shown on top of it. 16:9 works best.
-              </Typography>
-            </ButtonBase>
+                <RemoveIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
 
-            <TitleField
-              fullWidth
+          <HeroContent sx={{ width: '100%' }}>
+            <HeroTitleInput
               multiline
               placeholder="Title"
               value={title}
               onChange={(e) => onTitleChange(singleLine(e.target.value))}
               onKeyDown={onTitleKey}
-              variant="outlined"
-              sx={{ mb: 1 }}
-              {...byteLimitProps(title, TITLE_MAX_BYTES, 'title')}
+              inputProps={{
+                'aria-label': 'Title',
+                'aria-describedby': titleHint ? 'title-bytes' : undefined,
+              }}
             />
-            <SubtitleField
-              fullWidth
+            {hint(titleHint, 'title-bytes')}
+            <HeroSubtitleInput
               multiline
               placeholder="Subtitle (optional)"
               value={subtitle}
               onChange={(e) => onSubtitleChange(singleLine(e.target.value))}
               onKeyDown={onSubtitleKey}
               inputRef={subtitleRef}
-              variant="outlined"
-              sx={{ mb: 2 }}
-              {...byteLimitProps(subtitle, SUBTITLE_MAX_BYTES, 'subtitle')}
+              inputProps={{
+                'aria-label': 'Subtitle',
+                'aria-describedby': subtitleHint ? 'subtitle-bytes' : undefined,
+              }}
             />
-            {children}
-          </Container>
-        </ContentContainer>
-      </ContentSection>
-    );
-  }
-
-  return (
-    <>
-      <HeroSection
-        {...getRootProps()}
-        aria-label="Article header"
-        role="group"
-        sx={heroCoverSx(coverUrl)}
-      >
-        {coverInput}
-        <Box
-          sx={{
-            position: 'absolute',
-            top: { xs: 12, sm: 16 },
-            right: { xs: 12, sm: 16 },
-            zIndex: 2,
-            display: 'flex',
-            gap: 1,
-          }}
-        >
-          <Button
-            size="small"
-            startIcon={<ChangeCoverIcon />}
-            onClick={open}
-            sx={{
-              ...glassSx,
-              textTransform: 'none',
-              borderRadius: 10,
-              px: 1.5,
-            }}
-          >
-            Change cover
-          </Button>
-          <Tooltip title="Remove cover">
-            <IconButton
-              size="small"
-              aria-label="Remove cover"
-              onClick={onRemoveCover}
-              sx={glassSx}
-            >
-              <RemoveIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Box>
-
-        <HeroContent sx={{ width: '100%' }}>
-          <HeroTitleInput
-            multiline
-            placeholder="Title"
-            value={title}
-            onChange={(e) => onTitleChange(singleLine(e.target.value))}
-            onKeyDown={onTitleKey}
-            inputProps={{
-              'aria-label': 'Title',
-              'aria-describedby': titleHint ? 'title-bytes' : undefined,
-            }}
-          />
-          {hint(titleHint, 'title-bytes')}
-          <HeroSubtitleInput
-            multiline
-            placeholder="Subtitle (optional)"
-            value={subtitle}
-            onChange={(e) => onSubtitleChange(singleLine(e.target.value))}
-            onKeyDown={onSubtitleKey}
-            inputRef={subtitleRef}
-            inputProps={{
-              'aria-label': 'Subtitle',
-              'aria-describedby': subtitleHint ? 'subtitle-bytes' : undefined,
-            }}
-          />
-          {hint(subtitleHint, 'subtitle-bytes')}
-          {authorName && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-              <HeroAvatar
-                src={`/arbitrary/THUMBNAIL/${authorName}/qortal_avatar?apiVersion=2`}
-                alt=""
-              >
-                {authorName[0]?.toUpperCase()}
-              </HeroAvatar>
-              <Box>
-                <Typography variant="body1" fontWeight={600} color="white">
-                  {authorName}
-                </Typography>
-                {authorNote && (
-                  <Typography
-                    variant="body2"
-                    sx={{ color: 'rgba(255, 255, 255, 0.8)' }}
-                  >
-                    {authorNote}
+            {hint(subtitleHint, 'subtitle-bytes')}
+            {authorName && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                <HeroAvatar
+                  src={`/arbitrary/THUMBNAIL/${authorName}/qortal_avatar?apiVersion=2`}
+                  alt=""
+                >
+                  {authorName[0]?.toUpperCase()}
+                </HeroAvatar>
+                <Box>
+                  <Typography variant="body1" fontWeight={600} color="white">
+                    {authorName}
                   </Typography>
-                )}
+                  {authorNote && (
+                    <Typography
+                      variant="body2"
+                      sx={{ color: 'rgba(255, 255, 255, 0.8)' }}
+                    >
+                      {authorNote}
+                    </Typography>
+                  )}
+                </Box>
               </Box>
+            )}
+          </HeroContent>
+
+          {isDragActive && (
+            <Box
+              sx={{
+                position: 'absolute',
+                inset: 12,
+                zIndex: 3,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '2px dashed rgba(255, 255, 255, 0.8)',
+                borderRadius: '16px',
+                bgcolor: 'rgba(0, 0, 0, 0.45)',
+                color: 'white',
+                pointerEvents: 'none',
+              }}
+            >
+              <Typography variant="h6" fontWeight={600}>
+                Drop to replace the cover
+              </Typography>
             </Box>
           )}
-        </HeroContent>
+        </HeroSection>
+      )}
 
-        {isDragActive && (
-          <Box
-            sx={{
-              position: 'absolute',
-              inset: 12,
-              zIndex: 3,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              border: '2px dashed rgba(255, 255, 255, 0.8)',
-              borderRadius: '16px',
-              bgcolor: 'rgba(0, 0, 0, 0.45)',
-              color: 'white',
-              pointerEvents: 'none',
-            }}
-          >
-            <Typography variant="h6" fontWeight={600}>
-              Drop to replace the cover
-            </Typography>
-          </Box>
-        )}
-      </HeroSection>
-
-      <ContentSection>
+      <ContentSection sx={coverUrl ? undefined : { mt: { xs: 2, sm: 3 } }}>
         <ContentContainer maxWidth="lg">
           <Container maxWidth="md" sx={{ py: { xs: 1, sm: 2 } }}>
+            {!coverUrl && (
+              <>
+                {coverInput}
+                <ButtonBase
+                  {...getRootProps({ onClick: open, role: 'button' })}
+                  focusRipple
+                  sx={{
+                    width: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 0.5,
+                    py: { xs: 3, sm: 4 },
+                    px: 2,
+                    mb: 3,
+                    borderRadius: '16px',
+                    border: 2,
+                    borderStyle: 'dashed',
+                    borderColor: isDragActive ? 'primary.main' : 'divider',
+                    bgcolor: isDragActive ? 'action.hover' : 'transparent',
+                    color: 'text.secondary',
+                    transition:
+                      'border-color 0.2s ease, background-color 0.2s ease',
+                    '&:hover, &.Mui-focusVisible': {
+                      borderColor: 'primary.main',
+                      bgcolor: 'action.hover',
+                    },
+                  }}
+                >
+                  <AddCoverIcon sx={{ fontSize: 40, color: 'primary.main' }} />
+                  <Typography
+                    variant="subtitle1"
+                    fontWeight={600}
+                    color="text.primary"
+                  >
+                    {isDragActive ? 'Drop the image here' : 'Add a cover image'}
+                  </Typography>
+                  <Typography variant="body2">
+                    Required. Your title is shown on top of it. 16:9 works best.
+                  </Typography>
+                </ButtonBase>
+
+                <TitleField
+                  fullWidth
+                  multiline
+                  placeholder="Title"
+                  value={title}
+                  onChange={(e) => onTitleChange(singleLine(e.target.value))}
+                  onKeyDown={onTitleKey}
+                  variant="outlined"
+                  sx={{ mb: 1 }}
+                  {...byteLimitProps(title, TITLE_MAX_BYTES, 'title')}
+                />
+                <SubtitleField
+                  fullWidth
+                  multiline
+                  placeholder="Subtitle (optional)"
+                  value={subtitle}
+                  onChange={(e) => onSubtitleChange(singleLine(e.target.value))}
+                  onKeyDown={onSubtitleKey}
+                  inputRef={subtitleRef}
+                  variant="outlined"
+                  sx={{ mb: 2 }}
+                  {...byteLimitProps(subtitle, SUBTITLE_MAX_BYTES, 'subtitle')}
+                />
+              </>
+            )}
             {children}
           </Container>
         </ContentContainer>
