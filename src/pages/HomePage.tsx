@@ -27,7 +27,13 @@ const HomeFeed = lazy(() =>
     default: m.HomeFeed,
   }))
 );
-import { TrendingSection } from '../components/HomeFeed/TrendingSection';
+// Trending loads on demand too, so its code (with the like and comment
+// previews on its cards) stays out of the main bundle
+const TrendingSection = lazy(() =>
+  import('../components/HomeFeed/TrendingSection').then((m) => ({
+    default: m.TrendingSection,
+  }))
+);
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -251,15 +257,21 @@ export const HomePage = () => {
         </Container>
       </HeroSection>
 
-      <TrendingSection
-        limit={3}
-        quietOnError
-        frame={(section) => (
-          <Container maxWidth="lg" sx={{ pt: { xs: 5, sm: 8 } }}>
-            <Box sx={{ maxWidth: 900, mx: 'auto' }}>{section}</Box>
-          </Container>
-        )}
-      />
+      {/* If its code can't load, the page goes on without it, as it does
+          when the list can't load (quietOnError) */}
+      <LoadErrorBoundary fallback={() => null}>
+        <Suspense fallback={null}>
+          <TrendingSection
+            limit={3}
+            quietOnError
+            frame={(section) => (
+              <Container maxWidth="lg" sx={{ pt: { xs: 5, sm: 8 } }}>
+                <Box sx={{ maxWidth: 900, mx: 'auto' }}>{section}</Box>
+              </Container>
+            )}
+          />
+        </Suspense>
+      </LoadErrorBoundary>
 
       {/* Features Section */}
       <Box
