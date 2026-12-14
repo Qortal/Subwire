@@ -1,0 +1,393 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Skeleton,
+  ToggleButton,
+  ToggleButtonGroup,
+  Typography,
+} from '@mui/material';
+import { Lock as LockIcon } from '@mui/icons-material';
+import { showError, useGlobal } from 'qapp-core';
+import {
+  articleSubject,
+  type OwnerSettings,
+  type Tqc1Node,
+} from '../../utils/tqc1';
+import {
+  commentShows,
+  fetchOwnerBody,
+  flattenNodes,
+} from '../../utils/tqc1Qdn';
+import { useCommentThread } from '../../hooks/useCommentThread';
+import { CommentComposer } from './CommentComposer';
+import { CommentItem, type CommentContext } from './CommentItem';
+
+const ORDER_KEY = 'subwire_comments_order';
+const PAGE_SIZE = 20;
+
+type Order = 'newest' | 'oldest';
+
+const readOrder = (): Order => {
+  try {
+    return localStorage.getItem(ORDER_KEY) === 'oldest' ? 'oldest' : 'newest';
+  } catch {
+    return 'newest';
+  }
+};
+
+interface CommentsSectionProps {
+  /** The article's publisher (its QDN name). */
+  publisher: string;
+  identifier: string;
+  articleTitle?: string;
+  /** Group (subscriber-only) articles have no comments: they would be public. */
+  isGroup: boolean;
+  /** A comment to bring into view, from a `?comment=` link. */
+  highlightC?: string | null;
+}
+
+export default function CommentsSection({
+  publisher,
+  identifier,
+  articleTitle,
+  isGroup,
+  highlightC,
+}: CommentsSectionProps) {
+  const { auth } = useGlobal();
+  const myName = auth?.name || '';
+  const subject = useMemo(
+    () => articleSubject(publisher, identifier),
+    [publisher, identifier]
+  );
+  const thread = useCommentThread({
+    subject,
+    publisher,
+    enabled: !isGroup && !!publisher && !!identifier,
+  });
+  const { tree, status } = thread;
+  const [order, setOrder] = useState<Order>(readOrder);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [replyingTo, setReplyingTo] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [glowC, setGlowC] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<Tqc1Node | null>(null);
+  const highlighted = useRef<string | null>(null);
+
+  const knownNames = useMemo(() => {
+    const names = new Map<string, string>();
+    names.set(publisher.toLowerCase(), publisher);
+    for (const node of flattenNodes(tree?.comments || [])) {
+      if (!names.has(node.name.toLowerCase())) {
+        names.set(node.name.toLowerCase(), node.name);
+      }
+    }
+    return [...names.values()];
+  }, [tree, publisher]);
+
+  const { pinnedNodes, rest } = useMemo(() => {
+    if (!tree) return { pinnedNodes: [], rest: [] };
+    const pinnedNodes = tree.pinned
+      .map((C) => tree.byC.get(C))
+      .filter((n): n is Tqc1Node => !!n && !n.deleted);
+    // A pinned comment moves to the top with its replies; a pinned reply
+    // shows there on its own and stays in its thread too.
+    const movedUp = new Set(
+      pinnedNodes.filter((n) => tree.comments.includes(n))
+    );
+    const top = tree.comments.filter((n) => !movedUp.has(n) && commentShows(n));
+    if (order === 'newest') top.reverse();
+    return { pinnedNodes, rest: top };
+  }, [tree, order]);
+
+  // A linked comment: open the replies on its way, scroll to it and glow.
+  useEffect(() => {
+    if (!tree || !highlightC || highlighted.current === highlightC) return;
+    const target = tree.byC.get(highlightC);
+    if (!target) return;
+    highlighted.current = highlightC;
+    const path: Tqc1Node[] = [];
+    let node: Tqc1Node | undefined = target;
+    const seen = new Set<string>();
+    while (node && node.P !== '0' && !seen.has(node.C)) {
+      seen.add(node.C);
+      const parent = tree.byC.get(node.P);
+      if (!parent || !parent.replies.includes(node)) break;
+      path.push(parent);
+      node = parent;
+    }
+    setExpanded((prev) => new Set([...prev, ...path.map((n) => n.C)]));
+    const topNode = node;
+    const index = rest.findIndex((n) => n === topNode);
+    if (index >= limit) setLimit(index + 1);
+    setTimeout(() => {
+      document
+        .getElementById(`comment-${highlightC}`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      setGlowC(highlightC);
+      setTimeout(() => setGlowC(null), 2100);
+    }, 150);
+  }, [tree, highlightC, rest, limit]);
+
+  const moderate = async (change: (now: OwnerSettings) => OwnerSettings) => {
+    if (!tree) return;
+    let now: OwnerSettings = {
+      hidden: [...tree.hidden],
+      pinned: tree.pinned,
+      locked: tree.locked,
+    };
+    // The record's lists may be in its body only: never write over them unread.
+    if (tree.ownerRowNeedingBody) {
+      const full = await fetchOwnerBody(tree.ownerRowNeedingBody);
+      if (!full) {
+        showError(
+          'Your comment settings could not be read yet. Try again in a moment.'
+        );
+        return;
+      }
+      now = full;
+    }
+    thread.setModeration(change(now));
+  };
+
+  const reply = useCallback(
+    (node: Tqc1Node, text: string) => thread.post(text, node),
+    [thread]
+  );
+
+  const ctx: CommentContext = {
+    publisher,
+    articleIdentifier: identifier,
+    myName,
+    bodies: thread.bodies,
+    pendingStates: thread.pendingStates,
+    locked: !!tree?.locked,
+    pinned: new Set(tree?.pinned || []),
+    knownNames,
+    replyingTo,
+    setReplyingTo,
+    expanded,
+    expand: (C) => setExpanded((prev) => new Set([...prev, C])),
+    glowC,
+    reply,
+    edit: thread.edit,
+    askDelete: setToDelete,
+    moderate: thread.canModerate
+      ? {
+          togglePin: (node) =>
+            moderate((now) => ({
+              ...now,
+              // One pinned comment: pinning another replaces it.
+              pinned: now.pinned.includes(node.C) ? [] : [node.C],
+            })),
+          toggleHide: (node) =>
+            moderate((now) => ({
+              ...now,
+              hidden: now.hidden.includes(node.C)
+                ? now.hidden.filter((C) => C !== node.C)
+                : [...now.hidden, node.C],
+            })),
+        }
+      : null,
+  };
+
+  if (isGroup) {
+    return (
+      <Box
+        id="comments"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          mt: 2,
+          color: 'text.secondary',
+        }}
+      >
+        <LockIcon fontSize="small" />
+        <Typography variant="body2" color="text.secondary">
+          Comments are off for subscriber-only posts: comments on Qortal are
+          public.
+        </Typography>
+      </Box>
+    );
+  }
+
+  const count = tree?.count ?? 0;
+
+  return (
+    <Box
+      id="comments"
+      component="section"
+      aria-label={articleTitle ? `Comments on ${articleTitle}` : 'Comments'}
+      sx={{ maxWidth: 720, mx: 'auto', mt: 2 }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 1,
+          mb: 2,
+        }}
+      >
+        <Typography variant="h5" fontWeight={600}>
+          Comments{tree ? ` (${count})` : ''}
+        </Typography>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={order}
+          onChange={(_, value: Order | null) => {
+            if (!value) return;
+            setOrder(value);
+            try {
+              localStorage.setItem(ORDER_KEY, value);
+            } catch {
+              // Storage can be off: the order then lasts for this visit.
+            }
+          }}
+          aria-label="Comment order"
+        >
+          <ToggleButton value="newest" sx={{ textTransform: 'none', px: 1.5 }}>
+            Newest
+          </ToggleButton>
+          <ToggleButton value="oldest" sx={{ textTransform: 'none', px: 1.5 }}>
+            Oldest
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </Box>
+
+      <Box sx={{ mb: 3 }}>
+        {tree?.locked ? (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              The author closed comments.
+            </Typography>
+            {thread.canModerate && (
+              <Button
+                size="small"
+                sx={{ textTransform: 'none' }}
+                onClick={() => moderate((now) => ({ ...now, locked: false }))}
+              >
+                Reopen
+              </Button>
+            )}
+          </Box>
+        ) : (
+          <CommentComposer
+            // The thread key comes a moment later: mount again to read its draft.
+            key={thread.S ?? 'none'}
+            draftKey={thread.S}
+            knownNames={knownNames}
+            onSubmit={(text) => thread.post(text, null)}
+          />
+        )}
+        {thread.canModerate && tree && !tree.locked && (
+          <Button
+            size="small"
+            sx={{ textTransform: 'none', mt: 1, color: 'text.secondary' }}
+            onClick={() => moderate((now) => ({ ...now, locked: true }))}
+          >
+            Close comments
+          </Button>
+        )}
+      </Box>
+
+      {status === 'error' && !tree && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 2 }}>
+          <Typography variant="body2" color="text.secondary">
+            Comments could not be loaded.
+          </Typography>
+          <Button
+            size="small"
+            variant="outlined"
+            sx={{ textTransform: 'none' }}
+            onClick={() => thread.refresh(true)}
+          >
+            Retry
+          </Button>
+        </Box>
+      )}
+
+      {(status === 'loading' || status === 'idle') && !tree && (
+        <Box>
+          {[0, 1, 2].map((i) => (
+            <Box key={i} sx={{ display: 'flex', gap: 1.5, py: 1.5 }}>
+              <Skeleton variant="circular" width={32} height={32} />
+              <Box sx={{ flex: 1 }}>
+                <Skeleton width="30%" />
+                <Skeleton width="85%" />
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )}
+
+      {tree && pinnedNodes.length === 0 && rest.length === 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+          No comments yet. Start the conversation.
+        </Typography>
+      )}
+
+      {pinnedNodes.map((node) => {
+        const isReply = !tree?.comments.includes(node);
+        return (
+          <CommentItem
+            key={`pinned-${node.identifier}`}
+            node={node}
+            depth={0}
+            parentName={isReply ? tree?.byC.get(node.P)?.name : undefined}
+            pinnedCopy={isReply}
+            ctx={ctx}
+          />
+        );
+      })}
+
+      {rest.slice(0, limit).map((node) => (
+        <CommentItem key={node.identifier} node={node} depth={0} ctx={ctx} />
+      ))}
+
+      {rest.length > limit && (
+        <Button
+          size="small"
+          sx={{ textTransform: 'none', mt: 1 }}
+          onClick={() => setLimit((n) => n + PAGE_SIZE)}
+        >
+          Show more
+        </Button>
+      )}
+
+      <Dialog
+        open={!!toDelete}
+        onClose={() => setToDelete(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>Delete this comment?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>It can't be undone.</DialogContentText>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setToDelete(null)}>Cancel</Button>
+          <Button
+            color="error"
+            variant="contained"
+            onClick={() => {
+              const node = toDelete;
+              setToDelete(null);
+              if (node) thread.remove(node);
+            }}
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}
