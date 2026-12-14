@@ -1364,6 +1364,57 @@ export async function tipCommentIdentifier(
 }
 
 /**
+ * On a retry: what Hub published after all, though it answered with an error
+ * or not at all. Sending it again would show the comment as edited.
+ */
+async function markWhatIsOut(tip: OwnTip): Promise<OwnTip> {
+  let next = tip;
+  const sigStart = tip.signature.slice(0, 16);
+  if (!tip.recordPublished && tip.identifier) {
+    try {
+      const rows = (await qortalRequest({
+        action: 'SEARCH_QDN_RESOURCES',
+        service: 'DOCUMENT',
+        identifier: tip.identifier,
+        name: tip.name,
+        exactMatchNames: true,
+        includeMetadata: true,
+        mode: 'ALL',
+        limit: 5,
+      })) as TipRow[] | null;
+      const out = (Array.isArray(rows) ? rows : []).some(
+        (row) =>
+          row?.identifier === tip.identifier &&
+          lowerName(row.name || '') === lowerName(tip.name) &&
+          parseTipDescription(row.metadata?.description || '')?.signature ===
+            tip.signature
+      );
+      if (out) next = { ...next, recordPublished: true };
+    } catch {
+      // Unknown: send it.
+    }
+  }
+  const pending = tip.tipComment?.published ? null : tip.tipComment;
+  if (pending) {
+    try {
+      const S = await articleThreadKey(tip.article, tip.author);
+      const identifier = commentIdentifier(S, '0', pending.C);
+      const rows = await fetchThreadRows(S, { fresh: true });
+      const out = rows.some((row) => {
+        if (row.identifier !== identifier) return false;
+        if (lowerName(row.name) !== lowerName(tip.name)) return false;
+        const meta = parseDescription(row.metadata?.description);
+        return !!meta && !meta.deleted && meta.tip?.sigStart === sigStart;
+      });
+      if (out) next = { ...next, tipComment: { ...pending, published: true } };
+    } catch {
+      // Unknown: send it.
+    }
+  }
+  return next;
+}
+
+/**
  * Publish what a paid tip still lacks: its record, and the comment that came
  * with it (with the thread's subject record when the thread has none), in
  * one request. Never pays: on a retry it only looks the payment up again and
@@ -1373,7 +1424,7 @@ export async function tipCommentIdentifier(
 async function recordTip(
   tip: OwnTip,
   hash: HashFn,
-  known: { hasSubjectRecord?: boolean } = {}
+  known: { hasSubjectRecord?: boolean; retry?: boolean } = {}
 ): Promise<OwnTip> {
   let current: OwnTip = { ...tip, status: 'recording' };
   setOwnTip(current);
@@ -1405,6 +1456,8 @@ async function recordTip(
       if (!prefix) throw new Error('Could not name the tip record.');
       current = { ...current, identifier: prefix + randomId(RANDOM_CHARS) };
       setOwnTip(current);
+    } else if (known.retry) {
+      current = await markWhatIsOut(current);
     }
     const timestamp = Date.now();
     const resources: Resource[] = [];
@@ -1548,7 +1601,7 @@ export function retryTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
     );
     return Promise.reject(new Error('tip-expired'));
   }
-  return recordTip(latest, hash);
+  return recordTip(latest, hash, { retry: true });
 }
 
 /** Why a record or comment failed, in words for the reader. */
