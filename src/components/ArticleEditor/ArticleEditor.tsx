@@ -12,6 +12,7 @@ import {
 import {
   Box,
   Button,
+  CircularProgress,
   ClickAwayListener,
   Dialog,
   DialogActions,
@@ -29,7 +30,7 @@ import {
 import { DeleteOutline } from '@mui/icons-material';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import type { Editor, JSONContent } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
+import { NodeSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { showError } from 'qapp-core';
 import { createSubwireExtensions } from './extensions';
@@ -202,6 +203,17 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       () => setDropped((d) => ({ ...d, open: false })),
       []
     );
+    // Images being compressed before they go in (shown keeps the last count
+    // while the status closes).
+    const [adding, setAdding] = useState({ count: 0, shown: 1 });
+    const countAdding = useCallback(
+      (n: number) =>
+        setAdding((a) => {
+          const count = a.count + n;
+          return { count, shown: count > 0 ? count : a.shown };
+        }),
+      []
+    );
 
     const resolve = useCallback(
       (r: string) => propsRef.current.resolveImage(r),
@@ -237,31 +249,63 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
 
     // ---- images -----------------------------------------------------------
     // All the images go in with one change, so one undo takes them out.
+    // While they are compressed, the place they go to follows the edits made
+    // meanwhile, so text typed after a paste comes after its images.
     const insertFiles = useCallback(
       async (files: File[], at?: number, alt?: string) => {
-        const nodes: JSONContent[] = [];
-        for (const file of files) {
-          try {
-            const added = await propsRef.current.imageStore.add(file);
-            nodes.push({
-              type: 'image',
-              attrs: { src: added.url, ref: added.ref, alt: alt || added.name },
-            });
-          } catch (error) {
-            console.error('Error adding image:', error);
-            showError(`Could not add ${file.name || 'the image'}`);
-          }
-        }
         const editor = editorRef.current;
-        if (!editor || editor.isDestroyed || !nodes.length) return;
-        if (typeof at === 'number') {
-          const pos = Math.min(at, editor.state.doc.content.size);
-          editor.chain().insertContentAt(pos, nodes).run();
-        } else {
+        if (!editor || editor.isDestroyed || !files.length) return;
+        let pos = Math.min(
+          at ?? editor.state.selection.from,
+          editor.state.doc.content.size
+        );
+        let touched = false;
+        const follow = (event: {
+          transaction: Transaction;
+          appendedTransactions: Transaction[];
+        }) => {
+          for (const tr of [event.transaction, ...event.appendedTransactions]) {
+            pos = tr.mapping.map(pos, -1);
+            if (tr.docChanged || tr.selectionSet) touched = true;
+          }
+        };
+        editor.on('transaction', follow);
+        countAdding(files.length);
+        const nodes: JSONContent[] = [];
+        try {
+          for (const file of files) {
+            try {
+              const added = await propsRef.current.imageStore.add(file);
+              nodes.push({
+                type: 'image',
+                attrs: {
+                  src: added.url,
+                  ref: added.ref,
+                  alt: alt || added.name,
+                },
+              });
+            } catch (error) {
+              console.error('Error adding image:', error);
+              showError(`Could not add ${file.name || 'the image'}`);
+            }
+          }
+        } finally {
+          editor.off('transaction', follow);
+          countAdding(-files.length);
+        }
+        if (editor.isDestroyed || !nodes.length) return;
+        if (!touched && typeof at !== 'number') {
+          // Nothing changed meanwhile: replace the selection, as a paste does.
           editor.chain().focus().insertContent(nodes).run();
+        } else {
+          // Leave the writer's cursor where it is if they went on editing.
+          editor
+            .chain()
+            .insertContentAt(pos, nodes, { updateSelection: !touched })
+            .run();
         }
       },
-      []
+      [countAdding]
     );
 
     // Gives every image with this src and no ref the attrs, or removes it
@@ -770,6 +814,24 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
             {droppedImagesNotice(dropped.count)}
           </Alert>
         </Snackbar>
+
+        <Snackbar
+          open={adding.count > 0 && !dropped.open}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          sx={{ bottom: { xs: 88, sm: 96 } }}
+          slotProps={{ content: { role: 'status' } }}
+          message={
+            <Box
+              component="span"
+              sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}
+            >
+              <CircularProgress size={16} color="inherit" />
+              {adding.shown === 1
+                ? 'Adding the image…'
+                : `Adding ${adding.shown} images…`}
+            </Box>
+          }
+        />
 
         <LinkDialog
           open={link.open}
