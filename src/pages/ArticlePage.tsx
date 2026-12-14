@@ -49,6 +49,7 @@ import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
 import { useArticleLikes } from '../hooks/useArticleLikes';
 import { LikeButton } from '../components/LikeButton';
+import { LikersAvatars } from '../components/LikersAvatars';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useAtomValue } from 'jotai';
@@ -437,6 +438,7 @@ export const ArticlePage = () => {
   const {
     hasLiked,
     likeCount,
+    likerNames,
     isLoading: isLikeLoading,
     isPending: isLikePending,
     toggleLike,
@@ -889,6 +891,14 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="hero"
+                  names={likerNames}
+                  currentName={auth?.name}
+                  max={3}
+                />
+              )}
               <IconButton
                 onClick={handleShare}
                 sx={{
@@ -1130,6 +1140,13 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="bar"
+                  names={likerNames}
+                  currentName={auth?.name}
+                />
+              )}
             </ActionBar>
 
             {/* Comments Section */}
