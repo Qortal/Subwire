@@ -158,7 +158,13 @@ export const DiscoverPage = () => {
     },
     [storeSort, linkedSort, dropLinked]
   );
-  const showNewest = useCallback(() => changeSort('newest'), [changeSort]);
+  const sortRef = useRef<{ focus: () => void } | null>(null);
+  const showNewest = useCallback(() => {
+    changeSort('newest');
+    // The button goes with the ranked list, so focus would fall back to the
+    // page: move it to the order that changed
+    requestAnimationFrame(() => sortRef.current?.focus());
+  }, [changeSort]);
   const [searchPrefix, setSearchPrefix] = useState<string | null>(null);
   const [episodeSearchPrefix, setEpisodeSearchPrefix] = useState<string | null>(
     null
@@ -487,6 +493,7 @@ export const DiscoverPage = () => {
               select
               size="small"
               label="Sort by"
+              inputRef={sortRef}
               value={sort}
               onChange={(event) => {
                 if (isDiscoverSort(event.target.value)) {
