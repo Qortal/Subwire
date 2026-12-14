@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   EnumCollisionStrength,
   showError,
@@ -126,15 +126,16 @@ export function useArticleLikes(
     likes.length + (hasLiked === likedNow ? 0 : hasLiked ? 1 : -1)
   );
 
-  const likerNames = useMemo(() => {
-    const others = likes
-      .filter((like) => !!like.name && !sameName(like.name, userName))
-      .sort(
-        (a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)
-      )
-      .map((like) => like.name);
-    return hasLiked && userName ? [userName, ...others] : others;
-  }, [likes, userName, hasLiked]);
+  // Not memoized: qapp-core's useListReturn gives a new array on every
+  // render, and the list is short
+  const otherLikers = likes
+    .filter((like) => !!like.name && !sameName(like.name, userName))
+    .sort(
+      (a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)
+    )
+    .map((like) => like.name);
+  const likerNames =
+    hasLiked && userName ? [userName, ...otherLikers] : otherLikers;
 
   const toggleLike = useCallback(async () => {
     if (pendingRef.current) return;
