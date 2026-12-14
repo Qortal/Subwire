@@ -1,6 +1,22 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { styled } from '@mui/material/styles';
-import { Container, Typography, Box, Tabs, Tab, Skeleton } from '@mui/material';
+import {
+  Container,
+  Typography,
+  Box,
+  Tabs,
+  Tab,
+  Skeleton,
+  MenuItem,
+  TextField,
+} from '@mui/material';
+import {
+  ChatBubbleOutline as CommentedIcon,
+  FavoriteBorder as LikedIcon,
+  NewReleasesOutlined as NewestIcon,
+  TrendingUp as TrendingIcon,
+} from '@mui/icons-material';
 import {
   useGlobal,
   QortalMetadata,
@@ -31,9 +47,13 @@ import {
 } from '../utils/articleQdn';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 import {
+  DISCOVER_SORTS,
   DISCOVER_TABS,
+  DiscoverSort,
   discoverSelectedTabAtom as selectedTabAtom,
+  isDiscoverSort,
 } from '../state/global/discover';
+import { useDiscoverSort } from '../hooks/useDiscoverSort';
 
 const PageHeader = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
@@ -45,6 +65,26 @@ const PageHeader = styled(Box)(({ theme }) => ({
 }));
 
 const tabs = DISCOVER_TABS;
+
+const SORT_ICONS: Record<DiscoverSort, typeof NewestIcon> = {
+  newest: NewestIcon,
+  trending: TrendingIcon,
+  liked: LikedIcon,
+  commented: CommentedIcon,
+};
+
+const SortLabel = ({ sort }: { sort: DiscoverSort }) => {
+  const Icon = SORT_ICONS[sort];
+  return (
+    <Box
+      component="span"
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}
+    >
+      <Icon fontSize="small" sx={{ color: 'text.secondary' }} />
+      {DISCOVER_SORTS.find((option) => option.value === sort)?.label}
+    </Box>
+  );
+};
 
 const WRITER_CHIPS = 6;
 // Roughly the widths of real name chips, so the placeholder wraps like them.
@@ -85,6 +125,28 @@ export const DiscoverPage = () => {
     ? activeWriters.length > 0
     : searchIndexStatus !== 'error';
   const [selectedTab, setSelectedTab] = useAtom(selectedTabAtom);
+  const [storedSort, storeSort] = useDiscoverSort();
+  // A link (Home's "See all" under Trending) can open Discover in an order
+  // for this visit; choosing one here stores it and drops the link's
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedSort = searchParams.get('sort');
+  const sort = isDiscoverSort(linkedSort) ? linkedSort : storedSort;
+  const changeSort = useCallback(
+    (next: DiscoverSort) => {
+      storeSort(next);
+      if (linkedSort !== null) {
+        setSearchParams(
+          (params) => {
+            params.delete('sort');
+            return params;
+          },
+          { replace: true }
+        );
+      }
+    },
+    [storeSort, linkedSort, setSearchParams]
+  );
+  const showNewest = useCallback(() => changeSort('newest'), [changeSort]);
   const [searchPrefix, setSearchPrefix] = useState<string | null>(null);
   const [episodeSearchPrefix, setEpisodeSearchPrefix] = useState<string | null>(
     null
@@ -389,14 +451,53 @@ export const DiscoverPage = () => {
       >
         {/* Publication Search Results */}
         <>
-          <Typography
-            variant="h6"
-            fontWeight={600}
-            gutterBottom
-            sx={{ mb: 4, fontSize: { xs: '1.125rem', sm: '1.25rem' } }}
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              columnGap: 2,
+              rowGap: 1.5,
+              mb: 4,
+              maxWidth: 900,
+              mx: 'auto',
+            }}
           >
-            {getTabTitle()}
-          </Typography>
+            <Typography
+              variant="h6"
+              fontWeight={600}
+              sx={{ fontSize: { xs: '1.125rem', sm: '1.25rem' } }}
+            >
+              {getTabTitle()}
+            </Typography>
+            <TextField
+              select
+              size="small"
+              label="Sort by"
+              value={sort}
+              onChange={(event) => {
+                if (isDiscoverSort(event.target.value)) {
+                  changeSort(event.target.value);
+                }
+              }}
+              slotProps={{
+                select: {
+                  renderValue: (value) => (
+                    <SortLabel sort={value as DiscoverSort} />
+                  ),
+                },
+              }}
+              // One width for every order, so the heading doesn't jump
+              sx={{ width: { xs: '100%', sm: 220 } }}
+            >
+              {DISCOVER_SORTS.map((option) => (
+                <MenuItem key={option.value} value={option.value}>
+                  <SortLabel sort={option.value} />
+                </MenuItem>
+              ))}
+            </TextField>
+          </Box>
 
           <Box
             sx={{
@@ -442,6 +543,8 @@ export const DiscoverPage = () => {
               }}
               secondaryDataSources={secondaryDataSources}
               hideItem={isHiddenItem}
+              rankBy={sort === 'newest' ? null : sort}
+              onShowNewest={showNewest}
             />
           </Box>
         </>
