@@ -6,7 +6,7 @@ import {
   Lock as LockIcon,
   LockOpen as LockOpenIcon,
 } from '@mui/icons-material';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useMatch } from 'react-router-dom';
 import { QortalMetadata, useGlobal } from 'qapp-core';
 import { formatDistanceToNow } from 'date-fns';
 import { useAtomValue } from 'jotai';
@@ -129,6 +129,9 @@ export const ArticleCard = ({
   const location = useLocation();
   const { auth } = useGlobal();
   const ownedGroupsMap = useAtomValue(ownedGroupsMapAtom);
+  // On the author's own page every card has the same author, so skip it.
+  const isAuthorPage =
+    useMatch('/author/:name')?.params.name === qortalMetadata.name;
 
   // ALL hooks must be called before any early returns (React Rules of Hooks)
   // Decrypt encrypted content inside the component (like example-app does)
@@ -273,6 +276,7 @@ export const ArticleCard = ({
   };
 
   const handleAuthorClick = (e: React.MouseEvent) => {
+    if (isAuthorPage) return; // Open the article instead
     e.stopPropagation(); // Prevent card click
     navigate(`/author/${qortalMetadata.name}`);
   };
@@ -503,6 +507,7 @@ export const ArticleCard = ({
             src={avatarUrl}
             alt={qortalMetadata.name}
             sx={{
+              display: isAuthorPage ? 'none' : undefined,
               width: 32,
               height: 32,
               border: (theme) =>
@@ -516,6 +521,7 @@ export const ArticleCard = ({
               variant="body2"
               fontWeight={600}
               sx={{
+                display: isAuthorPage ? 'none' : undefined,
                 color: 'text.primary',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
