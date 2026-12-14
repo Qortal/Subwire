@@ -71,7 +71,8 @@ const useEntryCover = (
 interface ReadingCardProps {
   entry: RecentlyReadEntry;
   onOpen: (entry: RecentlyReadEntry) => void;
-  onRemove: (entry: RecentlyReadEntry) => void;
+  /** fromKeyboard: activated with Enter or Space, not a pointer */
+  onRemove: (entry: RecentlyReadEntry, fromKeyboard: boolean) => void;
 }
 
 const ReadingCard = ({ entry, onOpen, onRemove }: ReadingCardProps) => {
@@ -125,7 +126,7 @@ const ReadingCard = ({ entry, onOpen, onRemove }: ReadingCardProps) => {
         <IconButton
           size="small"
           aria-label={`Remove "${title}" from Continue reading`}
-          onClick={() => onRemove(entry)}
+          onClick={(event) => onRemove(entry, event.detail === 0)}
           sx={cardCornerActionSx}
         >
           <CloseIcon fontSize="small" />
@@ -142,7 +143,10 @@ interface UndoState {
   removed: number;
   /** The list before the first action in this run, so Undo restores all */
   previous: RecentlyReadEntry[];
-  /** The section is gone, so keyboard focus moves to Undo */
+  /**
+   * The section went while the keyboard was in it, so focus moves to Undo.
+   * Not after a click: focus inside the snackbar holds it open.
+   */
   focusUndo: boolean;
 }
 
@@ -189,17 +193,18 @@ export const ContinueReadingSection = () => {
     });
   };
 
-  const handleRemove = (entry: RecentlyReadEntry) => {
+  const handleRemove = (entry: RecentlyReadEntry, fromKeyboard: boolean) => {
     removeRecentlyRead(entry.name, entry.identifier);
     const remaining = loadRecentlyRead();
     // With no cards left the section goes, so Undo gets the focus instead
-    startUndo(true, remaining.length === 0);
+    startUndo(true, fromKeyboard && remaining.length === 0);
     setEntries(remaining);
     if (remaining.length > 0) focusFirstCardIfLost(gridRef, slotRef);
   };
 
-  const handleClear = () => {
-    startUndo(false, true);
+  const handleClear = (event: { detail: number }) => {
+    // A click from Enter or Space has no click count
+    startUndo(false, event.detail === 0);
     clearRecentlyRead();
     setEntries([]);
   };
