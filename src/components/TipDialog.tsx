@@ -99,6 +99,14 @@ const TIMEOUT_WARNING_MS = 10 * 60 * 1000;
 /** When a tip to each name (lower case) last timed out in Hub. */
 const timedOutAt = new Map<string, number>();
 
+/**
+ * Words typed with a tip that timed out, by name and article, so they are
+ * still there when the reader comes back to tip again.
+ */
+const keptComments = new Map<string, string>();
+const keptKey = (name: string, article?: string) =>
+  `${name.toLowerCase()}|${article ?? ''}`;
+
 const isTimeout = (error: unknown) =>
   (!!error &&
     typeof error === 'object' &&
@@ -188,6 +196,8 @@ export const TipDialog = ({
   const [phase, setPhase] = useState<'idle' | 'checking' | 'paying'>('idle');
   // The last tip to this name may still go through: say so before another.
   const [mayBeSent, setMayBeSent] = useState(false);
+  // The box holds the words kept from that tip.
+  const [commentKept, setCommentKept] = useState(false);
   const amountLabelId = useId();
   const busy = phase !== 'idle';
   const commentRef = useRef<HTMLTextAreaElement | null>(null);
@@ -241,14 +251,19 @@ export const TipDialog = ({
       });
   }, [name]);
 
-  // Each time it opens: the first preset, the words handed in, and fresh
-  // looks at the wallet, the balance and the thread.
+  // Each time it opens: the first preset, the words handed in (or those
+  // kept from a tip that timed out), and fresh looks at the wallet, the
+  // balance and the thread.
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setSelected(String(PRESET_AMOUNTS[0]));
     setCustomAmount('');
-    setComment(initialComment);
+    const kept = initialComment
+      ? undefined
+      : keptComments.get(keptKey(name, articleIdentifier));
+    setComment(initialComment || kept || '');
+    setCommentKept(!!kept);
     mentions.close();
     setThread(knownThread);
     setThreadFailed(false);
@@ -355,6 +370,7 @@ export const TipDialog = ({
       });
       const refused = sendResultError(result);
       if (refused) throw refused;
+      keptComments.delete(keptKey(name, articleIdentifier));
       showSuccess(`Thank you! You sent ${formatQort(amount)} QORT to ${name}.`);
       onClose(true);
       // Paid. Now tie the payment to the article; a failure here never
@@ -384,8 +400,13 @@ export const TipDialog = ({
     } catch (error) {
       if (isTimeout(error)) {
         timedOutAt.set(name.toLowerCase(), Date.now());
+        if (comment.trim()) {
+          keptComments.set(keptKey(name, articleIdentifier), comment);
+        }
         showError(
-          "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again."
+          comment.trim()
+            ? "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again: your comment will still be here."
+            : "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again."
         );
         onClose(false);
       } else if (isDeclined(error)) {
@@ -412,6 +433,9 @@ export const TipDialog = ({
           <Alert severity="warning" sx={{ mb: 2 }}>
             Your last tip to {name} may still go through: Hub didn&apos;t answer
             in time. Check your wallet before you send another.
+            {commentKept && allowComment
+              ? ' Your comment from then is in the box below.'
+              : ''}
           </Alert>
         )}
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
