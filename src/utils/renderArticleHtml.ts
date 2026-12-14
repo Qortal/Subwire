@@ -9,12 +9,13 @@ import { processLinks } from './processLinks';
  * and links with any scheme. Everything is passed through DOMPurify with an
  * article allow-list: script, event handlers, iframes, forms and inline
  * styles are dropped, links keep only http(s), qortal://, mailto: and
- * #anchors, and images keep only data:image, blob: (editor previews),
- * http(s) and Qortal resource paths.
+ * #anchors, and images keep only data:image, blob: (editor previews) and
+ * Qortal resource paths. Hub doesn't load images from other sites, and
+ * srcset, poster and background are dropped so nothing else can either.
  */
 
 const SAFE_LINK = /^(?:https?:\/\/|qortal:\/\/|mailto:|#)/i;
-const SAFE_IMAGE = /^(?:data:image\/|blob:|https?:\/\/|\/arbitrary\/)/i;
+const SAFE_IMAGE = /^(?:data:image\/|blob:|\/arbitrary\/)/i;
 const QORTAL_LINK = /^qortal:\/\//i;
 
 // A separate instance, so these hooks never affect other DOMPurify users.
@@ -32,6 +33,19 @@ purifier.addHook('uponSanitizeAttribute', (node, data) => {
 });
 
 purifier.addHook('afterSanitizeAttributes', (node) => {
+  // The only inputs an article has are the checkboxes of Markdown task
+  // lists ("- [x] done"). Whatever an author writes, an input ends up as a
+  // disabled checkbox that keeps only its checked state.
+  if (node.nodeName === 'INPUT') {
+    const checked = node.hasAttribute('checked');
+    for (const { name } of Array.from(node.attributes)) {
+      node.removeAttribute(name);
+    }
+    node.setAttribute('type', 'checkbox');
+    node.setAttribute('disabled', '');
+    if (checked) node.setAttribute('checked', '');
+    return;
+  }
   if (node.nodeName !== 'A') return;
   const href = node.getAttribute('href');
   // Markdown links to qortal:// work like bare qortal:// links: the page's
@@ -40,6 +54,9 @@ purifier.addHook('afterSanitizeAttributes', (node) => {
   if (href && QORTAL_LINK.test(href)) {
     node.setAttribute('data-qortal-href', href);
     node.removeAttribute('href');
+  } else if (href) {
+    // A link that shows one address must not do something else on click.
+    node.removeAttribute('data-qortal-href');
   }
   if (node.hasAttribute('data-qortal-href')) {
     node.setAttribute('style', 'cursor:pointer;');
@@ -59,8 +76,8 @@ const SANITIZE_CONFIG = {
   ALLOWED_URI_REGEXP:
     /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|qortal|blob):|[^a-z]|[a-z+.-]+(?:[^a-z+.:-]|$))/i,
   ADD_ATTR: ['target'],
-  FORBID_TAGS: ['style', 'form', 'input', 'button', 'textarea', 'select'],
-  FORBID_ATTR: ['style'],
+  FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select'],
+  FORBID_ATTR: ['style', 'srcset', 'poster', 'background'],
 };
 
 export function sanitizeArticleHtml(html: string): string {
