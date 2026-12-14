@@ -296,8 +296,12 @@ export async function fetchThreadRows(
   if (inflight) return withPending(S, await inflight);
   const request = (async () => {
     const result = await qortalRequest(threadSearch(S));
+    // An error answer is not an empty thread: never cache it.
+    if (!Array.isArray(result)) {
+      throw isHubError(result) ? result : new Error('No search results');
+    }
     const prefix = `${TQC1_PREFIX}${S}-`;
-    return (Array.isArray(result) ? result : []).filter(
+    return result.filter(
       (row): row is Tqc1Row =>
         !!row &&
         typeof (row as Tqc1Row).name === 'string' &&
@@ -398,7 +402,9 @@ async function fetchRaw(name: string, identifier: string): Promise<unknown> {
       name,
       identifier,
     });
-    return decodeRaw(raw);
+    const value = decodeRaw(raw);
+    // Not here yet, or Hub couldn't read it: try again next time.
+    return isHubError(value) ? null : value;
   } catch {
     return null;
   }
