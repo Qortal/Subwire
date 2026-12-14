@@ -364,6 +364,7 @@ export interface PublishArticleParams {
   existingIdentifier?: string; // For updates
   existingImages?: ArticleImage[]; // Existing images when editing
   existingCoverImage?: string; // Existing cover image base64 when editing
+  existingCoverImageName?: string; // Its original file name, kept on update
   existingTimestamp?: number; // Original creation timestamp when editing
   existingMedia?: ArticleMedia[]; // Existing media when editing
   groupId?: number; // Optional group ID for encrypted articles
@@ -440,6 +441,7 @@ export async function publishArticle({
   existingIdentifier,
   existingImages,
   existingCoverImage,
+  existingCoverImageName,
   existingTimestamp,
   existingMedia,
   groupId,
@@ -475,10 +477,11 @@ export async function publishArticle({
         src: coverBase64,
       };
     } else if (existingCoverImage) {
-      // Use existing cover image (already base64)
+      // Use existing cover image. A WebP cover is stored as raw base64 like a
+      // new one; any other type keeps its data URL so readers can show it.
       coverImageData = {
-        name: 'cover.webp',
-        src: existingCoverImage,
+        name: existingCoverImageName || 'cover.webp',
+        src: existingCoverImage.replace(/^data:image\/webp;base64,/, ''),
       };
     } else {
       throw new Error('Cover image is required');

@@ -280,6 +280,7 @@ interface ArticleData {
   tags?: string[];
   category?: number;
   coverImage?: {
+    name?: string;
     src: string;
   };
   images?: Array<{
@@ -585,6 +586,8 @@ export const EditArticlePage = () => {
           (articleData?.images as any) || (decryptedContent?.images as any),
         existingCoverImage:
           !coverImage && existingCoverImage ? existingCoverImage : undefined,
+        existingCoverImageName:
+          articleData?.coverImage?.name || decryptedContent?.coverImage?.name,
         existingMedia: articleType === 'episode' ? existingMedia : undefined,
         groupId: articleData?.groupId,
         encryptMetadata: shouldEncryptMetadata,
