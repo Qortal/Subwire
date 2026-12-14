@@ -87,6 +87,9 @@ const isTimeout = (error: unknown) =>
     error.error === 'timeout') ||
   /timed out/i.test(getErrorMessage(error));
 
+const formatAmount = (amount: number) =>
+  amount.toLocaleString('en-US', { maximumFractionDigits: MAX_DECIMALS });
+
 const heroIconSx = {
   color: 'white',
   bgcolor: 'rgba(255, 255, 255, 0.1)',
@@ -194,7 +197,9 @@ export const TipAuthorButton = ({
         recipient: owner,
         amount,
       });
-      showSuccess(`Thank you! You sent ${amount} QORT to ${name}.`);
+      showSuccess(
+        `Thank you! You sent ${formatAmount(amount)} QORT to ${name}.`
+      );
       setOpen(false);
     } catch (error) {
       if (isTimeout(error)) {
@@ -359,7 +364,7 @@ export const TipAuthorButton = ({
             {isSending
               ? 'Waiting for Hub…'
               : amount !== null
-                ? `Send ${amount} QORT`
+                ? `Send ${formatAmount(amount)} QORT`
                 : 'Send tip'}
           </Button>
         </DialogActions>
