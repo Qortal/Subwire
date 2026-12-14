@@ -89,11 +89,20 @@ export function sanitizeArticleHtml(html: string): string {
   return purifier.sanitize(html, SANITIZE_CONFIG) as string;
 }
 
+// The last result, so a page that renders again with the same text (an
+// unrelated state change, or a preview while the author edits the title)
+// doesn't parse and sanitize the whole article again.
+let lastMarkdown: string | undefined;
+let lastHtml = '';
+
 export function renderArticleHtml(markdown: string): string {
+  if (markdown === lastMarkdown) return lastHtml;
   const html = marked.parse(markdown, {
     breaks: true, // Support line breaks
     gfm: true, // GitHub Flavored Markdown
     async: false,
   });
-  return sanitizeArticleHtml(processLinks(html));
+  lastHtml = sanitizeArticleHtml(processLinks(html));
+  lastMarkdown = markdown;
+  return lastHtml;
 }
