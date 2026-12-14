@@ -9,7 +9,7 @@ import {
   Tooltip,
 } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material/styles';
-import { ContentCopy, Link as LinkIcon, Share } from '@mui/icons-material';
+import { ContentCopy, Share } from '@mui/icons-material';
 import { showError, showSuccess } from 'qapp-core';
 import torqLogo from '../assets/torq.webp';
 import { copyToClipboard } from '../utils/clipboard';
@@ -23,11 +23,6 @@ interface Props {
   article: ShareToTorqArticle | null;
   buttonSx?: SxProps<Theme>;
   size?: 'medium' | 'large';
-}
-
-/** Markdown link text: square brackets and backslashes escaped. */
-function markdownLinkText(text: string): string {
-  return text.replace(/[\\[\]]/g, '\\$&');
 }
 
 export function ArticleShareMenu({ article, buttonSx, size }: Props) {
@@ -53,15 +48,6 @@ export function ArticleShareMenu({ article, buttonSx, size }: Props) {
       buildArticleLink(article.authorName, article.identifier),
       'Link copied to clipboard!'
     );
-  };
-
-  const handleCopyMarkdown = () => {
-    if (!article) return;
-    const link = buildArticleLink(article.authorName, article.identifier);
-    const title =
-      (!article.hideTitle && article.title.trim()) ||
-      (article.type === 'episode' ? 'SubWire episode' : 'SubWire essay');
-    copy(`[${markdownLinkText(title)}](${link})`, 'Markdown link copied!');
   };
 
   const handleShareOnTorq = () => {
@@ -94,12 +80,6 @@ export function ArticleShareMenu({ article, buttonSx, size }: Props) {
             <ContentCopy fontSize="small" />
           </ListItemIcon>
           <ListItemText>Copy link</ListItemText>
-        </MenuItem>
-        <MenuItem onClick={handleCopyMarkdown} disabled={!article}>
-          <ListItemIcon>
-            <LinkIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText>Copy as Markdown link</ListItemText>
         </MenuItem>
         <MenuItem onClick={handleShareOnTorq} disabled={!article}>
           <ListItemIcon>
