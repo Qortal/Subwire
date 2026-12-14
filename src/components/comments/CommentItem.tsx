@@ -18,7 +18,7 @@ import {
   type Tqc1Body,
   type Tqc1Node,
 } from '../../utils/tqc1';
-import type { PendingState } from '../../utils/tqc1Qdn';
+import { commentShows, type PendingState } from '../../utils/tqc1Qdn';
 import { bodyKey } from '../../hooks/useCommentThread';
 import { copyToClipboard } from '../../utils/clipboard';
 import { useTestIdentifiers } from '../../constants/qdn';
@@ -96,10 +96,8 @@ export function CommentItem({
   const [replyDraft, setReplyDraft] = useState('');
   const [showHidden, setShowHidden] = useState(false);
 
-  const visibleReplies = node.replies.filter(
-    (reply) => !reply.deleted || reply.replies.length > 0
-  );
-  if (node.deleted && visibleReplies.length === 0) return null;
+  if (!commentShows(node)) return null;
+  const visibleReplies = node.replies.filter(commentShows);
 
   const isMine = !!ctx.myName && lowerName(node.name) === lowerName(ctx.myName);
   const isPublisher = lowerName(node.name) === lowerName(ctx.publisher);

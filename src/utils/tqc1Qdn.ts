@@ -459,6 +459,11 @@ export async function fetchMissingBodies(
   return bodies;
 }
 
+/** Whether a comment is drawn: it isn't deleted, or one of its replies is drawn. */
+export function commentShows(node: Tqc1Node): boolean {
+  return !node.deleted || node.replies.some(commentShows);
+}
+
 /** Every node of a thread, depth first. */
 export function flattenNodes(comments: Tqc1Node[]): Tqc1Node[] {
   const out: Tqc1Node[] = [];

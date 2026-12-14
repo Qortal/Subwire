@@ -19,7 +19,11 @@ import {
   type OwnerSettings,
   type Tqc1Node,
 } from '../../utils/tqc1';
-import { fetchOwnerBody, flattenNodes } from '../../utils/tqc1Qdn';
+import {
+  commentShows,
+  fetchOwnerBody,
+  flattenNodes,
+} from '../../utils/tqc1Qdn';
 import { useCommentThread } from '../../hooks/useCommentThread';
 import { CommentComposer } from './CommentComposer';
 import { CommentItem, type CommentContext } from './CommentItem';
@@ -93,7 +97,7 @@ export default function CommentsSection({
       .map((C) => tree.byC.get(C))
       .filter((n): n is Tqc1Node => !!n && !n.deleted);
     const top = tree.comments.filter(
-      (n) => !pinnedSet.has(n.C) && (!n.deleted || n.replies.length > 0)
+      (n) => !pinnedSet.has(n.C) && commentShows(n)
     );
     if (order === 'newest') top.reverse();
     return { pinnedNodes, rest: top };
