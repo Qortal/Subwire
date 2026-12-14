@@ -243,7 +243,7 @@ export function ArticleFrame({
             </Tooltip>
           </Box>
 
-          <HeroContent sx={{ width: '100%' }}>
+          <HeroContent>
             <HeroTitleInput
               multiline
               placeholder="Title"

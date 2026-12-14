@@ -52,9 +52,13 @@ export const heroCoverStyle = (coverUrl?: string): CSSProperties =>
       }
     : {};
 
+// A full-width column (up to 800px), so a short title starts where a long
+// one does, on the reading page and in the editor alike.
 export const HeroContent = styled(Box)({
   position: 'relative',
   zIndex: 1,
+  boxSizing: 'border-box',
+  width: '100%',
   maxWidth: 800,
   margin: '0 auto',
   padding: '0 24px',
