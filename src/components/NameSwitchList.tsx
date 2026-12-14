@@ -31,6 +31,12 @@ export const NAME_SEARCH_THRESHOLD = 20;
 
 const LIST_WIDTH = 320;
 const ROW_SELECTOR = '[data-name-row]';
+/**
+ * Height of the sticky search field plus a small gap. Rows keep this much
+ * room above them when focus scrolls them into view, so the field never
+ * covers the focused row.
+ */
+const SEARCH_HEADER_OFFSET = '60px';
 
 const PrimaryBadge = styled(Chip)(({ theme }) => ({
   height: '20px',
@@ -69,6 +75,7 @@ interface NameRowProps {
   disabled: boolean;
   highlighted: boolean;
   autoFocus: boolean;
+  belowSearch: boolean;
   onPick: (name: string) => void;
   onRowKeyDown: (event: KeyboardEvent<HTMLLIElement>) => void;
 }
@@ -80,6 +87,7 @@ const NameRow = memo(function NameRow({
   disabled,
   highlighted,
   autoFocus,
+  belowSearch,
   onPick,
   onRowKeyDown,
 }: NameRowProps) {
@@ -97,6 +105,7 @@ const NameRow = memo(function NameRow({
         maxWidth: 'calc(100vw - 32px)',
         gap: 1.5,
         py: 1,
+        ...(belowSearch && { scrollMarginTop: SEARCH_HEADER_OFFSET }),
         ...(highlighted && { bgcolor: 'action.hover' }),
       }}
     >
@@ -353,6 +362,7 @@ export function NameSwitchList({
             disabled={disabled}
             highlighted={highlightFirst && index === 0}
             autoFocus={!hasSearch && index === focusIndex}
+            belowSearch={hasSearch}
             onPick={pick}
             onRowKeyDown={handleRowKeyDown}
           />
