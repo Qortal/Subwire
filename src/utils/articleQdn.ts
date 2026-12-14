@@ -108,8 +108,15 @@ export function extractImageReferences(content: string): string[] {
   return matches;
 }
 
-const MISSING_IMAGE_MESSAGE =
-  'An image in your article could not be attached. Please remove it and insert it again.';
+// Tells the writer which inserted images (by file name) could not be read
+function missingImagesMessage(names: string[]): string {
+  if (names.length === 1) {
+    return `The image "${names[0]}" could not be attached. Please remove it from your article and insert it again.`;
+  }
+  return `${names.length} images could not be attached: ${names
+    .map((name) => `"${name}"`)
+    .join(', ')}. Please remove them from your article and insert them again.`;
+}
 
 /**
  * Process images from markdown content
@@ -159,18 +166,35 @@ export async function processArticleImages(
     );
   }
 
-  // A blob: URL only exists in this browser session. One that isn't in
-  // uploadedImages (for example left over from a restored draft) can't be
-  // attached, and publishing it would leave a broken image for every reader.
-  const uploadedUrls = new Set(uploadedImages.values());
-  if (
-    imageReferences.some(
-      (ref) => ref.startsWith('blob:') && !uploadedUrls.has(ref)
-    )
-  ) {
-    throw new Error(MISSING_IMAGE_MESSAGE);
+  // A blob: URL only exists in this browser session. Read every one by its
+  // URL (not by file name, as two inserted images can share a name) before
+  // publishing anything. One that can't be read (for example left over from
+  // a draft saved in an earlier session) would be a broken image for every
+  // reader, so stop and name it instead.
+  const blobNames = new Map<string, string>();
+  for (const [name, url] of uploadedImages) blobNames.set(url, name);
+  const altRegex = /!\[(.*?)\]\((blob:.*?)\)/g;
+  let altMatch;
+  while ((altMatch = altRegex.exec(content)) !== null) {
+    if (!blobNames.has(altMatch[2])) {
+      blobNames.set(altMatch[2], altMatch[1] || 'image');
+    }
   }
-  const attachedBlobs = new Set<string>();
+  const blobs = new Map<string, Blob>();
+  const missingNames: string[] = [];
+  for (const imageRef of new Set(imageReferences)) {
+    if (!imageRef.startsWith('blob:')) continue;
+    try {
+      const response = await fetch(imageRef);
+      blobs.set(imageRef, await response.blob());
+    } catch (error) {
+      console.error('Could not read image', imageRef, error);
+      missingNames.push(blobNames.get(imageRef) || 'image');
+    }
+  }
+  if (missingNames.length > 0) {
+    throw new Error(missingImagesMessage(missingNames));
+  }
 
   // Process new images (blob URLs)
   for (const imageRef of imageReferences) {
@@ -186,23 +210,12 @@ export async function processArticleImages(
 
     // Check if this is a local blob URL (new image)
     if (imageRef.startsWith('blob:')) {
-      // Find the image name from the uploaded images map
-      const imageName = Array.from(uploadedImages.entries()).find(
-        ([_, url]) => url === imageRef
-      )?.[0];
+      const imageName = blobNames.get(imageRef) || 'image';
+      const blob = blobs.get(imageRef);
 
-      if (imageName && !attachedBlobs.has(imageRef)) {
-        attachedBlobs.add(imageRef);
-
-        // Fetch the blob and convert to base64
-        let blob: Blob;
-        try {
-          const response = await fetch(imageRef);
-          blob = await response.blob();
-        } catch (error) {
-          console.error('Could not read image', imageName, error);
-          throw new Error(MISSING_IMAGE_MESSAGE);
-        }
+      if (blob) {
+        // Attach each blob once, even if the same image was inserted twice
+        blobs.delete(imageRef);
         const file = new File([blob], imageName, { type: blob.type });
 
         // Compress and convert to base64
