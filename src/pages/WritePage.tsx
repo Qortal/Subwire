@@ -30,7 +30,6 @@ import {
 } from '@mui/material';
 import {
   Publish,
-  Save as SaveIcon,
   Visibility as PreviewIcon,
   Close as CloseIcon,
   CloudUpload as UploadIcon,
@@ -92,6 +91,7 @@ import {
   useDraftAutosave,
 } from '../components/ArticleEditor/useDraftAutosave';
 import { UnsavedChangesDialog } from '../components/ArticleEditor/UnsavedChangesDialog';
+import { DraftStatusButton } from '../components/ArticleEditor/DraftStatusButton';
 
 const ArticleEditor = lazy(
   () => import('../components/ArticleEditor/ArticleEditor')
@@ -288,14 +288,9 @@ export const WritePage = () => {
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [draftId, setDraftId] = useState<string>('');
-  const [isSavingDraft, setIsSavingDraft] = useState(false);
   const draftCreatedAtRef = useRef<number | null>(null);
   // The latest body, also once the editor has gone (saving on leaving).
   const contentRef = useRef('');
-  const handleContentChange = useCallback((markdown: string) => {
-    contentRef.current = markdown;
-    setContent(markdown);
-  }, []);
 
   // Quitter share dialog (post-publish)
   const [quitterDialogOpen, setQuitterDialogOpen] = useState(false);
@@ -475,22 +470,24 @@ export const WritePage = () => {
       };
     },
   });
-  const { setBaseline } = autosave;
+  const { setBaseline, markEditorSettled } = autosave;
+  const handleContentChange = useCallback(
+    (markdown: string) => {
+      contentRef.current = markdown;
+      setContent(markdown);
+      markEditorSettled();
+    },
+    [markEditorSettled]
+  );
 
-  // Manual save draft function (also Ctrl+S / Cmd+S in the editor)
+  // Saves at once: the status button and Ctrl+S / Cmd+S in the editor.
   const handleSaveDraft = async () => {
     if (!auth?.name || !draftId || !type) {
       showError('Please log in to save drafts');
       return;
     }
-
-    setIsSavingDraft(true);
-    const saved = await autosave.saveNow(true);
-    setIsSavingDraft(false);
-    if (saved) {
-      showSuccess('Draft saved successfully');
-    } else {
-      showError('Failed to save draft');
+    if (!(await autosave.saveNow(true))) {
+      showError('Your draft could not be saved. Please try again.');
     }
   };
 
@@ -541,7 +538,8 @@ export const WritePage = () => {
               draft.title,
               draft.subtitle,
               restoredCover
-            )
+            ),
+            draft.updatedAt
           );
 
           // Note: Video/audio files are NOT restored from drafts
@@ -978,22 +976,17 @@ export const WritePage = () => {
                   Preview
                 </Box>
               </PublishButton>
-              <PublishButton
-                variant="outlined"
-                startIcon={
-                  isSavingDraft ? <CircularProgress size={20} /> : <SaveIcon />
-                }
-                onClick={handleSaveDraft}
-                disabled={isSavingDraft || !auth?.name}
+              <DraftStatusButton
+                store={autosave.store}
+                onSave={() => void handleSaveDraft()}
+                disabled={!auth?.name}
                 sx={{
                   my: 1,
                   flex: { xs: 1, sm: 'none' },
                   fontSize: { xs: '0.875rem', sm: '1rem' },
                   px: { xs: 1.5, sm: 3 },
                 }}
-              >
-                {isSavingDraft ? 'Saving...' : 'Save Draft'}
-              </PublishButton>
+              />
               <PublishButton
                 variant="contained"
                 startIcon={
@@ -1296,8 +1289,8 @@ export const WritePage = () => {
                   resolveImage={resolveImage}
                   imageStore={imageStore}
                   onChange={handleContentChange}
+                  onEdit={autosave.markEditing}
                   onSaveShortcut={handleSaveDraft}
-                  saveStatus={autosave.statusText}
                 />
               )}
             </Suspense>

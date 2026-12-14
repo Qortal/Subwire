@@ -79,6 +79,7 @@ import {
 } from '../components/ArticleEditor/useDraftAutosave';
 import { UnsavedChangesDialog } from '../components/ArticleEditor/UnsavedChangesDialog';
 import { EditDraftOffer } from '../components/ArticleEditor/EditDraftOffer';
+import { DraftStatusButton } from '../components/ArticleEditor/DraftStatusButton';
 
 const ArticleEditor = lazy(
   () => import('../components/ArticleEditor/ArticleEditor')
@@ -237,10 +238,6 @@ export const EditArticlePage = () => {
   const [content, setContent] = useState('');
   // The latest body, also once the editor has gone (saving on leaving).
   const contentRef = useRef('');
-  const handleContentChange = useCallback((markdown: string) => {
-    contentRef.current = markdown;
-    setContent(markdown);
-  }, []);
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [coverImagePreview, setCoverImagePreview] = useState<string>('');
   const [existingCoverImage, setExistingCoverImage] = useState<string>('');
@@ -468,7 +465,22 @@ export const EditArticlePage = () => {
       };
     },
   });
-  const { setBaseline } = autosave;
+  const { setBaseline, markEditorSettled } = autosave;
+  const handleContentChange = useCallback(
+    (markdown: string) => {
+      contentRef.current = markdown;
+      setContent(markdown);
+      markEditorSettled();
+    },
+    [markEditorSettled]
+  );
+
+  // Saves at once: the status button and Ctrl+S / Cmd+S in the editor.
+  const handleSaveDraft = async () => {
+    if (!(await autosave.saveNow(true))) {
+      showError('Your draft could not be saved. Please try again.');
+    }
+  };
 
   // Populate form with existing article data
   useEffect(() => {
@@ -588,7 +600,8 @@ export const EditArticlePage = () => {
     setEditorKey(`${identifier}:${draft.updatedAt}`);
     draftCreatedAtRef.current = draft.createdAt;
     setBaseline(
-      draftChangeKey(draft.content, draft.title, draft.subtitle, restoredCover)
+      draftChangeKey(draft.content, draft.title, draft.subtitle, restoredCover),
+      draft.updatedAt
     );
     setDraftOffer(null);
   };
@@ -861,18 +874,49 @@ export const EditArticlePage = () => {
             }}
           >
             <Box />
-            <Box sx={{ display: 'flex', gap: 2 }}>
+            <Box
+              sx={{
+                display: 'flex',
+                gap: { xs: 1, sm: 2 },
+                flex: { xs: 1, sm: 'none' },
+              }}
+            >
               <PublishButton
                 variant="outlined"
+                aria-label="Preview"
                 startIcon={<PreviewIcon />}
                 onClick={() => {
                   editorRef.current?.getMarkdown(); // hands over pending typing
                   setPreviewOpen(true);
                 }}
-                sx={{ my: 1 }}
+                sx={{
+                  my: 1,
+                  minWidth: { xs: 48, sm: 64 },
+                  px: { xs: 1.5, sm: 3 },
+                  '& .MuiButton-startIcon': {
+                    ml: { xs: 0, sm: -0.5 },
+                    mr: { xs: 0, sm: 1 },
+                  },
+                }}
               >
-                Preview
+                {/* Icon only on phones, so three buttons fit one row */}
+                <Box
+                  component="span"
+                  sx={{ display: { xs: 'none', sm: 'inline' } }}
+                >
+                  Preview
+                </Box>
               </PublishButton>
+              <DraftStatusButton
+                store={autosave.store}
+                onSave={() => void handleSaveDraft()}
+                disabled={!!draftOffer}
+                sx={{
+                  my: 1,
+                  flex: { xs: 1, sm: 'none' },
+                  px: { xs: 1.5, sm: 3 },
+                }}
+              />
               <PublishButton
                 variant="contained"
                 startIcon={
@@ -880,9 +924,27 @@ export const EditArticlePage = () => {
                 }
                 onClick={handleUpdate}
                 disabled={isPublishing}
-                sx={{ my: 1 }}
+                sx={{
+                  my: 1,
+                  flex: { xs: 1, sm: 'none' },
+                  px: { xs: 1.5, sm: 3 },
+                  whiteSpace: 'nowrap',
+                }}
               >
-                {isPublishing ? 'Updating...' : 'Update Article'}
+                {isPublishing ? (
+                  'Updating...'
+                ) : (
+                  <>
+                    Update
+                    {/* "Update" only on phones, so three buttons fit */}
+                    <Box
+                      component="span"
+                      sx={{ display: { xs: 'none', sm: 'inline' } }}
+                    >
+                      &nbsp;Article
+                    </Box>
+                  </>
+                )}
               </PublishButton>
             </Box>
           </Box>
@@ -1126,8 +1188,8 @@ export const EditArticlePage = () => {
                   resolveImage={resolveImage}
                   imageStore={imageStore}
                   onChange={handleContentChange}
-                  onSaveShortcut={() => void autosave.saveNow(true)}
-                  saveStatus={autosave.statusText}
+                  onEdit={autosave.markEditing}
+                  onSaveShortcut={() => void handleSaveDraft()}
                 />
               )}
             </Suspense>

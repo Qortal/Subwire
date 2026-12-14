@@ -62,8 +62,8 @@ export interface ArticleEditorProps {
   onStats?: (stats: EditorStats) => void;
   onSaveShortcut?: () => void;
   placeholder?: string;
-  /** Draft status shown in the footer, e.g. "Saved 12:04". */
-  saveStatus?: string;
+  /** A change has started; onChange follows once typing pauses. */
+  onEdit?: () => void;
 }
 
 const CHANGE_DELAY = 700;
@@ -159,6 +159,7 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
     }, [currentMarkdown]);
 
     const scheduleChange = useCallback(() => {
+      if (!pendingRef.current) propsRef.current.onEdit?.();
       pendingRef.current = true;
       window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(flush, CHANGE_DELAY);
@@ -485,7 +486,6 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}`,
       `${minutes} min read`,
       imageBytes > 0 ? `images ${formatBytes(imageBytes)}` : '',
-      props.saveStatus || '',
     ].filter(Boolean);
 
     return (
