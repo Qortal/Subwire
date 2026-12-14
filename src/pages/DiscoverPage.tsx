@@ -333,7 +333,6 @@ export const DiscoverPage = () => {
     return <LoaderItem />;
   }, []);
 
-  const hasSubscriptions = !!memberGroups && memberGroups.size > 0;
   const loaderList = useCallback(
     (status: LoaderListStatus) => {
       return (
@@ -341,7 +340,6 @@ export const DiscoverPage = () => {
           status={status}
           searchQuery={searchQuery}
           selectedTab={selectedTab}
-          hasSubscriptions={hasSubscriptions}
           onClearSearch={() => {
             setSearchInput('');
             setSearchQuery('');
@@ -350,7 +348,7 @@ export const DiscoverPage = () => {
         />
       );
     },
-    [searchQuery, selectedTab, hasSubscriptions, setSelectedTab]
+    [searchQuery, selectedTab, setSelectedTab]
   );
 
   const listItem = useCallback(

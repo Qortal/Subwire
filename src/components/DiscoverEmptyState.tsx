@@ -8,7 +8,6 @@ interface DiscoverEmptyStateProps {
   status: LoaderListStatus;
   searchQuery: string;
   selectedTab: number;
-  hasSubscriptions: boolean;
   onClearSearch: () => void;
   onShowAll: () => void;
 }
@@ -21,7 +20,6 @@ export function DiscoverEmptyState({
   status,
   searchQuery,
   selectedTab,
-  hasSubscriptions,
   onClearSearch,
   onShowAll,
 }: DiscoverEmptyStateProps) {
@@ -46,16 +44,8 @@ export function DiscoverEmptyState({
       <LoaderState
         status={status}
         emptyIcon="📬"
-        emptyTitle={
-          hasSubscriptions
-            ? 'Nothing from your subscriptions yet'
-            : "You're not subscribed to anyone yet"
-        }
-        emptyMessage={
-          hasSubscriptions
-            ? 'Subscriber-only posts from the authors you subscribe to will show up here.'
-            : 'Subscribe to an author to see their subscriber-only posts here.'
-        }
+        emptyTitle="Nothing from your subscriptions yet"
+        emptyMessage="When you subscribe to an author, their subscriber-only posts show up here."
         emptyAction={
           <Button variant="outlined" onClick={onShowAll} sx={actionSx}>
             Browse all publications
