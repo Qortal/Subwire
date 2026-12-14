@@ -33,34 +33,29 @@ function getFileResource(media: CardMedia, kind: 'VIDEO' | 'AUDIO') {
   };
 }
 
+// Throws when the search fails, so that a failed lookup isn't cached.
 async function searchFileSize(
   service: string,
   name: string,
   identifier: string
 ): Promise<number | undefined> {
-  try {
-    const results = await qortalRequest({
-      action: 'SEARCH_QDN_RESOURCES',
-      service,
-      name,
-      exactMatchNames: true,
-      identifier,
-      mode: 'ALL',
-      limit: 5,
-    });
-    // The search matches identifiers that contain the text, so check it.
-    const match = Array.isArray(results)
-      ? (results as SearchResult[]).find(
-          (result) => result?.identifier === identifier && result?.name === name
-        )
-      : undefined;
-    return typeof match?.size === 'number' && match.size > 0
-      ? match.size
-      : undefined;
-  } catch (error) {
-    console.error('Failed to look up media size:', error);
-    return undefined;
-  }
+  const results = await qortalRequest({
+    action: 'SEARCH_QDN_RESOURCES',
+    service,
+    name,
+    exactMatchNames: true,
+    identifier,
+    mode: 'ALL',
+    limit: 5,
+  });
+  if (!Array.isArray(results)) throw new Error('Unexpected search response');
+  // The search matches identifiers that contain the text, so check it.
+  const match = (results as SearchResult[]).find(
+    (result) => result?.identifier === identifier && result?.name === name
+  );
+  return typeof match?.size === 'number' && match.size > 0
+    ? match.size
+    : undefined;
 }
 
 /**
@@ -86,7 +81,12 @@ export function useCardMediaSize(
     const cacheKey = `${service}-${name}-${identifier}`;
     let lookup = sizeCache.get(cacheKey);
     if (!lookup) {
-      lookup = searchFileSize(service, name, identifier);
+      lookup = searchFileSize(service, name, identifier).catch((error) => {
+        console.error('Failed to look up media size:', error);
+        // Let the next card that needs this size try again.
+        sizeCache.delete(cacheKey);
+        return undefined;
+      });
       sizeCache.set(cacheKey, lookup);
     }
     lookup.then((found) => {
