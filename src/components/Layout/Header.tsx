@@ -14,6 +14,7 @@ import {
   CircularProgress,
   Chip,
   Divider,
+  IconButton,
 } from '@mui/material';
 import {
   Edit as EditIcon,
@@ -89,6 +90,10 @@ const NavButtons = styled(Box)(({ theme }) => ({
   [theme.breakpoints.down('sm')]: {
     gap: theme.spacing(1),
   },
+  // Small phones: keep the header within the screen
+  '@media (max-width: 400px)': {
+    gap: theme.spacing(0.5),
+  },
 }));
 
 const WriteButton = styled(Button)(({ theme }) => ({
@@ -136,6 +141,10 @@ const ProfileButton = styled(Button)(({ theme }) => ({
     backgroundColor: theme.palette.action.hover,
   },
   gap: theme.spacing(1),
+  [theme.breakpoints.down('sm')]: {
+    padding: theme.spacing(0.5, 0.75),
+    gap: theme.spacing(0.25),
+  },
 }));
 
 /** Marks what's new until the user has opened What's New in Settings */
@@ -152,7 +161,7 @@ const NewDot = styled('span')(({ theme }) => ({
 const avatarDotSx = {
   position: 'absolute',
   top: { xs: 5, sm: 4 },
-  left: { xs: 34, sm: 38 },
+  left: { xs: 28, sm: 38 },
 } as const;
 
 const visuallyHiddenSx = {
@@ -361,7 +370,17 @@ export const Header = () => {
                 [theme.breakpoints.down('sm')]: { height: 24 },
               })}
             />
-            SubWire
+            <Box
+              component="span"
+              sx={{
+                // Only the mark on narrow phones, so the buttons fit
+                [auth?.address
+                  ? '@media (max-width: 339.95px)'
+                  : '@media (max-width: 439.95px)']: { display: 'none' },
+              }}
+            >
+              SubWire
+            </Box>
           </Logo>
           {showEnableHubNotifications && (
             <Button
@@ -405,6 +424,7 @@ export const Header = () => {
                     textTransform: 'none',
                     fontWeight: 600,
                     borderRadius: 2,
+                    minWidth: { xs: 'auto', sm: 64 },
                     padding: { xs: '6px 12px', sm: '8px 16px' },
                     '& .MuiButton-startIcon': {
                       marginRight: { xs: 0, sm: 1 },
@@ -429,6 +449,23 @@ export const Header = () => {
                   ? 'Authenticating...'
                   : 'Authenticate'}
               </SignInButton>
+              <Tooltip title="Settings" arrow>
+                <IconButton
+                  aria-label={
+                    hasWhatsNew ? "Settings, see what's new" : 'Settings'
+                  }
+                  onClick={() => navigate('/settings')}
+                  sx={{
+                    position: 'relative',
+                    '@media (max-width: 339.95px)': { display: 'none' },
+                  }}
+                >
+                  <SettingsIcon />
+                  {hasWhatsNew && (
+                    <NewDot sx={{ position: 'absolute', top: 6, right: 6 }} />
+                  )}
+                </IconButton>
+              </Tooltip>
               <Tooltip
                 title={!auth?.name ? 'You need a Qortal name to publish' : ''}
                 arrow
@@ -459,6 +496,7 @@ export const Header = () => {
                     textTransform: 'none',
                     fontWeight: 600,
                     borderRadius: 2,
+                    minWidth: { xs: 'auto', sm: 64 },
                     padding: { xs: '6px 12px', sm: '8px 16px' },
                     '& .MuiButton-startIcon': {
                       marginRight: { xs: 0, sm: 1 },
