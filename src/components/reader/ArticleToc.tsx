@@ -1,5 +1,20 @@
+import { useEffect, useId, useRef } from 'react';
+import { useAtom } from 'jotai';
+import { atomWithStorage } from 'jotai/utils';
 import { alpha, styled } from '@mui/material/styles';
-import { Box, ButtonBase, Paper, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  ButtonBase,
+  IconButton,
+  Paper,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import {
+  FormatListBulleted as ContentsIcon,
+  LastPage as MinimizeIcon,
+} from '@mui/icons-material';
 import {
   ArticleHeading,
   scrollToHeading,
@@ -65,39 +80,160 @@ interface TocRailProps {
   visible: boolean;
 }
 
-/** The contents as a fixed side rail on wide screens, shown while reading. */
-export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => (
-  <Paper
-    variant="outlined"
-    data-reader-no-print
-    aria-hidden={!visible}
-    sx={{
-      display: 'none',
-      [TOC_RAIL_MEDIA]: { display: 'block' },
-      position: 'fixed',
-      top: 88,
-      right: 16,
-      width: 'clamp(180px, calc(50vw - 474px), 280px)',
-      maxHeight: 'calc(100vh - 176px)',
-      overflowY: 'auto',
-      zIndex: 90,
-      py: 1.5,
-      pr: 1,
-      borderRadius: 3,
-      opacity: visible ? 1 : 0,
-      visibility: visible ? 'visible' : 'hidden',
-      transform: visible ? 'none' : 'translateY(8px)',
-      transition:
-        'opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease',
-    }}
-  >
-    <Typography
-      variant="overline"
-      color="text.secondary"
-      sx={{ display: 'block', px: 1.5, mb: 0.5, lineHeight: 2 }}
-    >
-      Contents
-    </Typography>
-    <TocList headings={headings} activeIndex={activeIndex} />
-  </Paper>
+// Whether the reader has minimized the side rail. Kept on this device only,
+// like the text size, and read once.
+const tocCollapsedAtom = atomWithStorage<boolean>(
+  'subwire_toc_collapsed',
+  false,
+  undefined,
+  { getOnInit: true }
 );
+
+const RAIL_TOP = 88;
+const RAIL_RIGHT = 16;
+
+/** Fades an element in or out without leaving it in the tab order. */
+const fade = (shown: boolean) => ({
+  opacity: shown ? 1 : 0,
+  visibility: shown ? ('visible' as const) : ('hidden' as const),
+  transform: shown ? 'none' : 'translateY(8px)',
+  // Visible at once when shown, so it can take focus straight away, and
+  // hidden only once it has faded out
+  transition: `opacity 0.25s ease, transform 0.25s ease, visibility 0s linear ${
+    shown ? '0s' : '0.25s'
+  }`,
+});
+
+/**
+ * The contents as a fixed side rail on wide screens, shown while reading.
+ * The reader can minimize it to a small Contents tab at the same edge.
+ */
+export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
+  const [storedCollapsed, setCollapsed] = useAtom(tocCollapsedAtom);
+  const collapsed = storedCollapsed === true;
+  const railId = useId();
+  const hideRef = useRef<HTMLButtonElement>(null);
+  const showRef = useRef<HTMLButtonElement>(null);
+  // Set when the reader toggles, so focus follows to the other control
+  const moveFocus = useRef(false);
+
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (collapsed ? showRef : hideRef).current?.focus();
+  }, [collapsed]);
+
+  const toggle = (next: boolean) => {
+    moveFocus.current = true;
+    setCollapsed(next);
+  };
+  const railShown = visible && !collapsed;
+  const tabShown = visible && collapsed;
+  const current = headings[activeIndex];
+
+  return (
+    <>
+      <Paper
+        id={railId}
+        variant="outlined"
+        data-reader-no-print
+        aria-hidden={!railShown}
+        sx={{
+          display: 'none',
+          [TOC_RAIL_MEDIA]: { display: 'block' },
+          position: 'fixed',
+          top: RAIL_TOP,
+          right: RAIL_RIGHT,
+          width: 'clamp(180px, calc(50vw - 474px), 280px)',
+          maxHeight: `calc(100vh - ${RAIL_TOP * 2}px)`,
+          overflowY: 'auto',
+          zIndex: 90,
+          pb: 1.5,
+          pr: 1,
+          borderRadius: 3,
+          ...fade(railShown),
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            // Stays in reach while a long list scrolls
+            position: 'sticky',
+            top: 0,
+            zIndex: 1,
+            bgcolor: 'background.paper',
+            pt: 1,
+            pl: 1.5,
+            pb: 0.5,
+          }}
+        >
+          <Typography
+            variant="overline"
+            color="text.secondary"
+            sx={{ lineHeight: 2 }}
+          >
+            Contents
+          </Typography>
+          <Tooltip title="Minimize contents" placement="left">
+            <IconButton
+              ref={hideRef}
+              size="small"
+              aria-label="Minimize contents"
+              aria-expanded
+              aria-controls={railId}
+              onClick={() => toggle(true)}
+              sx={{ color: 'text.secondary', mr: -0.5 }}
+            >
+              <MinimizeIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Box>
+        <TocList headings={headings} activeIndex={activeIndex} />
+      </Paper>
+      <Button
+        ref={showRef}
+        data-reader-no-print
+        aria-hidden={!tabShown}
+        aria-expanded={false}
+        aria-controls={railId}
+        aria-label={
+          current
+            ? `Show contents, now reading ${current.text}`
+            : 'Show contents'
+        }
+        onClick={() => toggle(false)}
+        startIcon={<ContentsIcon />}
+        sx={(theme) => ({
+          display: 'none',
+          [TOC_RAIL_MEDIA]: { display: 'inline-flex' },
+          position: 'fixed',
+          top: RAIL_TOP,
+          right: RAIL_RIGHT,
+          zIndex: 90,
+          px: 1.75,
+          borderRadius: 5,
+          border: `1px solid ${theme.palette.divider}`,
+          bgcolor: 'background.paper',
+          boxShadow: theme.shadows[2],
+          color: 'text.secondary',
+          textTransform: 'none',
+          fontWeight: 600,
+          '&:hover': {
+            bgcolor: 'background.paper',
+            color: 'text.primary',
+            borderColor: alpha(theme.palette.primary.main, 0.5),
+          },
+          '&.Mui-focusVisible': {
+            outline: `2px solid ${theme.palette.primary.main}`,
+            outlineOffset: 2,
+          },
+          ...fade(tabShown),
+        })}
+      >
+        Contents
+      </Button>
+    </>
+  );
+};
