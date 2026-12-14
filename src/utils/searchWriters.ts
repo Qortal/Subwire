@@ -156,6 +156,8 @@ export async function searchNames(
 const AVATAR_TTL = 10 * 60 * 1000;
 const AVATAR_BATCH = 20;
 const avatarCache = new Map<string, { at: number; has: boolean }>();
+/** Checks in flight, by lowercased name, so concurrent callers share them. */
+const avatarInflight = new Map<string, Promise<void>>();
 
 /** Avatar thumbnail URL for a Qortal name. */
 export function avatarUrl(name: string): string {
@@ -163,8 +165,54 @@ export function avatarUrl(name: string): string {
 }
 
 /**
+ * Looks up one batch and caches the answer for each name. Never rejects:
+ * names whose check fails just show their letter this time. It runs without
+ * a caller's signal because other callers may be waiting on it.
+ */
+async function checkAvatarBatch(batch: string[]): Promise<void> {
+  try {
+    const rows = await searchCoreResources({
+      service: 'THUMBNAIL',
+      identifier: 'qortal_avatar',
+      exactMatchNames: true,
+      mode: 'ALL',
+      limit: 50,
+      names: batch,
+    });
+    const found = new Set(
+      rows
+        .filter((r) => r.identifier === 'qortal_avatar' && r.size !== 32)
+        .map((r) => r.name.toLowerCase())
+    );
+    const at = Date.now();
+    for (const n of batch) {
+      avatarCache.set(n.toLowerCase(), {
+        at,
+        has: found.has(n.toLowerCase()),
+      });
+    }
+  } catch {
+    // Unknown names just show their letter this time.
+  }
+}
+
+/** Resolves with the promise, or rejects with an AbortError on abort. */
+function untilAborted<T>(promise: Promise<T>, signal?: AbortSignal) {
+  if (!signal) return promise;
+  throwIfAborted(signal);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => {
+      signal.removeEventListener('abort', onAbort);
+    });
+  });
+}
+
+/**
  * Which of these names have a published avatar. Only names with one get an
  * <Avatar src>, so missing avatars show the letter instead of a 404 flicker.
+ * A name already being checked for another caller isn't requested again.
  */
 export async function fetchAvatarNames(
   names: string[],
@@ -172,41 +220,30 @@ export async function fetchAvatarNames(
 ): Promise<Set<string>> {
   const now = Date.now();
   const unknown: string[] = [];
-  for (const n of new Set(names)) {
-    const c = avatarCache.get(n.toLowerCase());
-    if (!c || now - c.at > AVATAR_TTL) unknown.push(n);
+  const waits = new Set<Promise<void>>();
+  const seen = new Set<string>();
+  for (const n of names) {
+    const key = n.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const c = avatarCache.get(key);
+    if (c && now - c.at <= AVATAR_TTL) continue;
+    const pending = avatarInflight.get(key);
+    if (pending) waits.add(pending);
+    else unknown.push(n);
   }
   for (let i = 0; i < unknown.length; i += AVATAR_BATCH) {
     const batch = unknown.slice(i, i + AVATAR_BATCH);
-    try {
-      const rows = await searchCoreResources(
-        {
-          service: 'THUMBNAIL',
-          identifier: 'qortal_avatar',
-          exactMatchNames: true,
-          mode: 'ALL',
-          limit: 50,
-          names: batch,
-        },
-        signal
-      );
-      const found = new Set(
-        rows
-          .filter((r) => r.identifier === 'qortal_avatar' && r.size !== 32)
-          .map((r) => r.name.toLowerCase())
-      );
-      const at = Date.now();
+    const promise = checkAvatarBatch(batch).finally(() => {
       for (const n of batch) {
-        avatarCache.set(n.toLowerCase(), {
-          at,
-          has: found.has(n.toLowerCase()),
-        });
+        const key = n.toLowerCase();
+        if (avatarInflight.get(key) === promise) avatarInflight.delete(key);
       }
-    } catch (e) {
-      if (isAbortError(e)) throw e;
-      // Unknown names just show their letter this time.
-    }
+    });
+    for (const n of batch) avatarInflight.set(n.toLowerCase(), promise);
+    waits.add(promise);
   }
+  await untilAborted(Promise.all(waits), signal);
   const result = new Set<string>();
   for (const n of names) {
     if (avatarCache.get(n.toLowerCase())?.has) result.add(n);
