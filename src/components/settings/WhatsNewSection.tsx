@@ -13,6 +13,7 @@ import {
   Search as SearchIcon,
   ShareOutlined as ShareIcon,
   SwitchAccountOutlined as NamesIcon,
+  TrendingUp as TrendingIcon,
   VisibilityOffOutlined as HideIcon,
   VolunteerActivismOutlined as TipIcon,
 } from '@mui/icons-material';
@@ -45,6 +46,10 @@ const ITEMS: { icon: ReactNode; text: string }[] = [
   {
     icon: <HomeIcon />,
     text: 'Home shows your drafts and what you were reading',
+  },
+  {
+    icon: <TrendingIcon />,
+    text: "Trending on Home, and Discover sorted by what's liked or discussed",
   },
   { icon: <NamesIcon />, text: 'Avatars and a search in the name switcher' },
   {
