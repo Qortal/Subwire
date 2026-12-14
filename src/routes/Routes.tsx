@@ -18,8 +18,11 @@ interface CustomWindow extends Window {
 const customWindow = window as unknown as CustomWindow;
 const baseUrl = customWindow?._qdnBase || '';
 
+// Created once: a new router on every render would remount the whole app
+let router: ReturnType<typeof createBrowserRouter> | undefined;
+
 export function Routes() {
-  const router = createBrowserRouter(
+  router ??= createBrowserRouter(
     [
       {
         path: '/',
