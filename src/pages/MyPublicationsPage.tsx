@@ -123,9 +123,9 @@ export const MyPublicationsPage = () => {
         identifier: articlePrefix,
         service: SERVICE_DOCUMENT,
         name: auth.name,
+        exactMatchNames: true,
         limit: 0, // Get all articles
         prefix: true,
-        exactMatchNames: true,
       });
 
       const moreResources = await moreResourcesRequest;
