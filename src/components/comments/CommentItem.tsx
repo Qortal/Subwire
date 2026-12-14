@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { alpha, useTheme } from '@mui/material/styles';
 import {
   Avatar,
@@ -42,7 +42,7 @@ export interface CommentContext {
   pinned: Set<string>;
   knownNames: string[];
   replyingTo: string | null;
-  setReplyingTo: (C: string | null) => void;
+  setReplyingTo: Dispatch<SetStateAction<string | null>>;
   /** Comments whose replies are all shown. */
   expanded: Set<string>;
   expand: (C: string) => void;
@@ -91,6 +91,9 @@ export function CommentItem({
   const navigate = useNavigate();
   const theme = useTheme();
   const [editing, setEditing] = useState(false);
+  // Words that couldn't be published, back in their box when it opens again.
+  const [editDraft, setEditDraft] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
   const [showHidden, setShowHidden] = useState(false);
 
   const visibleReplies = node.replies.filter(
@@ -262,14 +265,20 @@ export function CommentItem({
           )}
           {editing ? (
             <CommentComposer
-              initialText={text}
+              initialText={editDraft ?? text}
               submitLabel="Save"
               knownNames={ctx.knownNames}
               autoFocus
-              onCancel={() => setEditing(false)}
+              onCancel={() => {
+                setEditDraft(null);
+                setEditing(false);
+              }}
               onSubmit={async (next) => {
                 setEditing(false);
-                return ctx.edit(node, next);
+                const ok = await ctx.edit(node, next);
+                setEditDraft(ok ? null : next);
+                if (!ok) setEditing(true);
+                return ok;
               }}
             />
           ) : (
@@ -378,12 +387,20 @@ export function CommentItem({
         <Box sx={{ pl: { xs: 2, sm: 5 }, pb: 1 }}>
           <CommentComposer
             replyTo={node.name}
+            initialText={replyDraft}
             knownNames={ctx.knownNames}
             autoFocus
-            onCancel={() => ctx.setReplyingTo(null)}
-            onSubmit={(next) => {
+            onCancel={() => {
+              setReplyDraft('');
               ctx.setReplyingTo(null);
-              return ctx.reply(node, next);
+            }}
+            onSubmit={async (next) => {
+              ctx.setReplyingTo(null);
+              const ok = await ctx.reply(node, next);
+              setReplyDraft(ok ? '' : next);
+              // Open the box again, unless another one is open by now.
+              if (!ok) ctx.setReplyingTo((open) => open ?? node.C);
+              return ok;
             }}
           />
         </Box>
