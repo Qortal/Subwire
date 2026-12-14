@@ -116,7 +116,9 @@ export const PostTypeSelectionPage = () => {
   const handleOpenDraft = (draft: ArticleDraft) => {
     if (draft.isEdit) {
       // Navigate to edit page
-      navigate(`/article/${draft.userName}/${draft.originalIdentifier}/edit`);
+      navigate(`/edit/${draft.userName}/${draft.originalIdentifier}`, {
+        state: { draftId: draft.id },
+      });
     } else {
       // Navigate to write page with draft
       navigate(`/write/${draft.type}`, { state: { draftId: draft.id } });
