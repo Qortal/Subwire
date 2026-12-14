@@ -527,9 +527,12 @@ function cellAlign(cell: Element): string {
 }
 
 // Tables used for layout (lists, headings, code or several paragraphs in a
-// cell) are not data: their content is kept, without the table.
+// cell, or one cell boxing a note) are not data: their content is kept,
+// without the table.
 function isLayoutTable(table: Element): boolean {
-  return Array.from(table.querySelectorAll('td, th')).some(
+  const cells = Array.from(table.querySelectorAll('td, th'));
+  if (cells.filter((c) => c.closest('table') === table).length < 2) return true;
+  return cells.some(
     (cell) =>
       !!cell.querySelector(
         'table, ul, ol, pre, blockquote, hr, h1, h2, h3, h4, h5, h6'
@@ -539,10 +542,10 @@ function isLayoutTable(table: Element): boolean {
 
 function tablesToMarkdown(doc: Document): number {
   const counter = { dropped: 0 };
-  const tables = Array.from(doc.body.querySelectorAll('table')).filter(
-    (t) => !t.parentElement?.closest('table')
-  );
-  for (const table of tables) {
+  // One table at a time, outermost first: unwrapping a layout table brings
+  // the tables inside it (a newsletter's data tables) to the top.
+  let table: Element | null;
+  while ((table = doc.body.querySelector('table'))) {
     const rows = Array.from(table.querySelectorAll('tr')).filter(
       (tr) => tr.closest('table') === table
     );
