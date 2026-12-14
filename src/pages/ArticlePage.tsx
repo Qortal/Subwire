@@ -1163,8 +1163,6 @@ export const ArticlePage = () => {
                   currentName={auth?.name}
                 />
               )}
-              <TipAuthorButton name={name} articleIdentifier={identifier} />
-              <TipSupporters article={identifier} author={name} />
               <ArticleShareMenu article={shareArticle} size="large" />
               {!articleData.groupId && (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -1180,6 +1178,10 @@ export const ArticlePage = () => {
                   </Typography>
                 </Box>
               )}
+              {/* Tipping last, so the other actions stay together on the
+                  left, and the supporters sit next to Tip or wrap alone */}
+              <TipAuthorButton name={name} articleIdentifier={identifier} />
+              <TipSupporters article={identifier} author={name} />
             </ActionBar>
 
             <Suspense fallback={<Skeleton height={120} />}>
