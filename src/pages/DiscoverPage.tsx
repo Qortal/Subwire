@@ -1,6 +1,6 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { styled } from '@mui/material/styles';
-import { Container, Typography, Box, Tabs, Tab } from '@mui/material';
+import { Container, Typography, Box, Tabs, Tab, Skeleton } from '@mui/material';
 import {
   useGlobal,
   QortalMetadata,
@@ -41,6 +41,24 @@ const PageHeader = styled(Box)(({ theme }) => ({
 
 const tabs = ['All', 'Only public', 'Your Subscriptions'];
 
+const WRITER_CHIPS = 6;
+// Roughly the widths of real name chips, so the placeholder wraps like them.
+const WRITER_CHIP_WIDTHS = [128, 104, 150, 116, 96, 138];
+
+const WriterChipsSkeleton = () => (
+  <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }} aria-hidden>
+    {WRITER_CHIP_WIDTHS.slice(0, WRITER_CHIPS).map((width, i) => (
+      <Skeleton
+        key={i}
+        variant="rounded"
+        width={width}
+        height={32}
+        sx={{ borderRadius: '8px' }}
+      />
+    ))}
+  </Box>
+);
+
 // Persistent atom for selected tab - remembers user's preference
 const selectedTabAtom = atomWithStorage<number>(
   'discover_page_selected_tab',
@@ -49,11 +67,16 @@ const selectedTabAtom = atomWithStorage<number>(
 
 export const DiscoverPage = () => {
   const { identifierOperations } = useGlobal();
-  const { snapshot: searchIndex } = useSearchIndex();
+  const { snapshot: searchIndex, status: searchIndexStatus } = useSearchIndex();
   const activeWriters = useMemo(
-    () => topAuthors(searchIndex, 6),
+    () => topAuthors(searchIndex, WRITER_CHIPS),
     [searchIndex]
   );
+  // Keep the row's space while the index loads, so the list below doesn't
+  // jump when the chips arrive. Hide it only when there's nothing to show.
+  const showWriters = searchIndex
+    ? activeWriters.length > 0
+    : searchIndexStatus !== 'error';
   const [selectedTab, setSelectedTab] = useAtom(selectedTabAtom);
   const [searchPrefix, setSearchPrefix] = useState<string | null>(null);
   const [episodeSearchPrefix, setEpisodeSearchPrefix] = useState<string | null>(
@@ -294,7 +317,7 @@ export const DiscoverPage = () => {
           </Typography>
 
           <SearchBox variant="hero" />
-          {activeWriters.length > 0 && (
+          {showWriters && (
             <Box sx={{ mt: 2.5 }}>
               <Typography
                 variant="caption"
@@ -303,7 +326,11 @@ export const DiscoverPage = () => {
               >
                 Writers on SubWire
               </Typography>
-              <WriterChips authors={activeWriters} />
+              {searchIndex ? (
+                <WriterChips authors={activeWriters} />
+              ) : (
+                <WriterChipsSkeleton />
+              )}
             </Box>
           )}
         </Container>
