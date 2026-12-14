@@ -54,18 +54,38 @@ const shortAddress = (address: string) =>
   `${address.slice(0, 6)}…${address.slice(-4)}`;
 
 const getErrorMessage = (error: unknown): string => {
-  if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error) return error;
-  if (
-    error &&
-    typeof error === 'object' &&
-    'error' in error &&
-    typeof error.error === 'string'
-  ) {
-    return error.error;
+  if (error && typeof error === 'object') {
+    // Hub rejects with { error, code?, message }, where `error` may be a code
+    // such as USER_DECLINED; Core rejects with { error: <number>, message }.
+    if (
+      'message' in error &&
+      typeof error.message === 'string' &&
+      error.message
+    ) {
+      return error.message;
+    }
+    if ('error' in error && typeof error.error === 'string' && error.error) {
+      return error.error;
+    }
   }
   return 'Please try again.';
 };
+
+const isDeclined = (error: unknown) =>
+  !!error &&
+  typeof error === 'object' &&
+  (('code' in error && error.code === 'USER_DECLINED') ||
+    ('error' in error && error.error === 'USER_DECLINED'));
+
+// Hub stops waiting after a while, but its confirmation can stay open longer,
+// so the tip may still be sent if the reader approves it afterwards.
+const isTimeout = (error: unknown) =>
+  (!!error &&
+    typeof error === 'object' &&
+    'error' in error &&
+    error.error === 'timeout') ||
+  /timed out/i.test(getErrorMessage(error));
 
 const heroIconSx = {
   color: 'white',
@@ -177,7 +197,16 @@ export const TipAuthorButton = ({
       showSuccess(`Thank you! You sent ${amount} QORT to ${name}.`);
       setOpen(false);
     } catch (error) {
-      showError(`Your tip wasn't sent. ${getErrorMessage(error)}`);
+      if (isTimeout(error)) {
+        showError(
+          "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again."
+        );
+        setOpen(false);
+      } else if (isDeclined(error)) {
+        showError("Your tip wasn't sent. You cancelled it in Hub.");
+      } else {
+        showError(`Your tip wasn't sent. ${getErrorMessage(error)}`);
+      }
     } finally {
       setIsSending(false);
     }
