@@ -37,6 +37,7 @@ import {
 import { ArticleCard } from '../components/ArticleCard';
 import { LoaderItem } from '../components/LoaderState';
 import { DiscoverEmptyState } from '../components/DiscoverEmptyState';
+import { MobileSearchAdornment } from '../components/MobileSearchAdornment';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import {
   ENTITY_ROOT,
@@ -52,7 +53,7 @@ const PageHeader = styled(Box)(({ theme }) => ({
   padding: theme.spacing(6, 0, 4),
   borderBottom: `1px solid ${theme.palette.divider}`,
   [theme.breakpoints.down('sm')]: {
-    padding: theme.spacing(4, 0, 3),
+    padding: theme.spacing(3, 0, 2),
   },
 }));
 
@@ -117,9 +118,6 @@ const StyledToggleButtonGroup = styled(ToggleButtonGroup)(({ theme }) => ({
         theme.palette.mode === 'dark'
           ? 'rgba(29, 155, 240, 0.1)'
           : 'rgba(29, 155, 240, 0.08)',
-    },
-    [theme.breakpoints.down('sm')]: {
-      borderRadius: '0 !important',
     },
   },
 }));
@@ -592,7 +590,10 @@ export const DiscoverPage = () => {
             variant="h3"
             fontWeight={700}
             gutterBottom
-            sx={{ fontSize: { xs: '2rem', sm: '2.5rem', md: '3rem' } }}
+            sx={{
+              fontSize: { xs: '2rem', sm: '2.5rem', md: '3rem' },
+              mb: { xs: 2, sm: '0.35em' },
+            }}
           >
             {searchType === 'names'
               ? 'Discover Authors'
@@ -601,7 +602,11 @@ export const DiscoverPage = () => {
           <Typography
             variant="h6"
             color="text.secondary"
-            sx={{ mb: 4, fontSize: { xs: '1rem', sm: '1.25rem' } }}
+            sx={{
+              mb: 4,
+              fontSize: { xs: '1rem', sm: '1.25rem' },
+              display: { xs: 'none', sm: 'block' },
+            }}
           >
             {searchType === 'names'
               ? 'Find writers and creators on Qortal'
@@ -625,12 +630,19 @@ export const DiscoverPage = () => {
                     <SearchIcon />
                   </InputAdornment>
                 ),
+                endAdornment: (
+                  <MobileSearchAdornment
+                    onSearch={executeSearch}
+                    disabled={!searchInput.trim()}
+                  />
+                ),
               }}
             />
             <SearchButton
               variant="contained"
               onClick={executeSearch}
               disabled={!searchInput.trim()}
+              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
             >
               Search
             </SearchButton>
@@ -662,7 +674,7 @@ export const DiscoverPage = () => {
               }
             }}
             fullWidth
-            sx={{ maxWidth: 600, flexDirection: { xs: 'column', sm: 'row' } }}
+            sx={{ maxWidth: 600 }}
           >
             <ToggleButton
               value="publications"

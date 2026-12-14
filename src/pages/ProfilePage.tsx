@@ -108,9 +108,10 @@ const HeroSection = styled(Box)(({ theme }) => ({
     pointerEvents: 'none',
   },
   [theme.breakpoints.down('sm')]: {
-    height: 560,
-    paddingTop: theme.spacing(6),
-    paddingBottom: theme.spacing(6),
+    height: 'auto',
+    minHeight: 360,
+    paddingTop: theme.spacing(8),
+    paddingBottom: theme.spacing(4),
   },
 }));
 
