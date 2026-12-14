@@ -219,16 +219,25 @@ export const DraftsPreviewSection = ({
           }
           onAction={() => navigate('/write')}
           secondaryAction={
-            <Button
-              size="small"
-              color="inherit"
-              startIcon={<DeleteSweepIcon fontSize="small" />}
-              onClick={() => askToDelete({ all: true, count: drafts.length })}
-              aria-label="Delete all drafts"
-              sx={sectionToolSx}
+            <Tooltip
+              title={
+                drafts.length === 1
+                  ? 'Delete your draft saved on this device'
+                  : `Delete all ${drafts.length} drafts saved on this device`
+              }
+              arrow
+              describeChild
             >
-              Clear all
-            </Button>
+              <Button
+                size="small"
+                color="inherit"
+                startIcon={<DeleteSweepIcon fontSize="small" />}
+                onClick={() => askToDelete({ all: true, count: drafts.length })}
+                sx={sectionToolSx}
+              >
+                Clear all
+              </Button>
+            </Tooltip>
           }
         >
           <Box
