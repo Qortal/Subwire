@@ -41,12 +41,38 @@ const SKIP_DELAY_MS = 500;
 const TABBABLE =
   'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-// Below the count first, so the card's title stays in view.
+// Below the count first, so the card's title stays in view. With no room
+// below (near the bottom of the screen), beside the count and just above its
+// row: the row's other counts stay in reach and only the end of a long title
+// is covered. Above the count, over the title, when the side has no room
+// either (narrow screens).
 const POPPER_MODIFIERS = [
-  { name: 'offset', options: { offset: [-6, 6] } },
-  { name: 'flip', options: { fallbackPlacements: ['top-start'] } },
+  {
+    name: 'offset',
+    options: {
+      offset: ({
+        placement,
+        reference,
+      }: {
+        placement: string;
+        reference: { height: number };
+      }) =>
+        placement.startsWith('right') ? [-(reference.height + 4), 6] : [-6, 6],
+    },
+  },
+  {
+    name: 'flip',
+    options: { fallbackPlacements: ['right-end', 'top-start'] },
+  },
   { name: 'preventOverflow', options: { padding: 8 } },
 ];
+
+// The corner each placement grows from: the one nearest the count.
+const GROW_FROM: Record<string, string> = {
+  'bottom-start': 'left top',
+  'right-end': 'left bottom',
+  'top-start': 'left bottom',
+};
 
 interface PreviewHandle {
   close: () => void;
@@ -251,9 +277,7 @@ function PreviewPopper({
           {...TransitionProps}
           timeout={reduceMotion ? 0 : { enter: 160, exit: 110 }}
           style={{
-            transformOrigin: placement?.startsWith('top')
-              ? 'left bottom'
-              : 'left top',
+            transformOrigin: GROW_FROM[placement ?? ''] ?? 'left top',
           }}
           onExited={() => {
             TransitionProps?.onExited();
