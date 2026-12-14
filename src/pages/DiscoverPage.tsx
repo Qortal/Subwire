@@ -29,14 +29,13 @@ import { useAtom, useAtomValue } from 'jotai';
 import { atomWithStorage } from 'jotai/utils';
 import {
   groupOwnerPrimaryNamesAtom,
-  groupArticleSearchPrefixesAtom,
-  groupEpisodeSearchPrefixesAtom,
   isLoadingGroupOwnerNamesAtom,
   mySubscriptionGroupsAtom,
 } from '../state/global/profile';
 import { ArticleCard } from '../components/ArticleCard';
 import { LoaderState, LoaderItem } from '../components/LoaderState';
 import { useFetchProfile } from '../hooks/useFetchProfile';
+import { useGroupFeedPrefixes } from '../hooks/useGroupFeedPrefixes';
 import {
   ENTITY_ROOT,
   ENTITY_ARTICLE,
@@ -258,12 +257,10 @@ export const DiscoverPage = () => {
   const [episodeSearchPrefix, setEpisodeSearchPrefix] = useState<string | null>(
     null
   );
-  const groupArticleSearchPrefixes = useAtomValue(
-    groupArticleSearchPrefixesAtom
-  );
-  const groupEpisodeSearchPrefixes = useAtomValue(
-    groupEpisodeSearchPrefixesAtom
-  );
+  // Only the group searches that can return anything (not one per group)
+  const groupFeedPrefixes = useGroupFeedPrefixes(selectedTab !== 1);
+  const groupArticleSearchPrefixes = groupFeedPrefixes?.articlePrefixes ?? null;
+  const groupEpisodeSearchPrefixes = groupFeedPrefixes?.episodePrefixes ?? null;
 
   // Access group data from atoms
   const isLoadingGroupOwnerNames = useAtomValue(isLoadingGroupOwnerNamesAtom);
@@ -429,9 +426,9 @@ export const DiscoverPage = () => {
       primaryNamesGroup &&
       primaryNamesGroup.length > 0 &&
       groupArticleSearchPrefixes &&
-      groupArticleSearchPrefixes.length > 0 &&
       groupEpisodeSearchPrefixes &&
-      groupEpisodeSearchPrefixes.length > 0
+      (groupArticleSearchPrefixes.length > 0 ||
+        groupEpisodeSearchPrefixes.length > 0)
     ) {
       // Filter group owner names if searching by name
       const filteredGroupOwners =
