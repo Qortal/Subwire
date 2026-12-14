@@ -142,6 +142,8 @@ interface UndoState {
   removed: number;
   /** The list before the first action in this run, so Undo restores all */
   previous: RecentlyReadEntry[];
+  /** The section is gone, so keyboard focus moves to Undo */
+  focusUndo: boolean;
 }
 
 const undoMessage = ({ removed }: UndoState) => {
@@ -152,23 +154,34 @@ const undoMessage = ({ removed }: UndoState) => {
 
 export const ContinueReadingSection = () => {
   const navigate = useNavigate();
+  const slotRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
+  const snackbarRef = useRef<HTMLDivElement>(null);
+  const undoButtonRef = useRef<HTMLButtonElement>(null);
   const [entries, setEntries] = useState<RecentlyReadEntry[]>(() =>
     loadRecentlyRead()
   );
   // Kept while the snackbar closes, so its text doesn't change mid-animation
   const [undo, setUndo] = useState<UndoState | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
+  // The snackbar doesn't hide itself while a keyboard user is on its buttons
+  const [undoHasFocus, setUndoHasFocus] = useState(false);
 
-  const startUndo = (removedOne: boolean) => {
+  const startUndo = (removedOne: boolean, focusUndo: boolean) => {
     const run = undoOpen ? undo : null;
     setUndo({
       id: (undo?.id ?? 0) + 1,
       removed: removedOne ? (run && run.removed > 0 ? run.removed + 1 : 1) : 0,
       previous: run?.previous ?? entries,
+      focusUndo,
     });
     setUndoOpen(true);
+    setUndoHasFocus(false);
   };
+
+  useEffect(() => {
+    if (undoOpen && undo?.focusUndo) undoButtonRef.current?.focus();
+  }, [undo, undoOpen]);
 
   const handleOpen = (entry: RecentlyReadEntry) => {
     navigate(`/publication/${entry.name}/${entry.identifier}`, {
@@ -177,14 +190,16 @@ export const ContinueReadingSection = () => {
   };
 
   const handleRemove = (entry: RecentlyReadEntry) => {
-    startUndo(true);
     removeRecentlyRead(entry.name, entry.identifier);
-    setEntries(loadRecentlyRead());
-    focusFirstCardIfLost(gridRef);
+    const remaining = loadRecentlyRead();
+    // With no cards left the section goes, so Undo gets the focus instead
+    startUndo(true, remaining.length === 0);
+    setEntries(remaining);
+    if (remaining.length > 0) focusFirstCardIfLost(gridRef, slotRef);
   };
 
   const handleClear = () => {
-    startUndo(false);
+    startUndo(false, true);
     clearRecentlyRead();
     setEntries([]);
   };
@@ -194,6 +209,7 @@ export const ContinueReadingSection = () => {
     restoreRecentlyRead(undo.previous);
     setEntries(loadRecentlyRead());
     setUndoOpen(false);
+    focusFirstCardIfLost(gridRef, slotRef, snackbarRef.current);
   };
 
   const handleSnackbarClose = (_: unknown, reason?: string) => {
@@ -202,7 +218,8 @@ export const ContinueReadingSection = () => {
   };
 
   return (
-    <>
+    // Stays mounted when the section is empty, so focus can find its place
+    <div ref={slotRef}>
       {entries.length > 0 && (
         <HomeSection
           title="Continue reading"
@@ -246,15 +263,35 @@ export const ContinueReadingSection = () => {
         </HomeSection>
       )}
       <Snackbar
+        ref={snackbarRef}
         key={undo?.id}
         open={undoOpen}
-        autoHideDuration={6000}
+        autoHideDuration={undoHasFocus ? null : 6000}
         onClose={handleSnackbarClose}
+        onFocus={() => setUndoHasFocus(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setUndoHasFocus(false);
+          }
+        }}
         message={undo ? undoMessage(undo) : undefined}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        slotProps={{
+          transition: {
+            onExited: () => {
+              setUndoHasFocus(false);
+              focusFirstCardIfLost(gridRef, slotRef, snackbarRef.current);
+            },
+          },
+        }}
         action={
           <>
-            <Button color="primary" size="small" onClick={handleUndo}>
+            <Button
+              ref={undoButtonRef}
+              color="primary"
+              size="small"
+              onClick={handleUndo}
+            >
               Undo
             </Button>
             <IconButton
@@ -268,6 +305,6 @@ export const ContinueReadingSection = () => {
           </>
         }
       />
-    </>
+    </div>
   );
 };

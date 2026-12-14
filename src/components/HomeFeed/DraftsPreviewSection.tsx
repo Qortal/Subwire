@@ -137,6 +137,7 @@ export const DraftsPreviewSection = ({
   userName,
 }: DraftsPreviewSectionProps) => {
   const navigate = useNavigate();
+  const slotRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const [drafts, setDrafts] = useState<ArticleDraft[]>([]);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
@@ -205,7 +206,8 @@ export const DraftsPreviewSection = ({
     dialogContent && 'all' in dialogContent ? dialogContent.count : 0;
 
   return (
-    <>
+    // Stays mounted when the section is empty, so focus can find its place
+    <div ref={slotRef}>
       {drafts.length > 0 && (
         <HomeSection
           title="Your drafts"
@@ -257,7 +259,10 @@ export const DraftsPreviewSection = ({
         aria-describedby="delete-drafts-description"
         // The button that opened the dialog may be gone by now
         slotProps={{
-          transition: { onExited: () => focusFirstCardIfLost(gridRef) },
+          transition: {
+            onExited: (node: HTMLElement) =>
+              focusFirstCardIfLost(gridRef, slotRef, node),
+          },
         }}
       >
         <DialogTitle id="delete-drafts-title">
@@ -298,6 +303,6 @@ export const DraftsPreviewSection = ({
           </Button>
         </DialogActions>
       </Dialog>
-    </>
+    </div>
   );
 };
