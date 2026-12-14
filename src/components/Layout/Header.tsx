@@ -42,6 +42,10 @@ import {
   isLoadingUserNamesAtom,
 } from '../../state/global/userNames';
 import { HeaderSearchButton, HeaderSearchField } from '../search/HeaderSearch';
+import {
+  WHATS_NEW_RELEASE,
+  whatsNewSeenAtom,
+} from '../../state/global/whatsNew';
 
 import logoImg from '../../assets/subwirelogo.svg';
 
@@ -135,6 +139,32 @@ const ProfileButton = styled(Button)(({ theme }) => ({
   gap: theme.spacing(1),
 }));
 
+/** Marks what's new until the user has opened What's New in Settings */
+const NewDot = styled('span')(({ theme }) => ({
+  display: 'inline-block',
+  width: 8,
+  height: 8,
+  borderRadius: '50%',
+  backgroundColor: theme.palette.primary.main,
+  boxShadow: `0 0 0 2px ${theme.palette.background.paper}`,
+}));
+
+// On the avatar's top right corner
+const avatarDotSx = {
+  position: 'absolute',
+  top: { xs: 5, sm: 4 },
+  left: { xs: 34, sm: 38 },
+} as const;
+
+const visuallyHiddenSx = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+} as const;
+
 const PrimaryBadge = styled(Chip)(({ theme }) => ({
   height: '20px',
   fontSize: '11px',
@@ -171,6 +201,8 @@ export const Header = () => {
   const [isLoadingNames] = useAtom(isLoadingUserNamesAtom);
   const setUserNames = useSetAtom(userNamesAtom);
   const setIsLoadingUserNames = useSetAtom(isLoadingUserNamesAtom);
+
+  const hasWhatsNew = useAtomValue(whatsNewSeenAtom) !== WHATS_NEW_RELEASE;
 
   const hubSupportsNotificationPermission = useAtomValue(
     hubSupportsNotificationPermissionAtom
@@ -469,6 +501,13 @@ export const Header = () => {
                   {auth?.name ? auth.name[0].toUpperCase() : <PersonIcon />}
                 </Avatar>
                 <ArrowDownIcon sx={{ fontSize: 20 }} />
+                {hasWhatsNew && (
+                  <NewDot sx={avatarDotSx}>
+                    <Box component="span" sx={visuallyHiddenSx}>
+                      New in Settings
+                    </Box>
+                  </NewDot>
+                )}
               </ProfileButton>
               <Menu
                 anchorEl={anchorEl}
@@ -589,11 +628,15 @@ export const Header = () => {
                       handleMenuClose();
                       navigate('/settings');
                     }}
+                    aria-label={
+                      hasWhatsNew ? "Settings, see what's new" : undefined
+                    }
                   >
                     <ListItemIcon>
                       <SettingsIcon fontSize="small" />
                     </ListItemIcon>
                     Settings
+                    {hasWhatsNew && <NewDot sx={{ ml: 1 }} />}
                   </MenuItem>,
                 ]}
               </Menu>

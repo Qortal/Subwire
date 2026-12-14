@@ -44,6 +44,7 @@ import {
   SettingRow,
   SettingsSection,
 } from '../components/settings/SettingsSection';
+import { WhatsNewSection } from '../components/settings/WhatsNewSection';
 import { HiddenPublishersSection } from '../components/settings/HiddenPublishersSection';
 
 const PageHeader = styled(Box)(({ theme }) => ({
@@ -424,6 +425,7 @@ export const SettingsPage = () => {
             Sign in to change the settings kept for each account.
           </Alert>
         )}
+        <WhatsNewSection />
         <ReadingSection />
         <DiscoverSection />
         <NotificationsSection />
