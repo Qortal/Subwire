@@ -1121,9 +1121,15 @@ const isStoredTip = (value: unknown): value is StoredTip => {
   );
 };
 
-/** Too old for a record to still count (see paymentMatches). */
+/**
+ * Core's `created` for a publish comes after the request (proof of work,
+ * Hub's pause between resources): stop retrying this long before the end.
+ */
+const RETRY_MARGIN_MS = 30 * 60 * 1000;
+
+/** Too old for a record or comment sent now to count (see paymentMatches). */
 const isExpired = (tip: StoredTip, now: number) =>
-  now - tip.since > PAYMENT_BEFORE_RECORD_MS;
+  now - tip.since > PAYMENT_BEFORE_RECORD_MS - RETRY_MARGIN_MS;
 
 let restored = false;
 
