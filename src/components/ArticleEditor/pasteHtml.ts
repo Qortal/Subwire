@@ -516,10 +516,21 @@ function removeEmptyLines(doc: Document): void {
   });
 }
 
+// A Markdown block is kept exactly as written and published as it is, so
+// one is only taken from an editor's own copy (ProseMirror marks those with
+// data-pm-slice). From anywhere else it could carry any HTML.
+function removeForeignBlocks(doc: Document): void {
+  if (doc.querySelector('[data-pm-slice]')) return;
+  doc.body
+    .querySelectorAll('[data-markdown-block]')
+    .forEach((el) => el.remove());
+}
+
 /** Clean pasted (or dropped) HTML for the article editor. */
 export function cleanPastedHtml(html: string): CleanedPaste {
   const doc = parse(html);
   removeJunk(doc);
+  removeForeignBlocks(doc);
   convertWordLists(doc);
   fixLinks(doc);
   stylesToTags(doc);
