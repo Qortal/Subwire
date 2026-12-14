@@ -953,6 +953,7 @@ export const WritePage = () => {
             >
               <PublishButton
                 variant="outlined"
+                aria-label="Preview"
                 startIcon={<PreviewIcon />}
                 onClick={() => {
                   editorRef.current?.getMarkdown(); // hands over pending typing
@@ -960,12 +961,22 @@ export const WritePage = () => {
                 }}
                 sx={{
                   my: 1,
-                  flex: { xs: 1, sm: 'none' },
+                  minWidth: { xs: 48, sm: 64 },
                   fontSize: { xs: '0.875rem', sm: '1rem' },
                   px: { xs: 1.5, sm: 3 },
+                  '& .MuiButton-startIcon': {
+                    ml: { xs: 0, sm: -0.5 },
+                    mr: { xs: 0, sm: 1 },
+                  },
                 }}
               >
-                Preview
+                {/* Icon only on phones, so three buttons fit one row */}
+                <Box
+                  component="span"
+                  sx={{ display: { xs: 'none', sm: 'inline' } }}
+                >
+                  Preview
+                </Box>
               </PublishButton>
               <PublishButton
                 variant="outlined"
