@@ -60,7 +60,11 @@ const BLOCKS = new Set([
 const MONOSPACE =
   /\b(?:monospace|courier|consolas|menlo|monaco|inconsolata|lucida console|source code)|mono\b/i;
 // Invisible characters that only get in the way (zero-width joiners stay).
-const INVISIBLE = /[\u200B\u2060\uFEFF\u00AD]/g;
+const INVISIBLE = /[\u2060\uFEFF\u00AD]/g;
+// Zero-width spaces mark where words may break in Thai, Khmer, Lao and
+// Burmese, so they stay between such letters; next to ASCII (Word, web
+// pages) they go.
+const ZERO_WIDTH_SPACES = /\u200B+/g;
 const BULLET_GLYPH = /^[(]?(\d+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)]/;
 
 function parse(html: string): Document {
@@ -624,9 +628,17 @@ function removeInvisible(doc: Document): void {
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const t = walker.currentNode;
-    if (INVISIBLE.test(t.textContent || '')) {
-      t.textContent = (t.textContent || '').replace(INVISIBLE, '');
-    }
+    const text = t.textContent || '';
+    const clean = text
+      .replace(INVISIBLE, '')
+      .replace(ZERO_WIDTH_SPACES, (run: string, at: number, all: string) => {
+        const near = [
+          all.charCodeAt(at - 1),
+          all.charCodeAt(at + run.length),
+        ].filter((c) => !Number.isNaN(c));
+        return near.length && near.every((c) => c > 0x7f) ? run : '';
+      });
+    if (clean !== text) t.textContent = clean;
   }
 }
 
