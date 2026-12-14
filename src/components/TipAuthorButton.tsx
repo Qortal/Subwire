@@ -108,6 +108,10 @@ const heroButtonSx = {
   fontWeight: 600,
   border: '1px solid rgba(255, 255, 255, 0.3)',
   width: { xs: '100%', sm: 'auto' },
+  // Beside a full-width Subscribe button it kept shrinking until its label
+  // stood one letter per line
+  flexShrink: 0,
+  whiteSpace: 'nowrap',
   '&:hover': {
     bgcolor: 'rgba(255, 255, 255, 0.3)',
     border: '1px solid rgba(255, 255, 255, 0.3)',
