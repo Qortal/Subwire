@@ -1,6 +1,7 @@
 import { Box, Chip, Link, Skeleton, Typography } from '@mui/material';
 import {
   ArrowForward,
+  AttachFile,
   ChatBubbleOutline as CommentIcon,
 } from '@mui/icons-material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
@@ -57,7 +58,7 @@ function PreviewItem({
   article: PreviewArticle;
   from: string;
 }) {
-  const { node, replies, pinned, parentName } = item;
+  const { node, replies, pinned, parentName, textCut } = item;
   // Labelled as the article page labels it: the app it was written in, when
   // that isn't SubWire.
   const otherApp =
@@ -67,6 +68,8 @@ function PreviewItem({
   const isAuthor = lowerName(node.name) === lowerName(article.name);
   const text = plainText(node.text ?? '');
   const created = node.created || Date.now();
+  // Without text, the comment's line already says it shared an attachment.
+  const attachment = node.hasMedia && !!text;
 
   return (
     <Box
@@ -189,7 +192,7 @@ function PreviewItem({
         >
           {text ? (
             // The description holds only the start of a long comment.
-            `${text}${node.needsBody ? '…' : ''}`
+            `${text}${textCut ? '…' : ''}`
           ) : (
             <Box
               component="span"
@@ -199,13 +202,33 @@ function PreviewItem({
             </Box>
           )}
         </Link>
-        {replies > 0 && (
+        {(attachment || replies > 0) && (
           <Typography
             variant="caption"
             color="text.secondary"
-            sx={{ display: 'block', mt: 0.25 }}
+            component="div"
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              columnGap: 0.5,
+              mt: 0.25,
+            }}
           >
-            {replies} {replies === 1 ? 'reply' : 'replies'}
+            {attachment && (
+              <Box
+                component="span"
+                sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}
+              >
+                <AttachFile aria-hidden sx={{ fontSize: 13 }} />
+                Attachment
+              </Box>
+            )}
+            {attachment && replies > 0 && <span aria-hidden="true">·</span>}
+            {replies > 0 && (
+              <span>
+                {replies} {replies === 1 ? 'reply' : 'replies'}
+              </span>
+            )}
           </Typography>
         )}
       </Box>

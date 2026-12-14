@@ -3,7 +3,9 @@ import {
   applyOwner,
   buildTree,
   lowerName,
+  parseDescription,
   type Tqc1Node,
+  type Tqc1Row,
   type Tqc1Tree,
 } from '../utils/tqc1';
 import { articleThreadKey } from '../utils/tqc1Counts';
@@ -32,6 +34,8 @@ export interface PreviewComment {
   pinned: boolean;
   /** For a pinned reply, shown on its own: the name it answers. */
   parentName: string | null;
+  /** Its description holds only the start of its text. */
+  textCut: boolean;
 }
 
 export interface CommentPreview {
@@ -74,16 +78,46 @@ export function warmThreadKey(article: PreviewArticle): Promise<string | null> {
   return promise;
 }
 
+/** A thread as its preview reads it. */
+interface Thread {
+  tree: Tqc1Tree;
+  /** Comments whose description holds only the start of their text. */
+  cut: Set<string>;
+}
+
+const commentKey = ({
+  name,
+  identifier,
+}: {
+  name: string;
+  identifier: string;
+}) => `${name}\n${identifier}`;
+
 /**
- * The thread from rows already here, with the author's hidden and pinned
- * comments applied. Null when the rows have expired, or when the author's
- * lists are only in their record's body, which must be read first.
+ * The tree, with the author's hidden and pinned comments applied, and which
+ * texts go on in their bodies (`~+~`). A comment with an attachment needs
+ * its body too, but its description may hold the whole text.
  */
-function treeFromCache(S: string, owner: string): Tqc1Tree | null {
+function readThread(rows: Tqc1Row[], S: string, owner: string): Thread {
+  const cut = new Set<string>();
+  for (const row of rows) {
+    if (parseDescription(row.metadata?.description)?.more) {
+      cut.add(commentKey(row));
+    }
+  }
+  return { tree: buildTree(rows, S, { owner }), cut };
+}
+
+/**
+ * The thread from rows already here. Null when the rows have expired, or
+ * when the author's lists are only in their record's body, which must be
+ * read first.
+ */
+function threadFromCache(S: string, owner: string): Thread | null {
   const rows = peekThreadRows(S);
   if (!rows) return null;
-  const tree = buildTree(rows, S, { owner });
-  return tree.ownerRowNeedingBody ? null : tree;
+  const thread = readThread(rows, S, owner);
+  return thread.tree.ownerRowNeedingBody ? null : thread;
 }
 
 const countReplies = (node: Tqc1Node): number =>
@@ -97,7 +131,7 @@ const countReplies = (node: Tqc1Node): number =>
 const shows = (node: Tqc1Node | undefined): node is Tqc1Node =>
   !!node && !node.deleted && !node.hiddenByOwner;
 
-function summarize(tree: Tqc1Tree): Omit<CommentPreview, 'status'> {
+function summarize({ tree, cut }: Thread): Omit<CommentPreview, 'status'> {
   const written = flattenNodes(tree.comments).filter((node) => !node.deleted);
   const topLevel = new Set(tree.comments);
   // Every pinned comment first, in the author's order, as on the article
@@ -119,6 +153,7 @@ function summarize(tree: Tqc1Tree): Omit<CommentPreview, 'status'> {
         replies: isReply ? 0 : countReplies(node),
         pinned: pinned.has(node),
         parentName: isReply ? (tree.byC.get(node.P)?.name ?? null) : null,
+        textCut: cut.has(commentKey(node)),
       };
     }),
   };
@@ -140,10 +175,10 @@ export function useCommentPreview(article: PreviewArticle): CommentPreview {
   const [state, setState] = useState<{
     S: string | null;
     status: CommentPreview['status'];
-    tree: Tqc1Tree | null;
+    thread: Thread | null;
   }>(() => {
-    const tree = S ? treeFromCache(S, name) : null;
-    return { S, status: tree ? 'ready' : 'loading', tree };
+    const thread = S ? threadFromCache(S, name) : null;
+    return { S, status: thread ? 'ready' : 'loading', thread };
   });
   // The first render may already have shown the cached thread.
   const shownFromCache = useRef(state.status === 'ready' ? S : null);
@@ -153,7 +188,7 @@ export function useCommentPreview(article: PreviewArticle): CommentPreview {
     let active = true;
     warmThreadKey({ name, identifier }).then((threadKey) => {
       if (active && threadKey) setFound({ key, S: threadKey });
-      else if (active) setState({ S: null, status: 'error', tree: null });
+      else if (active) setState({ S: null, status: 'error', thread: null });
     });
     return () => {
       active = false;
@@ -166,19 +201,20 @@ export function useCommentPreview(article: PreviewArticle): CommentPreview {
     const load = async () => {
       try {
         const rows = peekThreadRows(S) ?? (await fetchThreadRows(S));
-        let tree = buildTree(rows, S, { owner: name });
-        if (tree.ownerRowNeedingBody) {
-          const owner = await fetchOwnerBody(tree.ownerRowNeedingBody);
-          if (owner) tree = applyOwner(tree, owner);
+        const thread = readThread(rows, S, name);
+        const ownerRow = thread.tree.ownerRowNeedingBody;
+        if (ownerRow) {
+          const owner = await fetchOwnerBody(ownerRow);
+          if (owner) thread.tree = applyOwner(thread.tree, owner);
         }
-        if (active) setState({ S, status: 'ready', tree });
+        if (active) setState({ S, status: 'ready', thread });
       } catch (error) {
         console.error('Comments could not be loaded:', error);
         if (active) {
           setState((prev) =>
-            prev.S === S && prev.tree
+            prev.S === S && prev.thread
               ? prev
-              : { S, status: 'error', tree: null }
+              : { S, status: 'error', thread: null }
           );
         }
       }
@@ -196,8 +232,8 @@ export function useCommentPreview(article: PreviewArticle): CommentPreview {
   }, [S, name]);
 
   const current = state.S === S ? state : null;
-  const tree = current?.tree ?? null;
-  const summary = useMemo(() => (tree ? summarize(tree) : null), [tree]);
+  const thread = current?.thread ?? null;
+  const summary = useMemo(() => (thread ? summarize(thread) : null), [thread]);
 
   return {
     status: current?.status ?? 'loading',
