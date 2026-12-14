@@ -1,4 +1,6 @@
+import { Suspense } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { Box, CircularProgress } from '@mui/material';
 import { AppWrapper } from '../AppWrapper';
 import { Layout } from '../components/Layout';
 import {
@@ -11,6 +13,7 @@ import {
   MyPublicationsPage,
   ProfilePage,
   SearchPage,
+  SettingsPage,
 } from '../pages';
 
 interface CustomWindow extends Window {
@@ -48,6 +51,22 @@ export function Routes() {
               {
                 path: 'my-publications',
                 element: <MyPublicationsPage />,
+              },
+              {
+                path: 'settings',
+                element: (
+                  <Suspense
+                    fallback={
+                      <Box
+                        sx={{ display: 'flex', justifyContent: 'center', p: 8 }}
+                      >
+                        <CircularProgress />
+                      </Box>
+                    }
+                  >
+                    <SettingsPage />
+                  </Suspense>
+                ),
               },
               {
                 path: 'write',

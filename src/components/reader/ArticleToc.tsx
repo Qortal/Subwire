@@ -1,6 +1,5 @@
 import { MouseEvent, useEffect, useId, useRef } from 'react';
 import { useAtom } from 'jotai';
-import { atomWithStorage } from 'jotai/utils';
 import { alpha, styled } from '@mui/material/styles';
 import {
   Box,
@@ -20,6 +19,7 @@ import {
   scrollToHeading,
 } from '../../hooks/useArticleHeadings';
 import { TOC_RAIL_MEDIA } from './readerConstants';
+import { tocCollapsedAtom } from '../../state/global/reader';
 
 const TocItem = styled(ButtonBase, {
   shouldForwardProp: (prop) => prop !== 'active' && prop !== 'depth',
@@ -79,15 +79,6 @@ interface TocRailProps {
   activeIndex: number;
   visible: boolean;
 }
-
-// Whether the reader has minimized the side rail. Kept on this device only,
-// like the text size, and read once.
-const tocCollapsedAtom = atomWithStorage<boolean>(
-  'subwire_toc_collapsed',
-  false,
-  undefined,
-  { getOnInit: true }
-);
 
 const RAIL_TOP = 88;
 const RAIL_RIGHT = 16;

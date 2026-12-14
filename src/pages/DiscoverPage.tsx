@@ -8,7 +8,6 @@ import {
   LoaderListStatus,
 } from 'qapp-core';
 import { useAtom, useAtomValue } from 'jotai';
-import { atomWithStorage } from 'jotai/utils';
 import {
   groupOwnerPrimaryNamesAtom,
   groupArticleSearchPrefixesAtom,
@@ -31,6 +30,10 @@ import {
   ENTITY_EPISODE,
 } from '../utils/articleQdn';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
+import {
+  DISCOVER_TABS,
+  discoverSelectedTabAtom as selectedTabAtom,
+} from '../state/global/discover';
 
 const PageHeader = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
@@ -41,7 +44,7 @@ const PageHeader = styled(Box)(({ theme }) => ({
   },
 }));
 
-const tabs = ['All', 'Only public', 'Your Subscriptions'];
+const tabs = DISCOVER_TABS;
 
 const WRITER_CHIPS = 6;
 // Roughly the widths of real name chips, so the placeholder wraps like them.
@@ -59,12 +62,6 @@ const WriterChipsSkeleton = () => (
       />
     ))}
   </Box>
-);
-
-// Persistent atom for selected tab - remembers user's preference
-const selectedTabAtom = atomWithStorage<number>(
-  'discover_page_selected_tab',
-  0 // Default to "All" tab
 );
 
 export const DiscoverPage = () => {

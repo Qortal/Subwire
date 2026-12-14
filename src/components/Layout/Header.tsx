@@ -14,6 +14,7 @@ import {
   CircularProgress,
   Chip,
   Divider,
+  ListItemIcon,
 } from '@mui/material';
 import {
   Edit as EditIcon,
@@ -22,6 +23,7 @@ import {
   Check as CheckIcon,
   Star as StarIcon,
   Explore as ExploreIcon,
+  SettingsOutlined as SettingsIcon,
 } from '@mui/icons-material';
 import { useGlobal, showError, showSuccess, useAuth } from 'qapp-core';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -580,6 +582,19 @@ export const Header = () => {
                       >
                         My Publications
                       </MenuItem>,
+                  <Divider key="divider-settings" />,
+                  <MenuItem
+                    key="settings"
+                    onClick={() => {
+                      handleMenuClose();
+                      navigate('/settings');
+                    }}
+                  >
+                    <ListItemIcon>
+                      <SettingsIcon fontSize="small" />
+                    </ListItemIcon>
+                    Settings
+                  </MenuItem>,
                 ]}
               </Menu>
             </>

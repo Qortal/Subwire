@@ -169,7 +169,11 @@ export function useSubscriptionNotificationRegistration() {
   
   // When permission is granted, register subscription notifications (global NOTIFICATION_ADD)
   useEffect(() => {
-    if (!notificationPermission) return;
+    if (!notificationPermission) {
+      // Turned off (Settings removes the alerts): register again when back on
+      prevNotificationValuesRef.current = '';
+      return;
+    }
     if (
       !memberGroups?.size ||
       !primaryNamesGroup?.length ||

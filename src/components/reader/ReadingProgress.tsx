@@ -1,5 +1,6 @@
 import { RefObject, useEffect, useState } from 'react';
 import { Box } from '@mui/material';
+import { useReadingProgressSetting } from '../../hooks/useReadingProgressSetting';
 
 interface ReadingProgressProps {
   /** The article body. Progress reaches 100% when its end is in view. */
@@ -18,8 +19,11 @@ function measureProgress(target: HTMLElement | null): number {
 /** A thin bar across the top of the window that fills as the reader scrolls. */
 export const ReadingProgress = ({ targetRef }: ReadingProgressProps) => {
   const [progress, setProgress] = useState(0);
+  // Turned off in Settings: no bar and no scroll listener
+  const [enabled] = useReadingProgressSetting();
 
   useEffect(() => {
+    if (!enabled) return;
     let frame = 0;
     const update = () => {
       frame = 0;
@@ -38,7 +42,9 @@ export const ReadingProgress = ({ targetRef }: ReadingProgressProps) => {
       window.removeEventListener('resize', schedule);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [targetRef]);
+  }, [targetRef, enabled]);
+
+  if (!enabled) return null;
 
   const percent = Math.round(progress * 100);
 
