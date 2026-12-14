@@ -21,6 +21,7 @@ import {
   fetchOwnerBody,
   fetchThreadRows,
   flattenNodes,
+  listsSubjectRecord,
   markPending,
   onThreadChange,
   pendingEntry,
@@ -225,14 +226,14 @@ export function useCommentThread({
     async (text: string, replyTo: Tqc1Node | null) => {
       if (!myName || !text.trim()) return false;
       try {
-        let hasSubjectRecord = treeRef.current?.hasSubjectRecord;
-        if (hasSubjectRecord === undefined) {
-          const key = await threadKey(subject);
-          hasSubjectRecord = buildTree(
-            await fetchThreadRows(key),
-            key
-          ).hasSubjectRecord;
-        }
+        // A valid subject record that is out: one still with Hub, or a
+        // made-up one, doesn't spare this comment from sending its own.
+        const key = await threadKey(subject);
+        const rows =
+          treeRef.current && key === S
+            ? rowsRef.current
+            : await fetchThreadRows(key);
+        const hasSubjectRecord = await listsSubjectRecord(key, rows);
         const prepared = await prepareComment({
           subject,
           myName,
@@ -250,7 +251,7 @@ export function useCommentThread({
         return false;
       }
     },
-    [myName, subject, publisher, send]
+    [myName, subject, publisher, S, send]
   );
 
   const edit = useCallback(

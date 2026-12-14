@@ -25,6 +25,7 @@ import {
   parseDescription,
   parseOwnerBody,
   readBodyTip,
+  subjectFromRows,
   threadKey,
   tipAmountText,
   threadSearch,
@@ -308,6 +309,19 @@ export function sentRows(S: string, rows: Tqc1Row[]): Tqc1Row[] {
     const listed = laidOver.get(row);
     return listed ? [listed] : [];
   });
+}
+
+/**
+ * Whether a thread has its subject record: a valid one (anyone's, its text
+ * checked against S) that Core lists or Hub published here. One still with
+ * Hub, or brought back unsure by a reload, doesn't count: when in doubt a
+ * comment sends its own, and a second copy does no harm.
+ */
+export async function listsSubjectRecord(
+  S: string,
+  rows: Tqc1Row[]
+): Promise<boolean> {
+  return !!(await subjectFromRows(sentRows(S, rows), S));
 }
 
 /** The pending copy of one comment, if there is one. */

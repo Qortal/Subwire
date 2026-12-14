@@ -49,6 +49,7 @@ import {
   fetchMissingBodies,
   fetchThreadRows,
   flattenNodes,
+  listsSubjectRecord,
   markPending,
   peekThreadRows,
   prepareComment,
@@ -1319,18 +1320,6 @@ export function settleOwnTips(
 }
 
 /**
- * Whether a thread's rows hold a valid subject record (anyone's). One this
- * page is still sending doesn't count, nor one a reload brought back before
- * Hub answered: Hub may yet refuse it, or may have.
- */
-async function listsSubjectRecord(
-  S: string,
-  rows: Tqc1Row[]
-): Promise<boolean> {
-  return !!(await subjectFromRows(sentRows(S, rows), S));
-}
-
-/**
  * Own tips waiting only to send their thread's subject record no longer
  * offer it once the thread's last search lists one, whoever published it.
  */
@@ -1416,8 +1405,10 @@ async function tipCommentPublish(
 async function threadHasSubjectRecord(tip: OwnTip): Promise<boolean> {
   try {
     const S = await articleThreadKey(tip.article, tip.author);
-    const rows = await fetchThreadRows(S, { fresh: true });
-    return buildTree(rows, S, { owner: tip.author }).hasSubjectRecord;
+    return await listsSubjectRecord(
+      S,
+      await fetchThreadRows(S, { fresh: true })
+    );
   } catch {
     // Unknown: send it. A second copy under one's own name does no harm.
     return false;
