@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { MouseEvent, useEffect, useId, useRef } from 'react';
 import { useAtom } from 'jotai';
 import { atomWithStorage } from 'jotai/utils';
 import { alpha, styled } from '@mui/material/styles';
@@ -97,6 +97,9 @@ const fade = (shown: boolean) => ({
   opacity: shown ? 1 : 0,
   visibility: shown ? ('visible' as const) : ('hidden' as const),
   transform: shown ? 'none' : 'translateY(8px)',
+  // Clicks pass through while it fades out, so the second click of a
+  // double-click can't land on (and focus) a control that is going away
+  pointerEvents: shown ? ('auto' as const) : ('none' as const),
   // Visible at once when shown, so it can take focus straight away, and
   // hidden only once it has faded out
   transition: `opacity 0.25s ease, transform 0.25s ease, visibility 0s linear ${
@@ -123,7 +126,10 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
     (collapsed ? showRef : hideRef).current?.focus();
   }, [collapsed]);
 
-  const toggle = (next: boolean) => {
+  const toggle = (event: MouseEvent, next: boolean) => {
+    // The other control appears under the pointer at once, so the second
+    // click of a double-click would undo the first. Keys give detail 0.
+    if (event.detail > 1) return;
     moveFocus.current = true;
     setCollapsed(next);
   };
@@ -183,7 +189,7 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
               aria-label="Minimize contents"
               aria-expanded
               aria-controls={railId}
-              onClick={() => toggle(true)}
+              onClick={(event) => toggle(event, true)}
               sx={{ color: 'text.secondary', mr: -0.5 }}
             >
               <MinimizeIcon fontSize="small" />
@@ -203,7 +209,7 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
             ? `Show contents, now reading ${current.text}`
             : 'Show contents'
         }
-        onClick={() => toggle(false)}
+        onClick={(event) => toggle(event, false)}
         startIcon={<ContentsIcon />}
         sx={(theme) => ({
           display: 'none',
