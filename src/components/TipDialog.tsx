@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
+  Alert,
   Box,
   Button,
   CircularProgress,
@@ -83,6 +84,11 @@ const isDeclined = (error: unknown) =>
 
 // Hub stops waiting after a while, but its confirmation can stay open longer,
 // so the tip may still be sent if the reader approves it afterwards.
+/** How long after a timeout a new tip to the same name gets a warning. */
+const TIMEOUT_WARNING_MS = 10 * 60 * 1000;
+/** When a tip to each name (lower case) last timed out in Hub. */
+const timedOutAt = new Map<string, number>();
+
 const isTimeout = (error: unknown) =>
   (!!error &&
     typeof error === 'object' &&
@@ -167,6 +173,8 @@ export const TipDialog = ({
   const [threadFailed, setThreadFailed] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
   const [phase, setPhase] = useState<'idle' | 'checking' | 'paying'>('idle');
+  // The last tip to this name may still go through: say so before another.
+  const [mayBeSent, setMayBeSent] = useState(false);
   const amountLabelId = useId();
   const busy = phase !== 'idle';
 
@@ -219,6 +227,10 @@ export const TipDialog = ({
     setThread(knownThread);
     setThreadFailed(false);
     setBalance(null);
+    const lastTimeout = timedOutAt.get(name.toLowerCase());
+    setMayBeSent(
+      lastTimeout !== undefined && Date.now() - lastTimeout < TIMEOUT_WARNING_MS
+    );
     loadOwner();
     if (auth?.address) {
       fetchBalance(auth.address).then((value) => alive && setBalance(value));
@@ -345,6 +357,7 @@ export const TipDialog = ({
       }
     } catch (error) {
       if (isTimeout(error)) {
+        timedOutAt.set(name.toLowerCase(), Date.now());
         showError(
           "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again."
         );
@@ -369,6 +382,12 @@ export const TipDialog = ({
     <Dialog open={open} onClose={handleClose} maxWidth="xs" fullWidth>
       <DialogTitle sx={{ pb: 1 }}>Tip {name}</DialogTitle>
       <DialogContent>
+        {mayBeSent && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            Your last tip to {name} may still go through: Hub didn&apos;t answer
+            in time. Check your wallet before you send another.
+          </Alert>
+        )}
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           Enjoying their work? Send {name} some QORT as a thank-you.
         </Typography>
