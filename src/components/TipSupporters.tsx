@@ -17,7 +17,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useGlobal, showError, showSuccess } from 'qapp-core';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNowStrict } from 'date-fns';
 import { LazyAvatar } from './LazyAvatar';
 import { avatarUrl } from '../utils/avatarUrl';
 import { useArticleTips } from '../hooks/useArticleTips';
@@ -51,7 +51,7 @@ const tipperDetail = (
     return 'Just sent · shows to others shortly';
   }
   const when = tipper.latest
-    ? formatDistanceToNow(tipper.latest, { addSuffix: true })
+    ? formatDistanceToNowStrict(tipper.latest, { addSuffix: true })
     : '';
   const tips = tipper.count > 1 ? `${tipper.count} tips` : '';
   return [tips, when].filter(Boolean).join(' · ');
