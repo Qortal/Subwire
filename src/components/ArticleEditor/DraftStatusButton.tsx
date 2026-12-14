@@ -75,7 +75,8 @@ export function DraftStatusButton({
 
   return (
     <>
-      <Tooltip title={tip} describeChild>
+      {/* No tip while disabled: a disabled button gets no hover events. */}
+      <Tooltip title={disabled ? '' : tip} describeChild>
         <Button
           variant="outlined"
           color={view === 'error' ? 'error' : 'primary'}
