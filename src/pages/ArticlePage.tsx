@@ -59,6 +59,7 @@ import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
+import { ArticlePageSkeleton } from '../components/ArticlePageSkeleton';
 
 declare const qortalRequest: (params: {
   action: string;
@@ -430,7 +431,7 @@ export const ArticlePage = () => {
   const videoRef = useRef<any>(null);
 
   // Fetch the article using usePublish
-  const { resource, isLoading, hasResource } = usePublish(2, 'JSON', {
+  const { resource, isLoading, hasResource, refetch } = usePublish(2, 'JSON', {
     service: SERVICE_DOCUMENT,
     name: name || '',
     identifier: identifier || '',
@@ -727,9 +728,7 @@ export const ArticlePage = () => {
             <ArrowBack />
           </BackButton>
         </MinimalHeader>
-        <LoadingContainer>
-          <CircularProgress />
-        </LoadingContainer>
+        <ArticlePageSkeleton onRetry={refetch} />
       </>
     );
   }
