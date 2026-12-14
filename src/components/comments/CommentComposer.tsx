@@ -12,7 +12,10 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Close as CloseIcon } from '@mui/icons-material';
+import {
+  Close as CloseIcon,
+  VolunteerActivism as TipIcon,
+} from '@mui/icons-material';
 import { useGlobal } from 'qapp-core';
 import { bodyGoesOnChain, buildBody } from '../../utils/tqc1';
 import { mentionText } from '../../utils/commentText';
@@ -69,6 +72,13 @@ interface CommentComposerProps {
   autoFocus?: boolean;
   /** The body that the text would be published as, to size the text by. */
   measureBody?: (text: string) => string;
+  /**
+   * Offers a tip with the comment: opens the tip dialog with the text, and
+   * resolves true when the tip was sent (the box then clears).
+   */
+  onTip?: (text: string) => Promise<boolean>;
+  /** Who the tip goes to, for its label. */
+  tipTo?: string;
 }
 
 const newBody = (text: string) => buildBody({ text });
@@ -83,6 +93,8 @@ export function CommentComposer({
   submitLabel = 'Comment',
   autoFocus,
   measureBody = newBody,
+  onTip,
+  tipTo,
 }: CommentComposerProps) {
   const { auth } = useGlobal();
   const myName = auth?.name || '';
@@ -195,6 +207,17 @@ export function CommentComposer({
     if (!ok) {
       // Put it back, unless something new has been typed meanwhile.
       setText((current) => (current ? current : copy));
+    }
+  };
+
+  const tip = async () => {
+    if (!onTip || !myName) return;
+    setMention(null);
+    const ok = await onTip(text);
+    if (ok) {
+      setText('');
+      setShowTip(false);
+      if (draftStorageKey) writeStorage(sessionStorage, draftStorageKey, null);
     }
   };
 
@@ -355,6 +378,17 @@ export function CommentComposer({
         </Typography>
       )}
       <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mt: 1 }}>
+        {onTip && (
+          <Button
+            size="small"
+            startIcon={<TipIcon />}
+            onClick={tip}
+            aria-label={tipTo ? `Add a tip for ${tipTo}` : 'Add a tip'}
+            sx={{ textTransform: 'none', mr: 'auto', color: 'text.secondary' }}
+          >
+            Add a tip
+          </Button>
+        )}
         {onCancel && !replyTo && (
           <Button
             size="small"

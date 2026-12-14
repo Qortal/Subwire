@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   Box,
   Button,
@@ -16,6 +23,7 @@ import { Lock as LockIcon } from '@mui/icons-material';
 import { showError, useGlobal } from 'qapp-core';
 import {
   articleSubject,
+  commentIdentifier,
   type OwnerSettings,
   type Tqc1Node,
 } from '../../utils/tqc1';
@@ -25,8 +33,12 @@ import {
   flattenNodes,
 } from '../../utils/tqc1Qdn';
 import { useCommentThread } from '../../hooks/useCommentThread';
+import { useCommentTips } from '../../hooks/useCommentTips';
+import { getOwnTips, nameOwner, subscribeOwnTips } from '../../utils/tipQdn';
+import { TipDialog } from '../TipDialog';
 import { CommentComposer } from './CommentComposer';
 import { CommentItem, type CommentContext } from './CommentItem';
+import { UnpublishedTipComment } from './UnpublishedTipComment';
 
 const ORDER_KEY = 'subwire_comments_order';
 const PAGE_SIZE = 20;
@@ -71,6 +83,18 @@ export default function CommentsSection({
     enabled: !isGroup && !!publisher && !!identifier,
   });
   const { tree, status } = thread;
+  const tips = useCommentTips({
+    S: thread.S,
+    publisher,
+    tree,
+    bodies: thread.bodies,
+  });
+  const [authorAddress, setAuthorAddress] = useState<string | null>(null);
+  const [tipText, setTipText] = useState<string | null>(null);
+  const tipDone = useRef<((sent: boolean) => void) | null>(null);
+  const ownTips = useSyncExternalStore(subscribeOwnTips, () =>
+    getOwnTips(identifier)
+  );
   const [order, setOrder] = useState<Order>(readOrder);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
@@ -155,6 +179,53 @@ export default function CommentsSection({
     thread.setModeration(change(now));
   };
 
+  // The author's address: no tip button on another name of your own account.
+  useEffect(() => {
+    setAuthorAddress(null);
+    if (!publisher || isGroup) return;
+    let alive = true;
+    nameOwner(publisher).then((address) => alive && setAuthorAddress(address));
+    return () => {
+      alive = false;
+    };
+  }, [publisher, isGroup]);
+
+  // A tip goes with a top-level comment only, never on your own article.
+  const canTip =
+    !!myName &&
+    !isGroup &&
+    !thread.canModerate &&
+    !!authorAddress &&
+    authorAddress !== auth?.address;
+
+  const tipWithComment = useCallback(
+    (text: string) =>
+      new Promise<boolean>((resolve) => {
+        tipDone.current?.(false);
+        tipDone.current = resolve;
+        setTipText(text);
+      }),
+    []
+  );
+
+  // Your paid tips whose comment isn't out yet, unless it is on its way.
+  const unpublished = useMemo(
+    () =>
+      thread.S
+        ? ownTips.filter(
+            (tip) =>
+              tip.sender === auth?.address &&
+              tip.author.toLowerCase() === publisher.toLowerCase() &&
+              tip.tipComment &&
+              !tip.tipComment.published &&
+              !thread.pendingStates.has(
+                commentIdentifier(thread.S!, '0', tip.tipComment.C)
+              )
+          )
+        : [],
+    [ownTips, thread.S, thread.pendingStates, auth?.address, publisher]
+  );
+
   const reply = useCallback(
     (node: Tqc1Node, text: string) => thread.post(text, node),
     [thread]
@@ -166,6 +237,7 @@ export default function CommentsSection({
     myName,
     bodies: thread.bodies,
     pendingStates: thread.pendingStates,
+    tips,
     locked: !!tree?.locked,
     pinned: new Set(tree?.pinned || []),
     knownNames,
@@ -286,6 +358,8 @@ export default function CommentsSection({
             draftKey={thread.S}
             knownNames={knownNames}
             onSubmit={(text) => thread.post(text, null)}
+            onTip={canTip ? tipWithComment : undefined}
+            tipTo={publisher}
           />
         )}
         {thread.canModerate && tree && !tree.locked && (
@@ -329,11 +403,18 @@ export default function CommentsSection({
         </Box>
       )}
 
-      {tree && pinnedNodes.length === 0 && rest.length === 0 && (
-        <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
-          No comments yet. Start the conversation.
-        </Typography>
-      )}
+      {unpublished.map((tip) => (
+        <UnpublishedTipComment key={tip.key} tip={tip} />
+      ))}
+
+      {tree &&
+        pinnedNodes.length === 0 &&
+        rest.length === 0 &&
+        unpublished.length === 0 && (
+          <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+            No comments yet. Start the conversation.
+          </Typography>
+        )}
 
       {pinnedNodes.map((node) => {
         const isReply = !tree?.comments.includes(node);
@@ -371,7 +452,11 @@ export default function CommentsSection({
       >
         <DialogTitle>Delete this comment?</DialogTitle>
         <DialogContent>
-          <DialogContentText>It can't be undone.</DialogContentText>
+          <DialogContentText>
+            {toDelete?.tip
+              ? "Your tip stays on the article. The comment can't be brought back."
+              : "It can't be undone."}
+          </DialogContentText>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setToDelete(null)}>Cancel</Button>
@@ -388,6 +473,21 @@ export default function CommentsSection({
           </Button>
         </DialogActions>
       </Dialog>
+
+      {canTip && (
+        <TipDialog
+          open={tipText !== null}
+          name={publisher}
+          articleIdentifier={identifier}
+          allowComment
+          initialComment={tipText ?? ''}
+          onClose={(sent) => {
+            setTipText(null);
+            tipDone.current?.(sent);
+            tipDone.current = null;
+          }}
+        />
+      )}
     </Box>
   );
 }
