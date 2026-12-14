@@ -20,11 +20,17 @@ import {
   FavoriteBorder as LikesIcon,
 } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
-import { QortalMetadata } from 'qapp-core';
+import { QortalMetadata, useGlobal } from 'qapp-core';
 import { LazyAvatar } from '../LazyAvatar';
+import { EngagementPreview } from '../engagement/EngagementPreview';
+import { LikersPreview } from '../engagement/LikersPreview';
+import { CommentsPreview } from '../engagement/CommentsPreview';
 import { avatarUrl } from '../../utils/avatarUrl';
+import { articlePath } from '../../utils/articlePath';
+import { warmLikeIdentifier } from '../../hooks/useCardLikers';
+import { warmThreadKey } from '../../hooks/useCommentPreview';
 import {
   RankedPublication,
   usePublicationWindow,
@@ -44,15 +50,6 @@ import {
 import { HomeSection } from './HomeSection';
 import { CoverBackdrop, HomeCard } from './CoverCard';
 import { cardActionSx } from './cardActionSx';
-
-const visuallyHiddenSx = {
-  position: 'absolute',
-  width: 1,
-  height: 1,
-  overflow: 'hidden',
-  clip: 'rect(0 0 0 0)',
-  whiteSpace: 'nowrap',
-} as const;
 
 const clampLines = (lines: number) => ({
   display: '-webkit-box',
@@ -93,31 +90,9 @@ const listSx = {
 // placeholders, so nothing below moves when the cards arrive
 const CARD_HEIGHT = 160;
 
-const plural = (count: number, word: string) =>
-  `${count} ${word}${count === 1 ? '' : 's'}`;
-
-const Stat = ({
-  icon,
-  count,
-  word,
-}: {
-  icon: ReactNode;
-  count: number;
-  word: string;
-}) => (
-  <Box
-    component="span"
-    sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
-  >
-    <Box component="span" aria-hidden sx={{ display: 'inline-flex' }}>
-      {icon}
-    </Box>
-    <span aria-hidden>{count}</span>
-    <Box component="span" sx={visuallyHiddenSx}>
-      {plural(count, word)}
-    </Box>
-  </Box>
-);
+// The counts' row: its height, and its distance from the card's edges
+const COUNTS_HEIGHT = 20;
+const CARD_PADDING = 16;
 
 /**
  * The small cover thumbnail kept for cards and search, which is enough for a
@@ -174,15 +149,21 @@ const TrendingCard = ({
   rank: number;
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { identifierOperations } = useGlobal();
   const cardRef = useRef<HTMLDivElement>(null);
   const { item, kind, group } = publication;
+  // Group articles have no comments: COMMENT is public
+  const commented = group ? null : item;
   // The counts the cards show, so a like or comment given since the list was
   // ranked shows here too. They come from the same searches.
   const likeCount = useCardLikeCount(item.identifier) ?? publication.likeCount;
-  const commentCount =
-    useCommentCount(group ? null : item) ?? publication.commentCount;
+  const commentCount = useCommentCount(commented) ?? publication.commentCount;
+  const showsComments = !!commented && commentCount > 0;
+  const hasCounts = likeCount > 0 || showsComments;
   const thumb = useKeptThumb(item);
   const title = item.metadata?.title?.trim() || 'Untitled';
+  const path = articlePath(item.name, item.identifier);
 
   return (
     <HomeCard ref={cardRef} elevation={0} sx={{ minHeight: CARD_HEIGHT }}>
@@ -192,13 +173,8 @@ const TrendingCard = ({
         thumb === null && <ArticleCover item={item} cardRef={cardRef} />
       )}
       <CardActionArea
-        onClick={() =>
-          navigate(
-            `/publication/${encodeURIComponent(item.name)}/${encodeURIComponent(item.identifier)}`,
-            { state: { from: '/' } }
-          )
-        }
-        sx={{ ...cardActionSx, p: 2, gap: 0.75 }}
+        onClick={() => navigate(path, { state: { from: '/' } })}
+        sx={{ ...cardActionSx, p: `${CARD_PADDING}px`, gap: 0.75 }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {/* The list's order already tells the rank to screen readers */}
@@ -254,25 +230,77 @@ const TrendingCard = ({
             by {item.name}
           </Typography>
         </Box>
+        {hasCounts && (
+          // Keeps the counts' place: they sit over it, outside this button,
+          // as buttons of their own can't be inside it
+          <Box
+            aria-hidden
+            sx={{ mt: 'auto', pt: 0.5, height: COUNTS_HEIGHT }}
+          />
+        )}
+      </CardActionArea>
+      {hasCounts && (
         <Box
           sx={{
-            mt: 'auto',
-            pt: 0.5,
+            position: 'absolute',
+            left: CARD_PADDING,
+            bottom: CARD_PADDING,
+            zIndex: 2,
             display: 'flex',
+            alignItems: 'center',
             gap: 2,
+            height: COUNTS_HEIGHT,
             color: 'text.secondary',
             fontSize: 14,
             '& svg': { fontSize: 16 },
+            // A click beside the counts still opens the article
+            pointerEvents: 'none',
+            '& > *': { pointerEvents: 'auto' },
           }}
         >
           {likeCount > 0 && (
-            <Stat icon={<LikesIcon />} count={likeCount} word="like" />
+            <EngagementPreview
+              label={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}, show who liked`}
+              width={280}
+              onWarm={() =>
+                warmLikeIdentifier(identifierOperations, item.identifier)
+              }
+              renderContent={(titleId) => (
+                <LikersPreview
+                  articleIdentifier={item.identifier}
+                  titleId={titleId}
+                />
+              )}
+            >
+              <LikesIcon />
+              {likeCount}
+            </EngagementPreview>
           )}
-          {commentCount > 0 && (
-            <Stat icon={<CommentsIcon />} count={commentCount} word="comment" />
+          {commented && showsComments && (
+            <EngagementPreview
+              label={`${commentCount} ${commentCount === 1 ? 'comment' : 'comments'}, show who commented`}
+              width={320}
+              onWarm={() => warmThreadKey(commented)}
+              // A click opens the article at its comments, as on other cards
+              onMouseClick={() =>
+                navigate(path, {
+                  state: { from: location.pathname, scrollTo: 'comments' },
+                })
+              }
+              renderContent={(titleId) => (
+                <CommentsPreview
+                  article={commented}
+                  count={commentCount}
+                  titleId={titleId}
+                />
+              )}
+            >
+              <CommentsIcon />
+              {commentCount}
+            </EngagementPreview>
           )}
         </Box>
-      </CardActionArea>
+      )}
     </HomeCard>
   );
 };
