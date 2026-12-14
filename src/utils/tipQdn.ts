@@ -37,6 +37,9 @@ export const tipHashFn = (identifierOperations: {
 
 const RANDOM_CHARS = 8;
 const MAX_ROWS = 100;
+const MAX_PAGES = 5;
+/** Only a tipper's newest records on one article are read. */
+const MAX_PER_TIPPER = 5;
 const MAX_DECIMALS = 8;
 const SIGNATURE = /^[1-9A-HJ-NP-Za-km-z]{40,100}$/;
 const AMOUNT = /^\d+(\.\d{1,8})?$/;
@@ -509,26 +512,44 @@ export function loadArticleTips(
   const records = (async () => {
     const prefix = await articleTipPrefix(hash, article);
     if (!prefix) return [];
-    const rows = (await qortalRequest({
-      action: 'SEARCH_QDN_RESOURCES',
-      service: 'DOCUMENT',
-      identifier: prefix,
-      prefix: true,
-      includeMetadata: true,
-      mode: 'ALL',
-      reverse: true,
-      excludeBlocked: true,
-      limit: MAX_ROWS,
-    })) as TipRow[] | null;
     const authorKey = author.toLowerCase();
-    const parsed = (Array.isArray(rows) ? rows : [])
-      .map((row) => parseTipRow(row, prefix))
-      .filter(
-        (record): record is TipRecord =>
-          !!record &&
-          record.article === article &&
-          record.author.toLowerCase() === authorKey
-      );
+    const perTipper = new Map<string, number>();
+    const parsed: TipRecord[] = [];
+    // Newest first, a few per tipper, so one name publishing many records
+    // can't push everyone else out of view. Further pages only while a full
+    // page leaves room.
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const rows = (await qortalRequest({
+        action: 'SEARCH_QDN_RESOURCES',
+        service: 'DOCUMENT',
+        identifier: prefix,
+        prefix: true,
+        includeMetadata: true,
+        mode: 'ALL',
+        reverse: true,
+        excludeBlocked: true,
+        limit: MAX_ROWS,
+        offset: page * MAX_ROWS,
+      })) as TipRow[] | null;
+      const list = Array.isArray(rows) ? rows : [];
+      for (const row of list) {
+        const record = parseTipRow(row, prefix);
+        if (
+          !record ||
+          record.article !== article ||
+          record.author.toLowerCase() !== authorKey
+        ) {
+          continue;
+        }
+        const tipperKey = record.name.toLowerCase();
+        const count = perTipper.get(tipperKey) ?? 0;
+        if (count >= MAX_PER_TIPPER) continue;
+        perTipper.set(tipperKey, count + 1);
+        parsed.push(record);
+        if (parsed.length >= MAX_ROWS) break;
+      }
+      if (list.length < MAX_ROWS || parsed.length >= MAX_ROWS) break;
+    }
     const verified = await verifyTips(parsed, hash);
     settled.set(key, verified);
     return verified;
