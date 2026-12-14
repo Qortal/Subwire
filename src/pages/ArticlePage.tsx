@@ -59,6 +59,7 @@ import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
+import { TipAuthorButton } from '../components/TipAuthorButton';
 
 declare const qortalRequest: (params: {
   action: string;
@@ -953,6 +954,7 @@ export const ArticlePage = () => {
                   <FavoriteBorder />
                 )}
               </IconButton>
+              <TipAuthorButton name={name} appearance="hero-icon" />
               <IconButton
                 onClick={handleShare}
                 sx={{
@@ -1214,6 +1216,7 @@ export const ArticlePage = () => {
                   {likeCount}
                 </Typography>
               </Box>
+              <TipAuthorButton name={name} />
             </ActionBar>
 
             {/* Comments Section */}
