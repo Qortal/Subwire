@@ -77,11 +77,14 @@ async function handleEncryptedVideo(request, videoId) {
 
     const hasTotalSize =
       Number.isFinite(config.totalSize) && config.totalSize > 0;
+    const unsatisfiableHeaders = hasTotalSize
+      ? { 'Content-Range': `bytes */${config.totalSize}` }
+      : {};
     if (hasTotalSize) {
       if (start >= config.totalSize) {
         return new Response('Range not satisfiable', {
           status: 416,
-          headers: { 'Content-Range': `bytes */${config.totalSize}` },
+          headers: unsatisfiableHeaders,
         });
       }
       end = Math.min(end, config.totalSize - 1);
@@ -89,7 +92,10 @@ async function handleEncryptedVideo(request, videoId) {
       end = start + 5 * 1024 * 1024 - 1;
     }
     if (end < start) {
-      return new Response('Invalid range header', { status: 416 });
+      return new Response('Invalid range header', {
+        status: 416,
+        headers: unsatisfiableHeaders,
+      });
     }
 
     // AES-CTR works on 16-byte blocks, so start the fetch on a block
@@ -134,7 +140,10 @@ async function handleEncryptedVideo(request, videoId) {
     );
 
     if (decrypted.length === 0) {
-      return new Response('Range not satisfiable', { status: 416 });
+      return new Response('Range not satisfiable', {
+        status: 416,
+        headers: unsatisfiableHeaders,
+      });
     }
 
     // Calculate actual end based on what we got
