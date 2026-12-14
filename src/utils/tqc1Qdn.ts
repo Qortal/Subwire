@@ -67,6 +67,8 @@ const threadCache = new Map<
 const threadInflight = new Map<string, Promise<Tqc1Row[]>>();
 let pendingRows: Map<string, PendingEntry[]> | null = null;
 const bodyCache = new Map<string, unknown>();
+/** Body fetches still running, so two readers of one body share a request. */
+const bodyInflight = new Map<string, Promise<unknown>>();
 const listeners = new Set<(S: string) => void>();
 
 /** Called with a thread key whenever that thread changes here. */
@@ -423,9 +425,18 @@ async function cachedRaw(row: {
 }): Promise<unknown> {
   const key = versionKey(row);
   if (bodyCache.has(key)) return bodyCache.get(key);
-  const raw = await fetchRaw(row.name, row.identifier);
-  if (raw) bodyCache.set(key, raw);
-  return raw;
+  const running = bodyInflight.get(key);
+  if (running) return running;
+  const request = fetchRaw(row.name, row.identifier)
+    .then((raw) => {
+      if (raw) bodyCache.set(key, raw);
+      return raw;
+    })
+    .finally(() => {
+      if (bodyInflight.get(key) === request) bodyInflight.delete(key);
+    });
+  bodyInflight.set(key, request);
+  return request;
 }
 
 /** A comment's body as published, from the cache when it is there. */
@@ -867,6 +878,7 @@ export function resetCommentCaches() {
   threadCache.clear();
   threadInflight.clear();
   bodyCache.clear();
+  bodyInflight.clear();
   pendingRows = new Map();
   savePending();
 }
