@@ -42,8 +42,11 @@ export interface CommentPreview {
   status: 'loading' | 'ready' | 'error';
   /** Comments in the thread (replies included), as the article page counts them. */
   count: number;
-  /** Names that wrote those comments. */
-  people: number;
+  /**
+   * Who wrote the comments the article page shows (not deleted ones or those
+   * the author hid), newest first, each name once.
+   */
+  people: string[];
   /** The author's pinned comments first, then the newest top-level ones. */
   comments: PreviewComment[];
 }
@@ -132,7 +135,17 @@ const shows = (node: Tqc1Node | undefined): node is Tqc1Node =>
   !!node && !node.deleted && !node.hiddenByOwner;
 
 function summarize({ tree, cut }: Thread): Omit<CommentPreview, 'status'> {
-  const written = flattenNodes(tree.comments).filter((node) => !node.deleted);
+  const people: string[] = [];
+  const named = new Set<string>();
+  const newestFirst = flattenNodes(tree.comments)
+    .filter(shows)
+    .sort((a, b) => b.created - a.created);
+  for (const node of newestFirst) {
+    const key = lowerName(node.name);
+    if (named.has(key)) continue;
+    named.add(key);
+    people.push(node.name);
+  }
   const topLevel = new Set(tree.comments);
   // Every pinned comment first, in the author's order, as on the article
   // page (a pinned reply too), each once.
@@ -144,7 +157,7 @@ function summarize({ tree, cut }: Thread): Omit<CommentPreview, 'status'> {
   const picked = [...pinned, ...newest].slice(0, SHOWN_COMMENTS);
   return {
     count: tree.count,
-    people: new Set(written.map((node) => lowerName(node.name))).size,
+    people,
     comments: picked.map((node) => {
       // A pinned reply stands alone on top: no replies, and whom it answers.
       const isReply = !topLevel.has(node);
@@ -238,7 +251,7 @@ export function useCommentPreview(article: PreviewArticle): CommentPreview {
   return {
     status: current?.status ?? 'loading',
     count: summary?.count ?? 0,
-    people: summary?.people ?? 0,
+    people: summary?.people ?? [],
     comments: summary?.comments ?? [],
   };
 }

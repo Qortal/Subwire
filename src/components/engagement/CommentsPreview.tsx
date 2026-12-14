@@ -6,6 +6,7 @@ import {
 } from '@mui/icons-material';
 import { Link as RouterLink, useLocation } from 'react-router-dom';
 import { formatDistanceToNowStrict } from 'date-fns';
+import { useGlobal } from 'qapp-core';
 import { COMMENTS_APP, lowerName } from '../../utils/tqc1';
 import { commentPieces } from '../../utils/commentText';
 import { articlePath } from '../../utils/articlePath';
@@ -17,6 +18,10 @@ import {
 import { avatarUrl } from '../../utils/avatarUrl';
 import { LazyAvatar } from '../LazyAvatar';
 import { PreviewHeading } from './EngagementPreview';
+import { NamePills } from './NamePills';
+
+// People named before the rest are summed up as "and N more".
+const MAX_PEOPLE = 5;
 
 const tagSx = {
   height: 18,
@@ -253,8 +258,18 @@ export function CommentsPreview({
   titleId,
 }: CommentsPreviewProps) {
   const location = useLocation();
+  const { auth } = useGlobal();
   const { status, count, people, comments } = useCommentPreview(article);
   const total = status === 'ready' ? count : cardCount;
+  // The reader comes first, as "You", as in the likes preview.
+  const me = auth?.name ? lowerName(auth.name) : null;
+  const you = me
+    ? (people.find((name) => lowerName(name) === me) ?? null)
+    : null;
+  const names = you ? [you, ...people.filter((name) => name !== you)] : people;
+  // Listed when the comments shown don't already name all of them.
+  const shownNames = new Set(comments.map(({ node }) => lowerName(node.name)));
+  const listPeople = people.some((name) => !shownNames.has(lowerName(name)));
 
   return (
     <>
@@ -262,8 +277,8 @@ export function CommentsPreview({
         id={titleId}
         icon={<CommentIcon />}
         detail={
-          status === 'ready' && total > 1
-            ? `· ${people} ${people === 1 ? 'person' : 'people'}`
+          status === 'ready' && total > 1 && people.length > 0
+            ? `· ${people.length} ${people.length === 1 ? 'person' : 'people'}`
             : undefined
         }
       >
@@ -271,6 +286,17 @@ export function CommentsPreview({
           ? 'Comments'
           : `${total} ${total === 1 ? 'comment' : 'comments'}`}
       </PreviewHeading>
+
+      {status === 'ready' && listPeople && (
+        <Box sx={{ mb: 1.5 }}>
+          <NamePills
+            names={names}
+            max={MAX_PEOPLE}
+            you={you}
+            label="People who commented"
+          />
+        </Box>
+      )}
 
       {status === 'loading' && (
         <Box aria-busy="true">
