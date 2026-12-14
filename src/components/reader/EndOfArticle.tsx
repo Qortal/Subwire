@@ -51,7 +51,7 @@ export const EndOfArticle = ({
         : `qortal://APP/Subscriptions/subscription/subscription-${groupId}`,
     }).catch(console.error);
   };
-  const openProfile = () => navigate(`/author/${name}`);
+  const openProfile = () => navigate(`/author/${encodeURIComponent(name)}`);
 
   return (
     <Container

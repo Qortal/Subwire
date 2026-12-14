@@ -103,9 +103,12 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
       )}
       <CardActionArea
         onClick={() =>
-          navigate(`/publication/${item.name}/${item.identifier}`, {
-            state: { from: location.pathname },
-          })
+          navigate(
+            `/publication/${encodeURIComponent(item.name)}/${encodeURIComponent(item.identifier)}`,
+            {
+              state: { from: location.pathname },
+            }
+          )
         }
         sx={{
           position: 'relative',
@@ -168,7 +171,7 @@ export const MoreFromAuthor = ({
         </Typography>
         <Button
           size="small"
-          onClick={() => navigate(`/author/${name}`)}
+          onClick={() => navigate(`/author/${encodeURIComponent(name)}`)}
           sx={{ textTransform: 'none', fontWeight: 600, flexShrink: 0 }}
         >
           See all
