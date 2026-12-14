@@ -351,13 +351,19 @@ export function ArticleFrame({
                 >
                   <AddCoverIcon sx={{ fontSize: 40, color: 'primary.main' }} />
                   <Typography
+                    component="span"
                     variant="subtitle1"
                     fontWeight={600}
                     color="text.primary"
+                    sx={{ display: 'block' }}
                   >
                     {isDragActive ? 'Drop the image here' : 'Add a cover image'}
                   </Typography>
-                  <Typography variant="body2">
+                  <Typography
+                    component="span"
+                    variant="body2"
+                    sx={{ display: 'block' }}
+                  >
                     Required. Your title is shown on top of it. 16:9 works best.
                   </Typography>
                 </ButtonBase>
