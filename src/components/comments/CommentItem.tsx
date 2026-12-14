@@ -60,6 +60,8 @@ export interface CommentContext {
   expanded: Set<string>;
   expand: (C: string) => void;
   glowC: string | null;
+  /** The comment last asked for ("View comment", a link): shown even if hidden. */
+  reveal: { C: string; seq: number } | null;
   reply: (node: Tqc1Node, text: string) => Promise<boolean>;
   edit: (node: Tqc1Node, text: string) => Promise<boolean>;
   askDelete: (node: Tqc1Node) => void;
@@ -135,6 +137,14 @@ export function CommentItem({
   const [editDraft, setEditDraft] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [showHidden, setShowHidden] = useState(false);
+  const revealSeq =
+    ctx.reveal && ctx.reveal.C === node.C ? ctx.reveal.seq : null;
+
+  // Asked for by name: the reader wants the words, not the fold.
+  useEffect(() => {
+    if (revealSeq !== null) setShowHidden(true);
+  }, [revealSeq]);
+
   // The body an edit starts from, to size the box by the body it publishes.
   const [editBody, setEditBody] = useState<Tqc1Body | null>(null);
 

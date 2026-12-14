@@ -282,6 +282,7 @@ export default function CommentsSection({
     expanded,
     expand: (C) => setExpanded((prev) => new Set([...prev, C])),
     glowC,
+    reveal: focus,
     reply,
     edit: thread.edit,
     askDelete: setToDelete,
