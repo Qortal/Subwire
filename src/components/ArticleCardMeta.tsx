@@ -84,12 +84,11 @@ export const ArticleCardMeta = ({
   }
 
   // Outside `items`, so it keeps its place (and an open preview) when the
-  // items before it change as the article loads. Its "·" wraps with it.
+  // items before it change as the article loads. Its "·" is an item of its
+  // own, as between the others, so a line that wraps there starts with the
+  // count and the "·" ends the line above.
   const likes = likeCount ? (
-    <Box
-      component="span"
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
-    >
+    <>
       <span aria-hidden="true">·</span>
       <EngagementPreview
         label={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}, show who liked`}
@@ -102,7 +101,7 @@ export const ArticleCardMeta = ({
         <LikeIcon sx={{ fontSize: 13 }} />
         {likeCount}
       </EngagementPreview>
-    </Box>
+    </>
   ) : null;
 
   return (

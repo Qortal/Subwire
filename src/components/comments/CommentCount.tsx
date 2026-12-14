@@ -1,4 +1,3 @@
-import { Box } from '@mui/material';
 import { ChatBubbleOutline } from '@mui/icons-material';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useCommentCount } from '../../hooks/useCommentCount';
@@ -21,11 +20,9 @@ export function CommentCount({ article }: { article: CountedArticle | null }) {
   const count = useCommentCount(article);
   if (!article || !count) return null;
   return (
-    // The "·" wraps to the next line with the count.
-    <Box
-      component="span"
-      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
-    >
+    // The "·" is an item of the meta line on its own, so a line that wraps
+    // here starts with the count and the "·" ends the line above.
+    <>
       <span aria-hidden="true">·</span>
       <EngagementPreview
         label={`${count} ${count === 1 ? 'comment' : 'comments'}, show who commented`}
@@ -43,6 +40,6 @@ export function CommentCount({ article }: { article: CountedArticle | null }) {
         <ChatBubbleOutline sx={{ fontSize: 14 }} />
         {count}
       </EngagementPreview>
-    </Box>
+    </>
   );
 }
