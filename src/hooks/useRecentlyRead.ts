@@ -8,6 +8,11 @@ import {
 
 const SAVE_DELAY_MS = 400;
 const RESUME_DELAY_MS = 300;
+// How long the restored position is kept while the page is still growing
+const RESUME_WINDOW_MS = 3000;
+const RESUME_CHECK_MS = 150;
+// Any of these means the reader has taken over the scrolling
+const READER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
 
 const getScrollProgress = () => {
   const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
@@ -62,24 +67,47 @@ export function useRecentlyRead(
     const saved = resumeReading
       ? getRecentlyRead(name, identifier)?.progress
       : undefined;
-    const resumeTimer =
-      saved !== undefined && saved > 0.02 && saved < 0.98
-        ? setTimeout(() => {
-            const maxScroll =
-              document.documentElement.scrollHeight - window.innerHeight;
-            if (maxScroll > 0) {
-              window.scrollTo({
-                top: saved * maxScroll,
-                behavior: 'instant',
-              });
-            }
-          }, RESUME_DELAY_MS)
-        : undefined;
+    let stopRestoring = () => {};
+    if (saved !== undefined && saved > 0.02 && saved < 0.98) {
+      let checkTimer: ReturnType<typeof setInterval> | undefined;
+      let windowTimer: ReturnType<typeof setTimeout> | undefined;
+      let restoredHeight = 0;
+
+      const restore = () => {
+        const height = document.documentElement.scrollHeight;
+        const maxScroll = height - window.innerHeight;
+        if (maxScroll > 0 && height !== restoredHeight) {
+          restoredHeight = height;
+          window.scrollTo({ top: saved * maxScroll, behavior: 'instant' });
+        }
+      };
+
+      // Media players and images can still change the page height after the
+      // first jump, so keep the position until the reader scrolls or a few
+      // seconds have passed.
+      const resumeTimer = setTimeout(() => {
+        restore();
+        checkTimer = setInterval(restore, RESUME_CHECK_MS);
+        windowTimer = setTimeout(stopRestoring, RESUME_WINDOW_MS);
+      }, RESUME_DELAY_MS);
+
+      stopRestoring = () => {
+        clearTimeout(resumeTimer);
+        if (windowTimer) clearTimeout(windowTimer);
+        if (checkTimer) clearInterval(checkTimer);
+        READER_EVENTS.forEach((event) =>
+          window.removeEventListener(event, stopRestoring)
+        );
+      };
+      READER_EVENTS.forEach((event) =>
+        window.addEventListener(event, stopRestoring, { passive: true })
+      );
+    }
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', handleScroll);
-      if (resumeTimer) clearTimeout(resumeTimer);
+      stopRestoring();
       if (saveTimer) {
         clearTimeout(saveTimer);
         save();
