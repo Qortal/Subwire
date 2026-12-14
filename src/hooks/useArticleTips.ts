@@ -6,6 +6,7 @@ import {
   loadArticleTips,
   mergeTips,
   peekArticleTips,
+  settleOwnTips,
   subscribeOwnTips,
   tipHashFn,
   type OwnTip,
@@ -18,7 +19,7 @@ export interface ArticleTips {
   /** QORT in all, your own unseen tips included. */
   total: number;
   isLoading: boolean;
-  /** Your own tips from this session whose record didn't go out. */
+  /** Your own tips whose record didn't go out (kept for a day). */
   unrecorded: OwnTip[];
   /** Your own tips whose record is being published. */
   recording: boolean;
@@ -29,7 +30,8 @@ export function useArticleTips(
   article: string | undefined,
   author: string | undefined
 ): ArticleTips {
-  const { identifierOperations } = useGlobal();
+  const { auth, identifierOperations } = useGlobal();
+  const address = auth?.address;
   const key = article && author ? `${author}\n${article}` : '';
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -50,6 +52,7 @@ export function useArticleTips(
     if (cached) setLoaded({ key, records: cached });
     loadArticleTips(article, author, tipHashFn(identifierOperations))
       .then((records) => {
+        settleOwnTips(article, records);
         if (!cancelled) setLoaded({ key, records });
       })
       .catch((error) => {
@@ -65,8 +68,9 @@ export function useArticleTips(
 
   return useMemo(() => {
     const authorKey = author?.toLowerCase();
+    // Only the signed-in account's tips: another's can't be retried here.
     const ownForAuthor = own.filter(
-      (tip) => tip.author.toLowerCase() === authorKey
+      (tip) => tip.sender === address && tip.author.toLowerCase() === authorKey
     );
     const { records, pending } = mergeTips(remote ?? [], ownForAuthor);
     const tippers = groupTippers(records, pending);
@@ -79,5 +83,5 @@ export function useArticleTips(
       unrecorded: ownForAuthor.filter((tip) => tip.status === 'unrecorded'),
       recording: ownForAuthor.some((tip) => tip.status === 'recording'),
     };
-  }, [remote, own, author]);
+  }, [remote, own, author, address]);
 }

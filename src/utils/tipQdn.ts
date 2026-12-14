@@ -78,6 +78,12 @@ export interface OwnTip extends TipRecord {
    * unrecorded: the payment went through but the record did not.
    */
   status: 'recording' | 'recorded' | 'unrecorded';
+  /** The tipper's address, which paid. */
+  sender: string;
+  /** The author's address, which was paid. */
+  recipient: string;
+  /** When the send started, to find the payment again. */
+  since: number;
 }
 
 /** Everything one person tipped an article, under one avatar. */
@@ -633,24 +639,140 @@ const ownTips = new Map<string, OwnTip[]>();
 const listeners = new Set<() => void>();
 const EMPTY: OwnTip[] = [];
 
+/**
+ * Tips paid for whose record isn't out yet, kept across reloads so the
+ * reader can still tie the payment to the article: {address: StoredTip[]}.
+ */
+const STORAGE_KEY = 'subwire_unrecorded_tips_by_address';
+
+type StoredTip = Omit<OwnTip, 'identifier' | 'status'>;
+
+const isStoredTip = (value: unknown): value is StoredTip => {
+  if (!value || typeof value !== 'object') return false;
+  const tip = value as Record<string, unknown>;
+  return (
+    ['key', 'name', 'article', 'author', 'sender', 'recipient'].every(
+      (field) => typeof tip[field] === 'string' && tip[field] !== ''
+    ) &&
+    typeof tip.signature === 'string' &&
+    (tip.signature === '' || SIGNATURE.test(tip.signature)) &&
+    typeof tip.amount === 'number' &&
+    tip.amount > 0 &&
+    typeof tip.since === 'number' &&
+    typeof tip.created === 'number'
+  );
+};
+
+/** Too old for a record to still count (see paymentMatches). */
+const isExpired = (tip: StoredTip, now: number) =>
+  now - tip.since > PAYMENT_BEFORE_RECORD_MS;
+
+let restored = false;
+
+/** Bring back the tips a reload left without a record, once. */
+function restoreOwnTips() {
+  if (restored) return;
+  restored = true;
+  let stored: unknown;
+  try {
+    stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  } catch {
+    return;
+  }
+  if (!stored || typeof stored !== 'object') return;
+  const now = Date.now();
+  for (const list of Object.values(stored as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    for (const tip of list) {
+      if (!isStoredTip(tip) || isExpired(tip, now)) continue;
+      const own: OwnTip = { ...tip, identifier: '', status: 'unrecorded' };
+      ownTips.set(tip.article, [...(ownTips.get(tip.article) ?? []), own]);
+    }
+  }
+}
+
+function saveOwnTips() {
+  const now = Date.now();
+  const byAddress: Record<string, StoredTip[]> = {};
+  for (const list of ownTips.values()) {
+    for (const tip of list) {
+      if (tip.status === 'recorded' || isExpired(tip, now)) continue;
+      (byAddress[tip.sender] ??= []).push({
+        key: tip.key,
+        name: tip.name,
+        article: tip.article,
+        author: tip.author,
+        signature: tip.signature,
+        amount: tip.amount,
+        created: tip.created,
+        sender: tip.sender,
+        recipient: tip.recipient,
+        since: tip.since,
+      });
+    }
+  }
+  try {
+    if (Object.keys(byAddress).length) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(byAddress));
+    } else {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+  } catch {
+    // Storage full or blocked: the tip still shows for this session.
+  }
+}
+
 export function subscribeOwnTips(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
 export function getOwnTips(article: string): OwnTip[] {
+  restoreOwnTips();
   return ownTips.get(article) ?? EMPTY;
 }
 
+function setOwnTips(article: string, next: OwnTip[]) {
+  ownTips.set(article, next);
+  saveOwnTips();
+  listeners.forEach((listener) => listener());
+}
+
 function setOwnTip(tip: OwnTip) {
+  restoreOwnTips();
   const list = ownTips.get(tip.article) ?? [];
   const index = list.findIndex((item) => item.key === tip.key);
-  const next =
+  setOwnTips(
+    tip.article,
     index === -1
       ? [...list, tip]
-      : list.map((item, i) => (i === index ? tip : item));
-  ownTips.set(tip.article, next);
-  listeners.forEach((listener) => listener());
+      : list.map((item, i) => (i === index ? tip : item))
+  );
+}
+
+/**
+ * Own tips whose record turns out to be out after all (published just
+ * before a reload) no longer offer a retry.
+ */
+export function settleOwnTips(article: string, remote: TipRecord[]) {
+  const list = ownTips.get(article);
+  if (!list?.some((tip) => tip.status === 'unrecorded' && tip.signature)) {
+    return;
+  }
+  const seen = new Set(remote.map((record) => record.signature));
+  if (
+    !list.some((tip) => tip.status === 'unrecorded' && seen.has(tip.signature))
+  ) {
+    return;
+  }
+  setOwnTips(
+    article,
+    list.map((tip) =>
+      tip.status === 'unrecorded' && seen.has(tip.signature)
+        ? { ...tip, status: 'recorded' }
+        : tip
+    )
+  );
 }
 
 /** Signatures your other tips already stand for, so none is used twice. */
@@ -692,11 +814,7 @@ async function publishTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
  * a retry it only looks the payment up again and publishes the record.
  * Resolves with the tip's new state; the store is updated as it goes.
  */
-async function recordTip(
-  tip: OwnTip,
-  context: { sender: string; recipient: string; since: number },
-  hash: HashFn
-): Promise<OwnTip> {
+async function recordTip(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
   let current: OwnTip = { ...tip, status: 'recording' };
   setOwnTip(current);
   try {
@@ -706,10 +824,10 @@ async function recordTip(
       for (let attempt = 0; attempt < attempts; attempt += 1) {
         if (attempt > 0) await new Promise((r) => setTimeout(r, 2000));
         const signature = await findPaymentSignature({
-          sender: context.sender,
-          recipient: context.recipient,
+          sender: current.sender,
+          recipient: current.recipient,
           amount: current.amount,
-          since: context.since,
+          since: current.since,
           exclude: usedSignatures(current.key),
           allowEarlier: attempt === attempts - 1,
         });
@@ -731,11 +849,6 @@ async function recordTip(
   }
   return current;
 }
-
-const retryContext = new Map<
-  string,
-  { sender: string; recipient: string; since: number }
->();
 
 /** After a successful payment: show it at once, then publish its record. */
 export function startTipRecord(
@@ -761,30 +874,26 @@ export function startTipRecord(
     amount: input.amount,
     created: Date.now(),
     status: 'recording',
-  };
-  const context = {
     sender: input.sender,
     recipient: input.recipient,
     since: input.since,
   };
-  retryContext.set(tip.key, context);
-  return recordTip(tip, context, hash);
+  return recordTip(tip, hash);
 }
 
 /** Try the record again for a tip already paid. No second payment. */
 export function retryTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
-  const context = retryContext.get(tip.key);
-  if (!context) return Promise.reject(new Error('Unknown tip'));
   const latest = getOwnTips(tip.article).find((item) => item.key === tip.key);
+  if (!latest) return Promise.reject(new Error('Unknown tip'));
   // Already on its way or out: don't publish a second record.
-  if (latest && latest.status !== 'unrecorded') return Promise.resolve(latest);
-  return recordTip(tip, context, hash);
+  if (latest.status !== 'unrecorded') return Promise.resolve(latest);
+  return recordTip(latest, hash);
 }
 
 /** Why a record failed, in words for the reader. */
 export function tipRecordErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message === 'payment-not-found') {
-    return "Your payment isn't on the network yet. Try again in a minute.";
+    return "Your payment isn't on the network yet. Try again in a minute at the end of the article.";
   }
-  return "Your tip was sent, but it isn't shown on the article yet. You can try again at the end of the article.";
+  return "Your tip was sent, but it isn't shown on the article yet. You can try again at the end of the article within a day.";
 }
