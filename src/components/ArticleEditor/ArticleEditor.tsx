@@ -488,15 +488,23 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
           moved: boolean
         ) => {
           if (moved) return false;
-          const files = imageFiles(event.dataTransfer?.files);
+          const data = event.dataTransfer;
+          const files = imageFiles(data?.files);
           if (!files.length) return false;
+          // As with paste: dragged text (Word, Excel) wins over its picture.
+          const dragged = describePastedHtml(data?.getData('text/html') || '');
+          if (dragged.hasText) return false;
           event.preventDefault();
           droppedRef.current = 0;
           const at = view.posAtCoords({
             left: event.clientX,
             top: event.clientY,
           });
-          void insertFiles(files, at?.pos);
+          const alt =
+            files.length === 1 && dragged.images.length === 1
+              ? dragged.images[0].alt
+              : undefined;
+          void insertFiles(files, at?.pos, alt);
           return true;
         },
       },
