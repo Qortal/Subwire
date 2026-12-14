@@ -25,6 +25,7 @@ import {
   ENTITY_ARTICLE,
   ENTITY_ROOT,
   deleteArticle,
+  MediaNotResolvedError,
   type Article,
 } from '../utils/articleQdn';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
@@ -71,7 +72,10 @@ export const MyPublicationsPage = () => {
     useState<PublicationToDelete | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [detailsLoadFailed, setDetailsLoadFailed] = useState(false);
+  // Why the attached media can't be found: the post didn't load or decrypt
+  const [mediaProblem, setMediaProblem] = useState<'load' | 'decrypt' | null>(
+    null
+  );
   const [resources, setResources] = useState<QortalMetadata[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const isLoadingProfile = useAtomValue(isLoadingProfileAtom);
@@ -188,19 +192,27 @@ export const MyPublicationsPage = () => {
         selectedArticle.data ?? (await loadArticleJson(metadata));
       if (!articleData && !postOnly) {
         // Without the post's details its media can't be found, so ask first
-        setDetailsLoadFailed(true);
+        setMediaProblem('load');
         return;
       }
-      await deleteArticle(
-        metadata,
-        articleData ?? ({} as Article),
-        lists.deleteResource
-      );
+      try {
+        await deleteArticle(
+          metadata,
+          articleData ?? ({} as Article),
+          lists.deleteResource,
+          { requireMedia: !postOnly }
+        );
+      } catch (error) {
+        if (!(error instanceof MediaNotResolvedError)) throw error;
+        // A group post that can't be decrypted: nothing was deleted, so ask
+        setMediaProblem('decrypt');
+        return;
+      }
 
       showSuccess('Article deleted successfully');
       setDeleteDialogOpen(false);
       setSelectedArticle(null);
-      setDetailsLoadFailed(false);
+      setMediaProblem(null);
 
       // Core may still list it for a while, so drop it here instead of refetching
       markPublicationDeleted(metadata);
@@ -223,7 +235,7 @@ export const MyPublicationsPage = () => {
     if (deletingId) return;
     setDeleteDialogOpen(false);
     setSelectedArticle(null);
-    setDetailsLoadFailed(false);
+    setMediaProblem(null);
   };
 
   const handleCardClick = useCallback(
@@ -245,7 +257,7 @@ export const MyPublicationsPage = () => {
   const handleDeleteRequest = useCallback(
     (publication: PublicationToDelete) => {
       setSelectedArticle(publication);
-      setDetailsLoadFailed(false);
+      setMediaProblem(null);
       setDeleteDialogOpen(true);
     },
     []
@@ -363,11 +375,14 @@ export const MyPublicationsPage = () => {
             Any video or audio attached to it will be deleted too. This action
             cannot be undone.
           </Typography>
-          {detailsLoadFailed && (
+          {mediaProblem && (
             <Alert severity="warning" sx={{ mt: 2 }}>
-              We couldn't load this post's details, so any video or audio
-              attached to it can't be found. You can try again, or delete just
-              the post and leave its video or audio published.
+              {mediaProblem === 'decrypt'
+                ? "We couldn't decrypt this post"
+                : "We couldn't load this post's details"}
+              , so any video or audio attached to it can't be found. You can try
+              again, or delete just the post. Its video or audio will then stay
+              published, and can't be found to delete later.
             </Alert>
           )}
         </DialogContent>
@@ -382,7 +397,7 @@ export const MyPublicationsPage = () => {
           <Button onClick={handleDeleteCancel} disabled={!!deletingId}>
             Cancel
           </Button>
-          {detailsLoadFailed && (
+          {mediaProblem && (
             <Button
               onClick={() => handleDeleteConfirm(true)}
               color="error"
@@ -400,11 +415,7 @@ export const MyPublicationsPage = () => {
               deletingId ? <CircularProgress size={16} /> : <DeleteIcon />
             }
           >
-            {deletingId
-              ? 'Deleting...'
-              : detailsLoadFailed
-                ? 'Try again'
-                : 'Delete'}
+            {deletingId ? 'Deleting...' : mediaProblem ? 'Try again' : 'Delete'}
           </Button>
         </DialogActions>
       </Dialog>
