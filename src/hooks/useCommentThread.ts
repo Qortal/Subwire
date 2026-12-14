@@ -3,9 +3,13 @@ import { showError, useGlobal } from 'qapp-core';
 import {
   applyOwner,
   buildTree,
+  lowerName,
+  ownerIdentifier,
   threadKey,
+  type OwnerSettings,
   type Tqc1Body,
   type Tqc1Node,
+  type Tqc1Row,
   type Tqc1Tree,
 } from '../utils/tqc1';
 import {
@@ -22,6 +26,7 @@ import {
   pendingEntry,
   pendingStates as readPendingStates,
   prepareComment,
+  prepareOwnerRecord,
   sendResources,
   type PendingState,
   type PreparedPublish,
@@ -60,6 +65,9 @@ export interface CommentThread {
   post: (text: string, replyTo: Tqc1Node | null) => Promise<boolean>;
   edit: (node: Tqc1Node, text: string) => Promise<boolean>;
   remove: (node: Tqc1Node) => Promise<boolean>;
+  /** True for the article's author, who can pin, hide and close. */
+  canModerate: boolean;
+  setModeration: (next: OwnerSettings) => Promise<boolean>;
 }
 
 /** One article's comment thread: loaded with one search, kept fresh, written optimistically. */
@@ -80,6 +88,7 @@ export function useCommentThread({
   const [bodies, setBodies] = useState<Map<string, Tqc1Body>>(new Map());
   const [pending, setPending] = useState<Map<string, PendingState>>(new Map());
   const treeRef = useRef<Tqc1Tree | null>(null);
+  const rowsRef = useRef<Tqc1Row[]>([]);
   const loadSeq = useRef(0);
   const followUps = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -104,6 +113,7 @@ export function useCommentThread({
       try {
         const rows = await fetchThreadRows(S, { fresh });
         if (seq !== loadSeq.current) return;
+        rowsRef.current = rows;
         const built = buildTree(rows, S, { owner: publisher });
         treeRef.current = built;
         setTree(built);
@@ -277,6 +287,36 @@ export function useCommentThread({
     [myName, send]
   );
 
+  const canModerate = !!myName && lowerName(myName) === lowerName(publisher);
+
+  // The author's record: hidden and pinned comments, and a closed thread.
+  const setModeration = useCallback(
+    async (next: OwnerSettings) => {
+      if (!canModerate || !S) return false;
+      try {
+        const existing = rowsRef.current.find(
+          (row) =>
+            row.identifier === ownerIdentifier(S) &&
+            lowerName(row.name) === lowerName(myName)
+        );
+        const prepared = await prepareOwnerRecord({
+          subject,
+          myName,
+          hidden: [...new Set(next.hidden)],
+          pinned: next.pinned.slice(0, 1),
+          locked: next.locked,
+          created: existing?.created ?? null,
+        });
+        return await send(prepared, 'Your change could not be saved.');
+      } catch (error) {
+        console.error(error);
+        showError('Your change could not be saved.');
+        return false;
+      }
+    },
+    [canModerate, S, subject, myName, send]
+  );
+
   const refresh = useCallback((fresh = true) => load(fresh), [load]);
 
   return {
@@ -289,5 +329,7 @@ export function useCommentThread({
     post,
     edit,
     remove,
+    canModerate,
+    setModeration,
   };
 }

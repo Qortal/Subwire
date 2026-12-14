@@ -50,6 +50,11 @@ export interface CommentContext {
   reply: (node: Tqc1Node, text: string) => Promise<boolean>;
   edit: (node: Tqc1Node, text: string) => Promise<boolean>;
   askDelete: (node: Tqc1Node) => void;
+  /** Set for the article's author: pin and hide comments. */
+  moderate: {
+    togglePin: (node: Tqc1Node) => void;
+    toggleHide: (node: Tqc1Node) => void;
+  } | null;
 }
 
 const actionSx = {
@@ -146,6 +151,19 @@ export function CommentItem({
         >
           Show
         </Link>
+        {ctx.moderate && (
+          <>
+            {' · '}
+            <Link
+              component="button"
+              type="button"
+              onClick={() => ctx.moderate?.toggleHide(node)}
+              sx={{ verticalAlign: 'baseline' }}
+            >
+              Unhide
+            </Link>
+          </>
+        )}
       </Typography>
     );
   } else {
@@ -299,6 +317,24 @@ export function CommentItem({
                     onClick={() => ctx.askDelete(node)}
                   >
                     Delete
+                  </Button>
+                </>
+              )}
+              {ctx.moderate && !pending && (
+                <>
+                  <Button
+                    size="small"
+                    sx={actionSx}
+                    onClick={() => ctx.moderate?.togglePin(node)}
+                  >
+                    {ctx.pinned.has(node.C) ? 'Unpin' : 'Pin'}
+                  </Button>
+                  <Button
+                    size="small"
+                    sx={actionSx}
+                    onClick={() => ctx.moderate?.toggleHide(node)}
+                  >
+                    {node.hiddenByOwner ? 'Unhide' : 'Hide'}
                   </Button>
                 </>
               )}

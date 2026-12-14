@@ -14,7 +14,11 @@ import {
 } from '@mui/material';
 import { Lock as LockIcon } from '@mui/icons-material';
 import { useGlobal } from 'qapp-core';
-import { articleSubject, type Tqc1Node } from '../../utils/tqc1';
+import {
+  articleSubject,
+  type OwnerSettings,
+  type Tqc1Node,
+} from '../../utils/tqc1';
 import { flattenNodes } from '../../utils/tqc1Qdn';
 import { useCommentThread } from '../../hooks/useCommentThread';
 import { CommentComposer } from './CommentComposer';
@@ -124,6 +128,17 @@ export default function CommentsSection({
     }, 150);
   }, [tree, highlightC, rest, limit]);
 
+  const moderate = (change: (now: OwnerSettings) => OwnerSettings) => {
+    if (!tree) return;
+    thread.setModeration(
+      change({
+        hidden: [...tree.hidden],
+        pinned: tree.pinned,
+        locked: tree.locked,
+      })
+    );
+  };
+
   const reply = useCallback(
     (node: Tqc1Node, text: string) => thread.post(text, node),
     [thread]
@@ -146,6 +161,23 @@ export default function CommentsSection({
     reply,
     edit: thread.edit,
     askDelete: setToDelete,
+    moderate: thread.canModerate
+      ? {
+          togglePin: (node) =>
+            moderate((now) => ({
+              ...now,
+              // One pinned comment: pinning another replaces it.
+              pinned: now.pinned.includes(node.C) ? [] : [node.C],
+            })),
+          toggleHide: (node) =>
+            moderate((now) => ({
+              ...now,
+              hidden: now.hidden.includes(node.C)
+                ? now.hidden.filter((C) => C !== node.C)
+                : [...now.hidden, node.C],
+            })),
+        }
+      : null,
   };
 
   if (isGroup) {
@@ -217,15 +249,35 @@ export default function CommentsSection({
 
       <Box sx={{ mb: 3 }}>
         {tree?.locked ? (
-          <Typography variant="body2" color="text.secondary">
-            The author closed comments.
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Typography variant="body2" color="text.secondary">
+              The author closed comments.
+            </Typography>
+            {thread.canModerate && (
+              <Button
+                size="small"
+                sx={{ textTransform: 'none' }}
+                onClick={() => moderate((now) => ({ ...now, locked: false }))}
+              >
+                Reopen
+              </Button>
+            )}
+          </Box>
         ) : (
           <CommentComposer
             draftKey={thread.S}
             knownNames={knownNames}
             onSubmit={(text) => thread.post(text, null)}
           />
+        )}
+        {thread.canModerate && tree && !tree.locked && (
+          <Button
+            size="small"
+            sx={{ textTransform: 'none', mt: 1, color: 'text.secondary' }}
+            onClick={() => moderate((now) => ({ ...now, locked: true }))}
+          >
+            Close comments
+          </Button>
         )}
       </Box>
 
