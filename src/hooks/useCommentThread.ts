@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { showError, useGlobal } from 'qapp-core';
+import {
+  applyOwner,
+  buildTree,
+  threadKey,
+  type Tqc1Body,
+  type Tqc1Node,
+  type Tqc1Tree,
+} from '../utils/tqc1';
+import {
+  addPending,
+  deleteComment,
+  dropPending,
+  editCommentText,
+  fetchMissingBodies,
+  fetchOwnerBody,
+  fetchThreadRows,
+  flattenNodes,
+  markPending,
+  onThreadChange,
+  pendingEntry,
+  pendingStates as readPendingStates,
+  prepareComment,
+  sendResources,
+  type PendingState,
+  type PreparedPublish,
+} from '../utils/tqc1Qdn';
+import { hashtagsOf, mentionsOf } from '../utils/commentText';
+
+/** Core may not list a new comment for a few minutes: look again at these times. */
+const FOLLOW_UPS_MS = [4, 12, 30, 60, 120, 180].map((s) => s * 1000);
+const REFRESH_MS = 60_000;
+
+export type ThreadStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+/** The key of a comment's body: a new version gets a new key. */
+export const bodyKey = (node: Tqc1Node) =>
+  `${node.name}|${node.identifier}|${node.updated ?? node.created}`;
+
+const errorText = (error: unknown) => {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  const value = error as { error?: unknown; message?: unknown } | null;
+  return String(value?.message ?? value?.error ?? '');
+};
+
+/** Hub's answer when the user said no: nothing to report. */
+const wasDeclined = (error: unknown) =>
+  /declin|reject|cancel/i.test(errorText(error));
+
+export interface CommentThread {
+  status: ThreadStatus;
+  S: string | null;
+  tree: Tqc1Tree | null;
+  /** Full bodies by bodyKey, for comments whose description is cut. */
+  bodies: Map<string, Tqc1Body>;
+  pendingStates: Map<string, PendingState>;
+  refresh: (fresh?: boolean) => Promise<void>;
+  post: (text: string, replyTo: Tqc1Node | null) => Promise<boolean>;
+  edit: (node: Tqc1Node, text: string) => Promise<boolean>;
+  remove: (node: Tqc1Node) => Promise<boolean>;
+}
+
+/** One article's comment thread: loaded with one search, kept fresh, written optimistically. */
+export function useCommentThread({
+  subject,
+  publisher,
+  enabled,
+}: {
+  subject: string;
+  publisher: string;
+  enabled: boolean;
+}): CommentThread {
+  const { auth } = useGlobal();
+  const myName = auth?.name || '';
+  const [S, setS] = useState<string | null>(null);
+  const [status, setStatus] = useState<ThreadStatus>('idle');
+  const [tree, setTree] = useState<Tqc1Tree | null>(null);
+  const [bodies, setBodies] = useState<Map<string, Tqc1Body>>(new Map());
+  const [pending, setPending] = useState<Map<string, PendingState>>(new Map());
+  const treeRef = useRef<Tqc1Tree | null>(null);
+  const loadSeq = useRef(0);
+  const followUps = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    setS(null);
+    setTree(null);
+    treeRef.current = null;
+    setStatus(enabled ? 'loading' : 'idle');
+    if (enabled && subject) {
+      threadKey(subject).then((key) => alive && setS(key));
+    }
+    return () => {
+      alive = false;
+    };
+  }, [subject, enabled]);
+
+  const load = useCallback(
+    async (fresh: boolean) => {
+      if (!S) return;
+      const seq = ++loadSeq.current;
+      try {
+        const rows = await fetchThreadRows(S, { fresh });
+        if (seq !== loadSeq.current) return;
+        const built = buildTree(rows, S, { owner: publisher });
+        treeRef.current = built;
+        setTree(built);
+        setPending(readPendingStates(S));
+        setStatus('ready');
+        const [found, owner] = await Promise.all([
+          fetchMissingBodies(flattenNodes(built.comments)),
+          built.ownerRowNeedingBody
+            ? fetchOwnerBody(built.ownerRowNeedingBody)
+            : Promise.resolve(null),
+        ]);
+        if (seq !== loadSeq.current) return;
+        if (owner) {
+          const withOwner = applyOwner(built, owner);
+          treeRef.current = withOwner;
+          setTree(withOwner);
+        }
+        if (found.size) {
+          const byNode = new Map<string, Tqc1Body>();
+          for (const node of flattenNodes(built.comments)) {
+            const body = found.get(`${node.name}|${node.identifier}`);
+            if (body) byNode.set(bodyKey(node), body);
+          }
+          setBodies((prev) => new Map([...prev, ...byNode]));
+        }
+      } catch (error) {
+        console.error('Comments could not be loaded:', error);
+        if (seq === loadSeq.current && !treeRef.current) setStatus('error');
+      }
+    },
+    [S, publisher]
+  );
+
+  // First load, changes made here, and a look every minute while visible.
+  useEffect(() => {
+    if (!S) return;
+    load(true);
+    const off = onThreadChange((changed) => {
+      if (changed === S) load(false);
+    });
+    const tick = setInterval(() => {
+      if (document.visibilityState === 'visible') load(true);
+    }, REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      off();
+      clearInterval(tick);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [S, load]);
+
+  useEffect(
+    () => () => {
+      followUps.current.forEach(clearTimeout);
+      followUps.current = [];
+    },
+    []
+  );
+
+  const followUp = useCallback(() => {
+    followUps.current.forEach(clearTimeout);
+    followUps.current = FOLLOW_UPS_MS.map((ms) =>
+      setTimeout(() => load(true), ms)
+    );
+  }, [load]);
+
+  /** Shows the rows at once, sends, and takes them back if Hub fails. */
+  const send = useCallback(
+    async (prepared: PreparedPublish, failMessage: string) => {
+      const previous = prepared.rows.map((row) =>
+        pendingEntry(prepared.S, row.identifier)
+      );
+      for (const row of prepared.rows) {
+        addPending(prepared.S, row, 'sending');
+      }
+      try {
+        await sendResources(prepared.resources);
+        for (const row of prepared.rows) {
+          markPending(prepared.S, row.identifier, 'syncing');
+        }
+        followUp();
+        return true;
+      } catch (error) {
+        prepared.rows.forEach((row, i) => {
+          const before = previous[i];
+          if (before) addPending(prepared.S, before.row, before.state);
+          else dropPending(prepared.S, row.identifier);
+        });
+        if (!wasDeclined(error)) {
+          console.error(failMessage, error);
+          showError(errorText(error) || failMessage);
+        }
+        return false;
+      }
+    },
+    [followUp]
+  );
+
+  const post = useCallback(
+    async (text: string, replyTo: Tqc1Node | null) => {
+      if (!myName || !text.trim()) return false;
+      try {
+        let hasSubjectRecord = treeRef.current?.hasSubjectRecord;
+        if (hasSubjectRecord === undefined) {
+          const key = await threadKey(subject);
+          hasSubjectRecord = buildTree(
+            await fetchThreadRows(key),
+            key
+          ).hasSubjectRecord;
+        }
+        const prepared = await prepareComment({
+          subject,
+          myName,
+          text,
+          parent: replyTo ? { C: replyTo.C, name: replyTo.name } : null,
+          publisher,
+          mentions: mentionsOf(text),
+          tags: hashtagsOf(text),
+          hasSubjectRecord,
+        });
+        return await send(prepared, 'Your comment could not be published.');
+      } catch (error) {
+        console.error(error);
+        showError('Your comment could not be published.');
+        return false;
+      }
+    },
+    [myName, subject, publisher, send]
+  );
+
+  const edit = useCallback(
+    async (node: Tqc1Node, text: string) => {
+      if (!myName || !text.trim()) return false;
+      try {
+        const prepared = await editCommentText({
+          myName,
+          identifier: node.identifier,
+          text,
+          mentions: mentionsOf(text),
+          tags: hashtagsOf(text),
+        });
+        return await send(prepared, 'Your changes could not be saved.');
+      } catch (error) {
+        console.error(error);
+        showError(errorText(error) || 'Your changes could not be saved.');
+        return false;
+      }
+    },
+    [myName, send]
+  );
+
+  const remove = useCallback(
+    async (node: Tqc1Node) => {
+      if (!myName) return false;
+      try {
+        const prepared = deleteComment({
+          myName,
+          identifier: node.identifier,
+          created: node.created,
+        });
+        return await send(prepared, 'The comment could not be deleted.');
+      } catch (error) {
+        console.error(error);
+        showError('The comment could not be deleted.');
+        return false;
+      }
+    },
+    [myName, send]
+  );
+
+  const refresh = useCallback((fresh = true) => load(fresh), [load]);
+
+  return {
+    status,
+    S,
+    tree,
+    bodies,
+    pendingStates: pending,
+    refresh,
+    post,
+    edit,
+    remove,
+  };
+}
