@@ -9,7 +9,7 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { styled } from '@mui/material/styles';
+import { styled, type Theme } from '@mui/material/styles';
 import {
   Box,
   Chip,
@@ -106,7 +106,13 @@ const NameRow = memo(function NameRow({
         gap: 1.5,
         py: 1,
         ...(belowSearch && { scrollMarginTop: SEARCH_HEADER_OFFSET }),
-        ...(highlighted && { bgcolor: 'action.hover' }),
+        // The row Enter will pick: its own look, so it can't be mistaken for
+        // a row under the pointer.
+        ...(highlighted && {
+          bgcolor: 'action.selected',
+          boxShadow: (theme: Theme) =>
+            `inset 3px 0 0 ${theme.palette.primary.main}`,
+        }),
       }}
     >
       <LazyAvatar
