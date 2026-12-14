@@ -12,8 +12,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { useAtomValue } from 'jotai';
 import { LazyImage } from './LazyImage';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
-import { useVideoMetadata } from '../hooks/useVideoMetadata';
-import { useAudioMetadata } from '../hooks/useAudioMetadata';
+import { useCardMediaSize } from '../hooks/useCardMediaSize';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
@@ -172,8 +171,8 @@ export const ArticleCard = ({
     displayData?.media &&
     displayData.media.some((v: any) => v.mimeType?.startsWith('audio/'));
 
-  // Fetch metadata for video/audio to get file size
-  // Only fetch for public content (non-encrypted) since that's when we show the icon
+  // Look up the video/audio file size with a small search
+  // Only for public content (non-encrypted) since that's when we show the icon
   const videoMedia = hasVideo && !isEncrypted && displayData?.media
     ? displayData.media.filter((v: any) => !v.mimeType?.startsWith('audio/')).slice(0, 1)
     : [];
@@ -181,14 +180,16 @@ export const ArticleCard = ({
     ? displayData.media.filter((v: any) => v.mimeType?.startsWith('audio/')).slice(0, 1)
     : [];
 
-  // Hooks must be called unconditionally - pass empty arrays as fallback
-  const { videosWithMetadata } = useVideoMetadata(
-    videoMedia,
-    displayData?.groupId
+  // Hooks must be called unconditionally
+  const videoFileSize = useCardMediaSize(
+    videoMedia[0],
+    'VIDEO',
+    qortalMetadata.name
   );
-  const { audiosWithMetadata } = useAudioMetadata(
-    audioMedia,
-    displayData?.groupId
+  const audioFileSize = useCardMediaSize(
+    audioMedia[0],
+    'AUDIO',
+    qortalMetadata.name
   );
 
   // Safety check: if no data, show a minimal card with author info
@@ -296,10 +297,6 @@ export const ArticleCard = ({
 
   // Get avatar URL
   const avatarUrl = `/arbitrary/THUMBNAIL/${qortalMetadata.name}/qortal_avatar?apiVersion=2`;
-
-  // Get file size from metadata (use first video/audio if multiple)
-  const videoFileSize = videosWithMetadata.length > 0 ? videosWithMetadata[0].metadata.fileSize : undefined;
-  const audioFileSize = audiosWithMetadata.length > 0 ? audiosWithMetadata[0].metadata.fileSize : undefined;
 
   return (
     <StyledCard onClick={handleClick} elevation={0}>
