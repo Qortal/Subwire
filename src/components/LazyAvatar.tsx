@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Avatar, type AvatarProps } from '@mui/material';
 
+// Avatar URLs that have already loaded on this page. They are in the browser
+// cache, so they can be shown at once when a card mounts again.
+const loadedSrcs = new Set<string>();
+
 /**
  * MUI Avatar that only starts loading its image once it is close to the
  * viewport. MUI preloads `src` with `new Image()`, so `loading="lazy"` on the
@@ -13,7 +17,9 @@ export const LazyAvatar = ({
 }: Omit<AvatarProps, 'slotProps'>) => {
   const ref = useRef<HTMLDivElement>(null);
   const [isNear, setIsNear] = useState(
-    () => typeof IntersectionObserver === 'undefined'
+    () =>
+      typeof IntersectionObserver === 'undefined' ||
+      (!!src && loadedSrcs.has(src))
   );
 
   useEffect(() => {
@@ -35,7 +41,15 @@ export const LazyAvatar = ({
     <Avatar
       ref={ref}
       src={isNear ? src : undefined}
-      slotProps={{ img: { loading: 'lazy', decoding: 'async' } }}
+      slotProps={{
+        img: {
+          loading: 'lazy',
+          decoding: 'async',
+          onLoad: () => {
+            if (src) loadedSrcs.add(src);
+          },
+        },
+      }}
       {...props}
     />
   );
