@@ -23,6 +23,16 @@ const tagSx = {
   '& .MuiChip-label': { px: 0.75 },
 } as const;
 
+// Read by screen readers only.
+const readerOnlySx = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  overflow: 'hidden',
+  clipPath: 'inset(50%)',
+  whiteSpace: 'nowrap',
+} as const;
+
 /** A comment as one line of plain text: mentions as @Name, spaces collapsed. */
 function plainText(text: string) {
   return commentPieces(text)
@@ -47,7 +57,7 @@ function PreviewItem({
   article: PreviewArticle;
   from: string;
 }) {
-  const { node, replies, pinned } = item;
+  const { node, replies, pinned, parentName } = item;
   // Labelled as the article page labels it: the app it was written in, when
   // that isn't SubWire.
   const otherApp =
@@ -133,6 +143,26 @@ function PreviewItem({
             <Chip label={otherApp} size="small" variant="outlined" sx={tagSx} />
           )}
         </Box>
+        {parentName && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            sx={{
+              display: 'block',
+              mt: 0.25,
+              lineHeight: 1.4,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span aria-hidden="true">↳ </span>
+            <Box component="span" sx={readerOnlySx}>
+              In reply to{' '}
+            </Box>
+            {parentName}
+          </Typography>
+        )}
         <Link
           component={RouterLink}
           to={`${articlePath(article.name, article.identifier)}?comment=${node.C}`}

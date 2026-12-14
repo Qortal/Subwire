@@ -30,6 +30,8 @@ export interface PreviewComment {
   replies: number;
   /** Pinned by the article's author. */
   pinned: boolean;
+  /** For a pinned reply, shown on its own: the name it answers. */
+  parentName: string | null;
 }
 
 export interface CommentPreview {
@@ -38,7 +40,7 @@ export interface CommentPreview {
   count: number;
   /** Names that wrote those comments. */
   people: number;
-  /** The author's pinned comment first, then the newest top-level ones. */
+  /** The author's pinned comments first, then the newest top-level ones. */
   comments: PreviewComment[];
 }
 
@@ -97,20 +99,28 @@ const shows = (node: Tqc1Node | undefined): node is Tqc1Node =>
 
 function summarize(tree: Tqc1Tree): Omit<CommentPreview, 'status'> {
   const written = flattenNodes(tree.comments).filter((node) => !node.deleted);
-  const pinned = tree.pinned.map((C) => tree.byC.get(C)).find(shows);
+  const topLevel = new Set(tree.comments);
+  // Every pinned comment first, in the author's order, as on the article
+  // page (a pinned reply too), each once.
+  const pinned = new Set(tree.pinned.map((C) => tree.byC.get(C)).filter(shows));
   // Comments come oldest first.
-  const newest = tree.comments.filter(shows).reverse();
-  const picked = (
-    pinned ? [pinned, ...newest.filter((node) => node !== pinned)] : newest
-  ).slice(0, SHOWN_COMMENTS);
+  const newest = tree.comments
+    .filter((node) => shows(node) && !pinned.has(node))
+    .reverse();
+  const picked = [...pinned, ...newest].slice(0, SHOWN_COMMENTS);
   return {
     count: tree.count,
     people: new Set(written.map((node) => lowerName(node.name))).size,
-    comments: picked.map((node) => ({
-      node,
-      replies: countReplies(node),
-      pinned: node === pinned,
-    })),
+    comments: picked.map((node) => {
+      // A pinned reply stands alone on top: no replies, and whom it answers.
+      const isReply = !topLevel.has(node);
+      return {
+        node,
+        replies: isReply ? 0 : countReplies(node),
+        pinned: pinned.has(node),
+        parentName: isReply ? (tree.byC.get(node.P)?.name ?? null) : null,
+      };
+    }),
   };
 }
 
