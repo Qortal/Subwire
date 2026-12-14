@@ -213,17 +213,21 @@ export function useArticleFeed({
       state = fresh;
       sessionStorage.removeItem(feedScrollKey(listName));
       setIsRestored(false);
-    } else if (!state.pending) {
+    } else if (!state.pending || state.items.length > 0) {
+      // Show what was loaded, even if the next page is still on its way.
       addList(listName, state.items);
       setIsRestored(true);
     }
 
     const current = state;
-    setIsLoading(!!current.pending);
+    const hasItems = current.items.length > 0;
+    setIsLoading(!!current.pending && !hasItems);
+    setIsLoadingMore(!!current.pending && hasItems);
     (current.pending ?? Promise.resolve()).then(() => {
       if (!active || feeds.get(listName) !== current) return;
       setHasMore(current.hasMore);
       setIsLoading(false);
+      setIsLoadingMore(false);
     });
 
     return () => {
