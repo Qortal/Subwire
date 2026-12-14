@@ -310,12 +310,76 @@ async function mapPool<T, R>(
   return results;
 }
 
+/** Records that may share one payment, read back to find the one it counts for. */
+const MAX_SIGNATURE_ROWS = 20;
+const winners = new Map<string, Promise<string | null>>();
+
+/**
+ * The article one payment counts for: that of its earliest record anywhere
+ * whose payment checks out. Without this, a reader could pay once and put
+ * the same signature under each of the author's articles. One search per
+ * signature per session; null (search failed or found nothing) isn't kept.
+ */
+function signatureArticle(
+  signature: string,
+  tx: PaymentTx,
+  hash: HashFn
+): Promise<string | null> {
+  const hit = winners.get(signature);
+  if (hit) return hit;
+  const winner = (async () => {
+    const tipHash = await hash('tip');
+    if (!tipHash) return null;
+    // With prefix set, Core matches the description from its start too.
+    const rows = (await qortalRequest({
+      action: 'SEARCH_QDN_RESOURCES',
+      service: 'DOCUMENT',
+      identifier: tipHash,
+      prefix: true,
+      description: `~sig${signature}~`,
+      includeMetadata: true,
+      mode: 'ALL',
+      excludeBlocked: true,
+      limit: MAX_SIGNATURE_ROWS,
+    })) as TipRow[] | null;
+    const records: TipRecord[] = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const fields = parseTipDescription(row?.metadata?.description || '');
+      if (!fields || fields.signature !== signature) continue;
+      const articleHash = await hash(fields.article);
+      if (!articleHash) continue;
+      const record = parseTipRow(row, tipHash + articleHash);
+      if (record) records.push(record);
+    }
+    records.sort((a, b) => a.created - b.created);
+    for (const record of records) {
+      const [sender, recipient] = await Promise.all([
+        nameOwner(record.name),
+        nameOwner(record.author),
+      ]);
+      if (paymentMatches(tx, record, sender, recipient)) return record.article;
+    }
+    return null;
+  })().catch(() => null);
+  winners.set(signature, winner);
+  void winner.then((article) => {
+    if (!article && winners.get(signature) === winner) {
+      winners.delete(signature);
+    }
+  });
+  return winner;
+}
+
 /**
  * The records whose payments check out. A payment counts once, for its
  * earliest valid record, so a record copying someone else's signature can
- * neither count twice nor push the real one out.
+ * neither count twice nor push the real one out, and a payment can't be
+ * shown as a tip on more than one article.
  */
-export async function verifyTips(records: TipRecord[]): Promise<TipRecord[]> {
+export async function verifyTips(
+  records: TipRecord[],
+  hash: HashFn
+): Promise<TipRecord[]> {
   const sorted = [...records].sort((a, b) => a.created - b.created);
   // Lookups are cached per signature and name, so copies cost nothing extra.
   const checks = await mapPool(sorted, 4, async (record) => {
@@ -324,15 +388,25 @@ export async function verifyTips(records: TipRecord[]): Promise<TipRecord[]> {
       nameOwner(record.name),
       nameOwner(record.author),
     ]);
-    return paymentMatches(tx, record, sender, recipient);
+    return paymentMatches(tx, record, sender, recipient) ? tx : null;
   });
-  const bySignature = new Map<string, TipRecord>();
+  const bySignature = new Map<string, { record: TipRecord; tx: PaymentTx }>();
   sorted.forEach((record, index) => {
-    if (checks[index] && !bySignature.has(record.signature)) {
-      bySignature.set(record.signature, record);
+    const tx = checks[index];
+    if (tx && !bySignature.has(record.signature)) {
+      bySignature.set(record.signature, { record, tx });
     }
   });
-  return [...bySignature.values()];
+  const candidates = [...bySignature.values()];
+  const counted = await mapPool(candidates, 4, async ({ record, tx }) => {
+    const article = await signatureArticle(record.signature, tx, hash);
+    // Not found (not indexed yet, or the search failed): the record's own
+    // check stands.
+    return !article || article === record.article;
+  });
+  return candidates
+    .filter((_, index) => counted[index])
+    .map(({ record }) => record);
 }
 
 /**
@@ -455,7 +529,7 @@ export function loadArticleTips(
           record.article === article &&
           record.author.toLowerCase() === authorKey
       );
-    const verified = await verifyTips(parsed);
+    const verified = await verifyTips(parsed, hash);
     settled.set(key, verified);
     return verified;
   })();
