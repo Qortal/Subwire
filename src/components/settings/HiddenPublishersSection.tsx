@@ -89,7 +89,18 @@ export const HiddenPublishersSection = ({
             tabIndex={-1}
             variant="body2"
             color="text.secondary"
-            sx={{ py: 1.5, '&:focus': { outline: 'none' } }}
+            sx={{
+              py: 1.5,
+              px: 1,
+              mx: -1,
+              borderRadius: 1,
+              '&:focus': { outline: 'none' },
+              '&:focus-visible': {
+                outline: '2px solid',
+                outlineColor: 'primary.main',
+                outlineOffset: 2,
+              },
+            }}
           >
             {canChange
               ? "You haven't hidden anyone. To hide a publisher, open the … menu on one of their cards, their page or an article."
