@@ -291,23 +291,37 @@ function fixLinks(doc: Document): void {
 // ---- code -----------------------------------------------------------------
 const LANG = /(?:^|\s)(?:language|lang|highlight-source)-([\w+#.-]+)/;
 
+// The language is named on the code, the pre, or a wrapper that holds only
+// this code (GitHub's div.highlight-source-js); a page's own wrapper with
+// lang-en says nothing about it.
 function codeLanguage(pre: Element): string {
-  let el: Element | null = pre.querySelector(':scope > code') || pre;
+  const text = (pre.textContent || '').trim();
+  const code = pre.querySelector(':scope > code');
+  let el: Element | null = code || pre;
   for (let i = 0; el && i < 5; i++, el = el.parentElement) {
+    if (el !== code && el !== pre && (el.textContent || '').trim() !== text)
+      break;
     const m = LANG.exec(el.getAttribute('class') || '');
     if (m) return m[1].toLowerCase();
-    if (el !== pre && el.tagName === 'PRE') break;
   }
   return '';
 }
 
 function fixCodeBlocks(doc: Document): void {
   doc.body.querySelectorAll('pre').forEach((pre) => {
-    pre.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
     const lang = codeLanguage(pre);
+    pre.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+    // Lines copied as blocks (a div per line) end with a line break too.
+    // Innermost first, so nested blocks add one break, not two.
+    Array.from(pre.querySelectorAll('*'))
+      .reverse()
+      .forEach((el) => {
+        if (BLOCKS.has(el.tagName) && !(el.textContent || '').endsWith('\n'))
+          el.after('\n');
+      });
     const code = doc.createElement('code');
     if (lang) code.className = `language-${lang}`;
-    code.textContent = (pre.textContent || '').replace(/\n$/, '');
+    code.textContent = (pre.textContent || '').replace(/\n+$/, '');
     const fresh = doc.createElement('pre');
     fresh.append(code);
     pre.replaceWith(fresh);
