@@ -5,13 +5,6 @@ import {
   Typography,
   Box,
   Button,
-  Card,
-  CardContent,
-  CardMedia,
-  IconButton,
-  Menu,
-  MenuItem,
-  Chip,
   Alert,
   CircularProgress,
   Dialog,
@@ -19,40 +12,44 @@ import {
   DialogContent,
   DialogActions,
 } from '@mui/material';
-import {
-  Edit as EditIcon,
-  Delete as DeleteIcon,
-  MoreVert as MoreVertIcon,
-  Add as AddIcon,
-} from '@mui/icons-material';
+import { Delete as DeleteIcon, Add as AddIcon } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { useGlobal, showError, showSuccess, usePublish } from 'qapp-core';
-import { ENTITY_ARTICLE, ENTITY_ROOT } from '../utils/articleQdn';
-import { formatDistanceToNow } from 'date-fns';
+import {
+  useGlobal,
+  showError,
+  showSuccess,
+  type QortalMetadata,
+} from 'qapp-core';
+import { useAtomValue } from 'jotai';
+import {
+  ENTITY_ARTICLE,
+  ENTITY_ROOT,
+  deleteArticle,
+  MediaNotResolvedError,
+  type Article,
+} from '../utils/articleQdn';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
+import {
+  isLoadingProfileAtom,
+  profileDataAtom,
+  profileNameAtom,
+} from '../state/global/profile';
+import {
+  MyPublicationCard,
+  type PublicationToDelete,
+} from '../components/MyPublicationCard';
+import {
+  fetchMoreMyPublications,
+  loadArticleJson,
+  markPublicationDeleted,
+  mergeNewestFirst,
+} from '../utils/myPublications';
 
 const PageHeader = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
   borderBottom: `1px solid ${theme.palette.divider}`,
   padding: theme.spacing(4, 0),
   marginBottom: theme.spacing(4),
-}));
-
-const ArticleCard = styled(Card)(({ theme }) => ({
-  height: '100%',
-  display: 'flex',
-  flexDirection: 'column',
-  position: 'relative',
-  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-  border: `1px solid ${theme.palette.divider}`,
-  '&:hover': {
-    transform: 'translateY(-4px)',
-    boxShadow:
-      theme.palette.mode === 'light'
-        ? '0 8px 16px rgba(0, 0, 0, 0.1)'
-        : '0 8px 16px rgba(0, 0, 0, 0.5)',
-    borderColor: theme.palette.primary.main,
-  },
 }));
 
 const EmptyState = styled(Box)(({ theme }) => ({
@@ -67,32 +64,34 @@ const EmptyStateIcon = styled(Box)(({ theme }) => ({
   opacity: 0.5,
 }));
 
-interface ArticleData {
-  title: string;
-  subtitle?: string;
-  content: string;
-  tags?: string[];
-  category?: number;
-  coverImage?: {
-    src: string;
-  };
-  type?: 'essay' | 'episode';
-}
-
 export const MyPublicationsPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { auth, identifierOperations, lists } = useGlobal();
-  const [selectedArticle, setSelectedArticle] = useState<any>(null);
+  const [selectedArticle, setSelectedArticle] =
+    useState<PublicationToDelete | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [resources, setResources] = useState<any[]>([]);
+  // Why the attached media can't be found: the post didn't load or decrypt
+  const [mediaProblem, setMediaProblem] = useState<'load' | 'decrypt' | null>(
+    null
+  );
+  const [resources, setResources] = useState<QortalMetadata[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const isLoadingProfile = useAtomValue(isLoadingProfileAtom);
+  const profileData = useAtomValue(profileDataAtom);
+  const profileName = useAtomValue(profileNameAtom);
+  // Group posts live under the group attached to the author's profile
+  const groupId =
+    auth?.name && profileName === auth.name ? profileData?.groupId : undefined;
 
   // Track previous values to prevent infinite re-renders
   const prevAuthNameRef = useRef<string>('');
   const prevIdentifierOperationsRef = useRef<string>('');
   const prevListsRef = useRef<string>('');
+  const prevGroupIdRef = useRef<number | undefined>(undefined);
+  // Only the latest fetch may set the list (a name switch can start two)
+  const fetchCountRef = useRef(0);
 
   // Fetch user's articles using lists.fetchResourcesResultsOnly (like example app)
   const fetchArticles = useCallback(async () => {
@@ -100,6 +99,8 @@ export const MyPublicationsPage = () => {
       setResources([]);
       return;
     }
+
+    const fetchNumber = ++fetchCountRef.current;
 
     try {
       setIsLoading(true);
@@ -114,27 +115,42 @@ export const MyPublicationsPage = () => {
         throw new Error('Failed to create article prefix');
       }
 
+      // Episodes and group posts load alongside public essays
+      const moreResourcesRequest = fetchMoreMyPublications(
+        lists,
+        identifierOperations,
+        auth.name,
+        groupId
+      );
+
       // Fetch all articles by this user
       const articleResources = await lists.fetchResourcesResultsOnly({
         identifier: articlePrefix,
         service: SERVICE_DOCUMENT,
         name: auth.name,
+        exactMatchNames: true,
         limit: 0, // Get all articles
         prefix: true,
       });
 
-      setResources(articleResources || []);
+      const moreResources = await moreResourcesRequest;
+      if (fetchNumber !== fetchCountRef.current) return;
+      setResources(mergeNewestFirst(articleResources || [], moreResources));
     } catch (error) {
       console.error('Error fetching articles:', error);
+      if (fetchNumber !== fetchCountRef.current) return;
       showError('Failed to load articles');
       setResources([]);
     } finally {
-      setIsLoading(false);
+      if (fetchNumber === fetchCountRef.current) setIsLoading(false);
     }
-  }, [auth?.name, identifierOperations, lists]);
+  }, [auth?.name, identifierOperations, lists, groupId]);
 
   // Fetch articles on mount and when user changes
   useEffect(() => {
+    // Wait for the profile, which tells which group to search
+    if (isLoadingProfile) return;
+
     const currentAuthName = auth?.name || '';
     const currentIdentifierOperations = identifierOperations ? 'present' : '';
     const currentLists = lists ? 'present' : '';
@@ -142,7 +158,8 @@ export const MyPublicationsPage = () => {
     if (
       currentAuthName === prevAuthNameRef.current &&
       currentIdentifierOperations === prevIdentifierOperationsRef.current &&
-      currentLists === prevListsRef.current
+      currentLists === prevListsRef.current &&
+      groupId === prevGroupIdRef.current
     ) {
       return;
     }
@@ -150,31 +167,62 @@ export const MyPublicationsPage = () => {
     prevAuthNameRef.current = currentAuthName;
     prevIdentifierOperationsRef.current = currentIdentifierOperations;
     prevListsRef.current = currentLists;
+    prevGroupIdRef.current = groupId;
 
     fetchArticles();
-  }, [auth?.name, identifierOperations, lists, fetchArticles]);
+  }, [
+    auth?.name,
+    identifierOperations,
+    lists,
+    fetchArticles,
+    groupId,
+    isLoadingProfile,
+  ]);
 
-  const handleDeleteConfirm = async () => {
+  const handleDeleteConfirm = async (postOnly = false) => {
     if (!selectedArticle || !lists) return;
 
-    try {
-      setDeletingId(selectedArticle.identifier);
+    const { metadata } = selectedArticle;
 
-      // Use deleteResource from lists (like example app)
-      await lists.deleteResource([
-        {
-          service: SERVICE_DOCUMENT,
-          name: auth?.name || '',
-          identifier: selectedArticle.identifier,
-        },
-      ]);
+    try {
+      setDeletingId(metadata.identifier);
+
+      // Same as the article page: also deletes attached video and audio
+      const articleData =
+        selectedArticle.data ?? (await loadArticleJson(metadata));
+      if (!articleData && !postOnly) {
+        // Without the post's details its media can't be found, so ask first
+        setMediaProblem('load');
+        return;
+      }
+      try {
+        await deleteArticle(
+          metadata,
+          articleData ?? ({} as Article),
+          lists.deleteResource,
+          { requireMedia: !postOnly }
+        );
+      } catch (error) {
+        if (!(error instanceof MediaNotResolvedError)) throw error;
+        // A group post that can't be decrypted: nothing was deleted, so ask
+        setMediaProblem('decrypt');
+        return;
+      }
 
       showSuccess('Article deleted successfully');
       setDeleteDialogOpen(false);
       setSelectedArticle(null);
+      setMediaProblem(null);
 
-      // Refetch articles
-      await fetchArticles();
+      // Core may still list it for a while, so drop it here instead of refetching
+      markPublicationDeleted(metadata);
+      setResources((prev) =>
+        prev.filter(
+          (resource) =>
+            resource.identifier !== metadata.identifier ||
+            resource.name !== metadata.name
+        )
+      );
     } catch (error: any) {
       console.error('Error deleting article:', error);
       showError(error.message || 'Failed to delete article');
@@ -184,15 +232,36 @@ export const MyPublicationsPage = () => {
   };
 
   const handleDeleteCancel = () => {
+    if (deletingId) return;
     setDeleteDialogOpen(false);
     setSelectedArticle(null);
+    setMediaProblem(null);
   };
 
-  const handleCardClick = (article: any) => {
-    navigate(`/article/${auth?.name}/${article.identifier}`, {
-      state: { from: location.pathname },
-    });
-  };
+  const handleCardClick = useCallback(
+    (article: QortalMetadata) => {
+      navigate(`/article/${article.name}/${article.identifier}`, {
+        state: { from: location.pathname },
+      });
+    },
+    [navigate, location.pathname]
+  );
+
+  const handleEdit = useCallback(
+    (article: QortalMetadata) => {
+      navigate(`/edit/${article.name}/${article.identifier}`);
+    },
+    [navigate]
+  );
+
+  const handleDeleteRequest = useCallback(
+    (publication: PublicationToDelete) => {
+      setSelectedArticle(publication);
+      setMediaProblem(null);
+      setDeleteDialogOpen(true);
+    },
+    []
+  );
 
   if (!auth?.name) {
     return (
@@ -203,154 +272,6 @@ export const MyPublicationsPage = () => {
       </Container>
     );
   }
-
-  // Fetch article data for display
-  const ArticleCardWithData = ({ article }: { article: any }) => {
-    const [localAnchorEl, setLocalAnchorEl] = useState<HTMLElement | null>(
-      null
-    );
-
-    const { resource } = usePublish(2, 'JSON', {
-      service: SERVICE_DOCUMENT,
-      name: auth?.name || '',
-      identifier: article.identifier,
-    });
-
-    const articleData = resource?.data as ArticleData | undefined;
-    const coverImageUrl = articleData?.coverImage?.src
-      ? typeof articleData.coverImage.src === 'string'
-        ? articleData.coverImage.src.startsWith('data:')
-          ? articleData.coverImage.src
-          : `data:image/webp;base64,${articleData.coverImage.src}`
-        : undefined
-      : undefined;
-
-    const timeAgo =
-      article.updated || article.created
-        ? formatDistanceToNow(article.updated || article.created, {
-            addSuffix: true,
-          })
-        : '';
-
-    const handleLocalMenuOpen = (
-      event: React.MouseEvent<HTMLButtonElement>
-    ) => {
-      event.stopPropagation();
-      event.preventDefault();
-      setLocalAnchorEl(event.currentTarget);
-    };
-
-    const handleLocalMenuClose = () => {
-      setLocalAnchorEl(null);
-    };
-
-    const handleLocalEdit = () => {
-      navigate(`/edit/${auth?.name}/${article.identifier}`);
-      handleLocalMenuClose();
-    };
-
-    const handleLocalDelete = () => {
-      setSelectedArticle(article);
-      setDeleteDialogOpen(true);
-      handleLocalMenuClose();
-    };
-
-    return (
-      <ArticleCard>
-        {coverImageUrl && (
-          <CardMedia
-            component="img"
-            height="200"
-            image={coverImageUrl}
-            alt={articleData?.title || 'Article cover'}
-            sx={{ cursor: 'pointer' }}
-            onClick={() => handleCardClick(article)}
-          />
-        )}
-        <CardContent sx={{ flexGrow: 1, position: 'relative' }}>
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 8,
-              right: 8,
-            }}
-          >
-            <IconButton size="small" onClick={handleLocalMenuOpen}>
-              <MoreVertIcon />
-            </IconButton>
-
-            {/* Menu inside the card */}
-            <Menu
-              anchorEl={localAnchorEl}
-              open={Boolean(localAnchorEl)}
-              onClose={handleLocalMenuClose}
-            >
-              <MenuItem onClick={handleLocalEdit}>
-                <EditIcon sx={{ mr: 1 }} fontSize="small" />
-                Edit
-              </MenuItem>
-              <MenuItem
-                onClick={handleLocalDelete}
-                sx={{ color: 'error.main' }}
-              >
-                <DeleteIcon sx={{ mr: 1 }} fontSize="small" />
-                Delete
-              </MenuItem>
-            </Menu>
-          </Box>
-
-          <Box
-            sx={{ cursor: 'pointer' }}
-            onClick={() => handleCardClick(article)}
-          >
-            <Typography
-              variant="h6"
-              fontWeight={600}
-              gutterBottom
-              sx={{
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                display: '-webkit-box',
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: 'vertical',
-              }}
-            >
-              {articleData?.title || 'Untitled'}
-            </Typography>
-
-            {articleData?.subtitle && (
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{
-                  mb: 2,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  display: '-webkit-box',
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: 'vertical',
-                }}
-              >
-                {articleData.subtitle}
-              </Typography>
-            )}
-
-            <Typography variant="caption" color="text.secondary">
-              {timeAgo}
-            </Typography>
-          </Box>
-
-          {articleData?.tags && articleData.tags.length > 0 && (
-            <Box sx={{ display: 'flex', gap: 0.5, mt: 2, flexWrap: 'wrap' }}>
-              {articleData.tags.slice(0, 3).map((tag, index) => (
-                <Chip key={index} label={tag} size="small" variant="outlined" />
-              ))}
-            </Box>
-          )}
-        </CardContent>
-      </ArticleCard>
-    );
-  };
 
   return (
     <>
@@ -386,7 +307,7 @@ export const MyPublicationsPage = () => {
       </PageHeader>
 
       <Container maxWidth="lg" sx={{ pb: 8 }}>
-        {isLoading ? (
+        {isLoading || isLoadingProfile ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
           </Box>
@@ -422,7 +343,12 @@ export const MyPublicationsPage = () => {
           >
             {resources.map((article) => (
               <Box key={article.identifier}>
-                <ArticleCardWithData article={article} />
+                <MyPublicationCard
+                  article={article}
+                  onOpen={handleCardClick}
+                  onEdit={handleEdit}
+                  onDelete={handleDeleteRequest}
+                />
               </Box>
             ))}
           </Box>
@@ -436,19 +362,52 @@ export const MyPublicationsPage = () => {
         maxWidth="sm"
         fullWidth
       >
-        <DialogTitle>Delete Article?</DialogTitle>
+        <DialogTitle>
+          {selectedArticle?.type === 'episode'
+            ? 'Delete Episode?'
+            : 'Delete Article?'}
+        </DialogTitle>
         <DialogContent>
           <Typography>
-            Are you sure you want to delete "{selectedArticle?.data?.title}"?
-            This action cannot be undone.
+            {selectedArticle?.title
+              ? `Are you sure you want to delete "${selectedArticle.title}"?`
+              : 'Are you sure you want to delete this post?'}{' '}
+            Any video or audio attached to it will be deleted too. This action
+            cannot be undone.
           </Typography>
+          {mediaProblem && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {mediaProblem === 'decrypt'
+                ? "We couldn't decrypt this post"
+                : "We couldn't load this post's details"}
+              , so any video or audio attached to it can't be found. You can try
+              again, or delete just the post. Its video or audio will then stay
+              published, and can't be found to delete later.
+            </Alert>
+          )}
         </DialogContent>
-        <DialogActions>
+        <DialogActions
+          sx={{
+            flexWrap: 'wrap',
+            gap: 1,
+            '& > :not(style) ~ :not(style)': { ml: 0 },
+            '& .MuiButton-root': { whiteSpace: 'nowrap' },
+          }}
+        >
           <Button onClick={handleDeleteCancel} disabled={!!deletingId}>
             Cancel
           </Button>
+          {mediaProblem && (
+            <Button
+              onClick={() => handleDeleteConfirm(true)}
+              color="error"
+              disabled={!!deletingId}
+            >
+              Delete post only
+            </Button>
+          )}
           <Button
-            onClick={handleDeleteConfirm}
+            onClick={() => handleDeleteConfirm()}
             color="error"
             variant="contained"
             disabled={!!deletingId}
@@ -456,7 +415,7 @@ export const MyPublicationsPage = () => {
               deletingId ? <CircularProgress size={16} /> : <DeleteIcon />
             }
           >
-            {deletingId ? 'Deleting...' : 'Delete'}
+            {deletingId ? 'Deleting...' : mediaProblem ? 'Try again' : 'Delete'}
           </Button>
         </DialogActions>
       </Dialog>
