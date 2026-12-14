@@ -144,6 +144,14 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
         variant="outlined"
         data-reader-no-print
         aria-hidden={!railShown}
+        onScroll={(event) => {
+          // A dataset flag rather than state, so scrolling doesn't re-render
+          const rail = event.currentTarget;
+          const scrolled = rail.scrollTop > 0 ? 'true' : 'false';
+          if (rail.dataset.scrolled !== scrolled) {
+            rail.dataset.scrolled = scrolled;
+          }
+        }}
         sx={{
           display: 'none',
           [TOC_RAIL_MEDIA]: { display: 'block' },
@@ -158,9 +166,14 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
           pr: 1,
           borderRadius: 3,
           ...fade(railShown),
+          // An edge under the header once the list has scrolled beneath it
+          '&[data-scrolled="true"] > [data-rail-header]': {
+            borderBottomColor: 'divider',
+          },
         }}
       >
         <Box
+          data-rail-header
           sx={{
             display: 'flex',
             alignItems: 'center',
@@ -173,6 +186,9 @@ export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
             pt: 1,
             pl: 1.5,
             pb: 0.5,
+            mb: 0.5,
+            borderBottom: '1px solid transparent',
+            transition: 'border-color 0.2s ease',
           }}
         >
           <Typography
