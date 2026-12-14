@@ -32,6 +32,8 @@ interface FeedState {
   seen: Set<string>;
   hasMore: boolean;
   pending: Promise<void> | null;
+  // A search failed, so the feed may be missing items and isn't reused.
+  failed: boolean;
 }
 
 // Survives page changes, so going back to a list shows the same items.
@@ -43,7 +45,11 @@ export const feedScrollKey = (listName: string) =>
 const isListable = (item: QortalMetadata) =>
   item.size !== DELETED_RESOURCE_SIZE && item.size < MAX_RESOURCE_SIZE;
 
-async function fillSource(source: SourceState, pageSize: number) {
+async function fillSource(
+  state: FeedState,
+  source: SourceState,
+  pageSize: number
+) {
   while (!source.done && source.buffer.length < pageSize) {
     let response: unknown = null;
     try {
@@ -59,7 +65,13 @@ async function fillSource(source: SourceState, pageSize: number) {
     } catch (error) {
       console.error('Failed to search publications:', error);
     }
-    if (!Array.isArray(response) || response.length === 0) {
+    if (!Array.isArray(response)) {
+      // Stop this source for now; the next visit searches again.
+      state.failed = true;
+      source.done = true;
+      break;
+    }
+    if (response.length === 0) {
       source.done = true;
       break;
     }
@@ -111,14 +123,14 @@ async function loadNextPage(
     await Promise.all(
       state.sources
         .filter((s) => !s.done && s.buffer.length < pageSize)
-        .map((s) => fillSource(s, pageSize))
+        .map((s) => fillSource(state, s, pageSize))
     );
     takeNewest(state, page, pageSize, dedupeByIdentifier);
     if (state.sources.every((s) => s.done && s.buffer.length === 0)) break;
   }
   state.items = [...state.items, ...page];
   state.hasMore = state.sources.some((s) => !s.done || s.buffer.length > 0);
-  state.expiry = Date.now() + FEED_CACHE_MS;
+  state.expiry = state.failed ? 0 : Date.now() + FEED_CACHE_MS;
 }
 
 interface UseArticleFeedOptions {
@@ -188,6 +200,7 @@ export function useArticleFeed({
         seen: new Set(),
         hasMore: false,
         pending: null,
+        failed: false,
       };
       fresh.pending = loadNextPage(fresh, pageSize, dedupeByIdentifier)
         .then(() => {
