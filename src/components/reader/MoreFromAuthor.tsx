@@ -6,7 +6,7 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { alpha, Theme } from '@mui/material/styles';
 import { useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
@@ -41,6 +41,11 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
   const cover = useArticleCover(item.name, item.identifier, cardRef);
   const title = item.metadata?.title?.trim() || 'Untitled';
   const subtitle = item.metadata?.description?.trim();
+  // Over a cover, text.secondary can fall below 4.5:1, so the quiet text
+  // uses a softened text.primary instead
+  const quietColor = cover
+    ? (theme: Theme) => alpha(theme.palette.text.primary, 0.75)
+    : 'text.secondary';
 
   return (
     <Card
@@ -53,23 +58,23 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
           aria-hidden
           sx={({ palette }) => {
             const paper = palette.background.paper;
-            const isDark = palette.mode === 'dark';
+            const wash = palette.mode === 'dark' ? 0.85 : 0.9;
             return {
               position: 'absolute',
               inset: 0,
               overflow: 'hidden',
               pointerEvents: 'none',
-              // The cover, dimmed under a wash of the card colour that is
-              // strongest at the top, where the text sits, so it reads in either
-              // theme
+              // The cover as soft colour under a wash of the card colour. The
+              // wash stays strong wherever there is text and eases only in the
+              // bottom padding
               '&::after': {
                 content: '""',
                 position: 'absolute',
                 inset: 0,
-                background: `linear-gradient(180deg, ${alpha(paper, 0.92)} 0%, ${alpha(
+                background: `linear-gradient(180deg, ${alpha(paper, wash)} 0%, ${alpha(
                   paper,
-                  0.8
-                )} 50%, ${alpha(paper, isDark ? 0.55 : 0.6)} 100%)`,
+                  wash - 0.03
+                )} calc(100% - 16px), ${alpha(paper, wash - 0.2)} 100%)`,
               },
               '@keyframes moreFromCoverIn': {
                 from: { opacity: 0 },
@@ -89,9 +94,9 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              filter: 'blur(2px) saturate(1.1)',
+              filter: 'blur(8px) saturate(1.2)',
               // Hides the blurred edge
-              transform: 'scale(1.08)',
+              transform: 'scale(1.15)',
             }}
           />
         </Box>
@@ -113,7 +118,7 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
           gap: 0.75,
         }}
       >
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" sx={{ color: quietColor }}>
           {item.type === 'episode' ? 'Episode' : 'Essay'} ·{' '}
           {formatDistanceToNow(item.created, { addSuffix: true })}
         </Typography>
@@ -127,8 +132,7 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
         {subtitle && (
           <Typography
             variant="body2"
-            color="text.secondary"
-            sx={{ lineHeight: 1.5, ...clampLines(3) }}
+            sx={{ color: quietColor, lineHeight: 1.5, ...clampLines(3) }}
           >
             {subtitle}
           </Typography>
