@@ -29,13 +29,26 @@ export const HomeCard = styled(Card)(({ theme }) => ({
     transform: 'scale(1.2)',
   },
   '&:hover .home-card-window': {
-    transform: 'scale(1.05)',
+    transform: 'scale(1.08)',
+  },
+  '&:hover .home-card-shade': {
+    opacity: 0.55,
+  },
+  '&:hover .home-card-panel': {
+    boxShadow:
+      theme.palette.mode === 'light'
+        ? '0 -6px 22px rgba(0, 0, 0, 0.14)'
+        : '0 -6px 22px rgba(0, 0, 0, 0.6)',
+  },
+  '&:hover .home-card-title': {
+    color: theme.palette.primary.main,
   },
   '@media (prefers-reduced-motion: reduce)': {
     transition: 'none',
     '&:hover': { transform: 'none' },
     '&:hover .home-card-cover': { transform: 'scale(1.15)' },
     '&:hover .home-card-window': { transform: 'none' },
+    '&:hover .home-card-shade': { opacity: 1 },
   },
 }));
 
@@ -95,62 +108,64 @@ export const CoverBackdrop = ({ src }: { src: string }) => {
   );
 };
 
-/** A steady hue per text, for covers that have no picture */
-const textHue = (text: string) => {
-  let hash = 0;
-  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) | 0;
-  return Math.abs(hash) % 360;
-};
-
 const WindowImage = styled('img')({
   position: 'absolute',
   inset: 0,
   width: '100%',
   height: '100%',
   objectFit: 'cover',
-  transition: 'opacity 0.4s ease, transform 0.6s ease',
+  transition:
+    'opacity 0.4s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1)',
   '@media (prefers-reduced-motion: reduce)': {
     transition: 'none',
   },
 });
 
 /**
- * The cover at the top of a card, as on the publication's own page: sharp,
- * cropped to fill. Without a picture, a soft colour of its own. `soft`
- * blurs a small stand-in (a 96px thumb) until the real cover arrives.
- * Decorative, so hidden from assistive technology; `children` sit on it,
- * such as a rank.
+ * The cover at the top of a card, as the publication's own page shows it:
+ * the picture under a dark shade (lighter on hover), or the page's purple
+ * gradient without one. `soft` blurs a small stand-in (a 96px thumb) until
+ * the real cover arrives. Decorative, so hidden from assistive technology;
+ * `children` sit on it, such as a rank.
  */
 export const CoverWindow = ({
   src,
   soft = false,
-  seed,
   children,
 }: {
   src?: string | null;
   soft?: boolean;
-  /** Picks the colour shown without a picture, e.g. the title */
-  seed: string;
   children?: ReactNode;
 }) => {
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const shows = !!src && failedSrc !== src;
-  const hue = textHue(seed);
 
   return (
     <Box
-      sx={({ palette }) => {
-        const light = palette.mode === 'dark' ? 30 : 74;
-        return {
-          position: 'relative',
-          height: COVER_WINDOW_HEIGHT,
-          flexShrink: 0,
-          overflow: 'hidden',
-          background: `linear-gradient(135deg, hsl(${hue} 45% ${light}%) 0%, hsl(${(hue + 40) % 360} 50% ${light - 10}%) 100%)`,
-        };
-      }}
+      sx={({ palette }) => ({
+        position: 'relative',
+        height: COVER_WINDOW_HEIGHT,
+        flexShrink: 0,
+        overflow: 'hidden',
+        // As the publication's page without a cover
+        background:
+          palette.mode === 'light'
+            ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+            : 'linear-gradient(135deg, #4c5fd7 0%, #5a3a7e 100%)',
+      })}
     >
+      {!shows && (
+        <Box
+          aria-hidden
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            background:
+              'radial-gradient(circle at 30% 50%, rgba(255, 255, 255, 0.14) 0%, transparent 60%)',
+          }}
+        />
+      )}
       {shows && (
         <WindowImage
           aria-hidden
@@ -167,17 +182,21 @@ export const CoverWindow = ({
           }}
         />
       )}
-      {/* A light shade at the top, so a rank or a corner button reads on any picture */}
-      <Box
-        aria-hidden
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          background:
-            'linear-gradient(180deg, rgba(0,0,0,0.32) 0%, rgba(0,0,0,0) 45%)',
-          pointerEvents: 'none',
-        }}
-      />
+      {/* The shade, as on the publication's page, a little lighter on hover */}
+      {shows && (
+        <Box
+          aria-hidden
+          className="home-card-shade"
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            background:
+              'linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.4) 100%)',
+            transition: 'opacity 0.4s ease',
+            pointerEvents: 'none',
+          }}
+        />
+      )}
       {children}
     </Box>
   );
