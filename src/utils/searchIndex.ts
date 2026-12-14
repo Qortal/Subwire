@@ -119,6 +119,19 @@ const hubRequest = (params: Record<string, unknown>): Promise<unknown> =>
     qortalRequest as unknown as (p: Record<string, unknown>) => Promise<unknown>
   )(params);
 
+/**
+ * Hub and GO may resolve with `{ error }` instead of rejecting. Anything that
+ * isn't an array is a failure, never "no results".
+ */
+export function expectArray(data: unknown, what: string): unknown[] {
+  if (Array.isArray(data)) return data;
+  const message =
+    data && typeof data === 'object' && 'error' in data
+      ? String((data as { error: unknown }).error)
+      : '';
+  throw new Error(message || `${what} failed`);
+}
+
 export function isAbortError(e: unknown): boolean {
   return (
     !!e &&
@@ -167,8 +180,7 @@ export async function searchCoreResources(
       { signal }
     );
     if (!res.ok) throw new Error(`Search failed (${res.status})`);
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
+    return expectArray(await res.json(), 'Search') as CoreResource[];
   } catch (e) {
     if (isAbortError(e) || signal?.aborted) throw abortError();
     const data = await hubRequest({
@@ -176,7 +188,7 @@ export async function searchCoreResources(
       ...params,
     });
     throwIfAborted(signal);
-    return Array.isArray(data) ? (data as CoreResource[]) : [];
+    return expectArray(data, 'Search') as CoreResource[];
   }
 }
 
@@ -478,7 +490,7 @@ export function ensureIndex(
       const fresh = await fetchIndex(prefixes);
       lastFailureAt = 0;
       setIndexState({ snapshot: fresh, error: null, loading: false });
-      persist(fresh);
+      if (fresh.rows.length) persist(fresh);
       return fresh;
     } catch (e) {
       lastFailureAt = Date.now();

@@ -5,6 +5,7 @@
 import {
   AuthorStats,
   SearchIndexSnapshot,
+  expectArray,
   isAbortError,
   searchCoreResources,
   throwIfAborted,
@@ -78,7 +79,7 @@ async function fetchNames(
       offset,
     });
     throwIfAborted(signal);
-    return parseNameResults(data);
+    return parseNameResults(expectArray(data, 'Name search'));
   }
 }
 
