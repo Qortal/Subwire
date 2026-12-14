@@ -139,9 +139,26 @@ export function tipDescription(input: {
   ].join(',');
 }
 
-function marker(description: string, key: string): string {
-  const match = description.match(new RegExp(`(?:^|,)~${key}([^~]*)~(?=,|$)`));
-  return match ? match[1].trim() : '';
+/**
+ * The whole description in one anchored pattern. Values may contain `~`:
+ * hashed parts of identifiers map `/` to `~` (every group essay's identifier
+ * has one, e.g. 7l1NGsWiY0SgPb-ZEFaGQ-EfaNLn-ZEFaGQ.1fVJp~z-…-v1), and so may
+ * names. The article never contains a comma, so it ends at the first `~,~to`.
+ */
+const DESCRIPTION =
+  /^~sig([1-9A-HJ-NP-Za-km-z]+)~,~p(.+?)~,~to(.+)~,~a(\d+(?:\.\d{1,8})?)~$/;
+
+/** The fields a tip record's description holds, or null when it isn't one. */
+export function parseTipDescription(description: string): {
+  signature: string;
+  article: string;
+  author: string;
+  amountText: string;
+} | null {
+  const match = description.trim().match(DESCRIPTION);
+  if (!match) return null;
+  const [, signature, article, author, amountText] = match;
+  return { signature, article, author: author.trim(), amountText };
 }
 
 /** A search row as a tip record, or null when it isn't a whole one. */
@@ -157,10 +174,9 @@ export function parseTipRow(row: TipRow, prefix: string): TipRecord | null {
   ) {
     return null;
   }
-  const signature = marker(description, 'sig');
-  const article = marker(description, 'p');
-  const author = marker(description, 'to');
-  const amountText = marker(description, 'a');
+  const fields = parseTipDescription(description);
+  if (!fields) return null;
+  const { signature, article, author, amountText } = fields;
   if (!SIGNATURE.test(signature) || !article || !author) return null;
   if (!AMOUNT.test(amountText)) return null;
   const amount = Number(amountText);
