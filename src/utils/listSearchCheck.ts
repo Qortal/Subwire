@@ -1,9 +1,31 @@
+import { SLOW_LOAD_MS } from '../hooks/useSlowLoad';
+
 declare const qortalRequest: (
   params: Record<string, unknown>
 ) => Promise<unknown>;
 
 // qapp-core's default size limit for list items (useResources).
 const LIST_MAX_RESOURCE_SIZE = 5242880;
+
+// A check search that takes longer than this counts as failed, so the list
+// never waits on the check for good. Shorter than the slow-load notice.
+const CHECK_TIMEOUT_MS = Math.min(10000, SLOW_LOAD_MS);
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Search timed out')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
 
 interface SearchSource {
   service?: string;
@@ -15,7 +37,8 @@ interface SearchSource {
  * qapp-core's resource lists treat a failed search the same as an empty one.
  * Run a small search for each source again: if any of them fails, or finds
  * something the list didn't show, the empty list was a failure, not "no
- * results". Returns true when the list should offer a Retry.
+ * results". A search that doesn't answer in time also counts as failed.
+ * Returns true when the list should offer a Retry.
  */
 export async function didListSearchFail(
   sources: Array<SearchSource | undefined | null>
@@ -28,14 +51,17 @@ export async function didListSearchFail(
 
   const results = await Promise.allSettled(
     usable.map((source) =>
-      qortalRequest({
-        action: 'SEARCH_QDN_RESOURCES',
-        mode: 'ALL',
-        ...source,
-        limit: 5,
-        reverse: true,
-        excludeBlocked: true,
-      })
+      withTimeout(
+        qortalRequest({
+          action: 'SEARCH_QDN_RESOURCES',
+          mode: 'ALL',
+          ...source,
+          limit: 5,
+          reverse: true,
+          excludeBlocked: true,
+        }),
+        CHECK_TIMEOUT_MS
+      )
     )
   );
 
