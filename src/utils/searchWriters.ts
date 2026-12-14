@@ -328,16 +328,22 @@ export function topAuthors(
     .slice(0, count);
 }
 
+/** A writer in the most-liked order, with the key their likes are under. */
+export interface RankedAuthor {
+  /** The folded name: the key of the index's writers and of their likes. */
+  key: string;
+  author: AuthorStats;
+}
+
 /**
- * The most liked SubWire authors: by the likes their publications got from
- * other readers (see likesByWriter), then by post count and latest post.
- * Without likes (their search failed), the most active.
+ * Every SubWire author, the most liked first: by the likes their publications
+ * got from other readers (see likesByWriter), then by post count and latest
+ * post. Without likes (their search failed), the most active first.
  */
-export function popularAuthors(
+export function rankedAuthors(
   snap: SearchIndexSnapshot | null,
-  likes: Map<string, WriterLikes> | null,
-  count: number
-): AuthorStats[] {
+  likes: Map<string, WriterLikes> | null
+): RankedAuthor[] {
   if (!snap) return [];
   const liked = (key: string) => likes?.get(key)?.likes ?? 0;
   return [...snap.authors]
@@ -345,8 +351,18 @@ export function popularAuthors(
       ([keyA, a], [keyB, b]) =>
         liked(keyB) - liked(keyA) || posts(b) - posts(a) || b.latest - a.latest
     )
+    .map(([key, author]) => ({ key, author }));
+}
+
+/** The first `count` of rankedAuthors. */
+export function popularAuthors(
+  snap: SearchIndexSnapshot | null,
+  likes: Map<string, WriterLikes> | null,
+  count: number
+): AuthorStats[] {
+  return rankedAuthors(snap, likes)
     .slice(0, count)
-    .map(([, author]) => author);
+    .map(({ author }) => author);
 }
 
 const plural = (n: number, one: string, many: string) =>
