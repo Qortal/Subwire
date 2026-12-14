@@ -16,6 +16,7 @@ import { useCardMediaSize } from '../hooks/useCardMediaSize';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
+import { ArticleCardMeta } from './ArticleCardMeta';
 import { stripInlineMarkdown } from '../utils/cardMeta';
 
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -280,6 +281,10 @@ export const ArticleCard = ({
   const displayTitle =
     displayData.title || (isEncrypted ? 'Subscription Content' : 'Untitled');
   const displaySubtitle = stripInlineMarkdown(displayData.subtitle);
+  const cardType = isPreview
+    ? undefined
+    : (displayData.type ??
+      (displayData.content ? (hasVideo ? 'episode' : 'essay') : undefined));
 
   // Format the timestamp - add safety check
   const timeAgo =
@@ -520,16 +525,17 @@ export const ArticleCard = ({
             >
               {qortalMetadata.name}
             </Typography>
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{
-                display: 'block',
-                fontSize: '0.75rem',
-              }}
-            >
-              {timeAgo}
-            </Typography>
+            <ArticleCardMeta
+              name={qortalMetadata.name}
+              identifier={qortalMetadata.identifier}
+              created={qortalMetadata.created}
+              updated={qortalMetadata.updated}
+              timeAgo={timeAgo}
+              type={cardType}
+              content={decryptedContent?.content ?? data.content}
+              media={displayData.media}
+              reserveRight={hasVideo || hasAudio}
+            />
           </Box>
         </AuthorSection>
       </ContentContainer>
