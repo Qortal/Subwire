@@ -59,6 +59,7 @@ import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 import { deleteDraft, generateDraftId } from '../utils/draftStorage';
 import { renderArticleHtml } from '../utils/renderArticleHtml';
+import { handleArticleLinkClick } from '../utils/articleLinkClick';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 
 const EditorContainer = styled(Box)(({ theme }) => ({
@@ -1417,6 +1418,7 @@ export const EditArticlePage = () => {
 
                   {content && (
                     <div
+                      onClick={handleArticleLinkClick}
                       dangerouslySetInnerHTML={{
                         __html: (() => {
                           // First restore subwire-image:// references with actual base64 data for preview
