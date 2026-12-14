@@ -34,7 +34,6 @@ import {
   qortUnits,
   readBodyTip,
   subjectFromRows,
-  subjectIdentifier,
   threadKey,
   tipAmountText,
   tipsAgree,
@@ -52,11 +51,11 @@ import {
   flattenNodes,
   markPending,
   peekThreadRows,
-  pendingEntry,
   prepareComment,
   prepareSubjectRecord,
   readCommentBodyIfThere,
   sendResourcesReportingFailures,
+  sentRows,
   type PreparedComment,
   type PreparedPublish,
   type Resource,
@@ -798,7 +797,9 @@ export async function loadCommentTips(
   hash: HashFn | null
 ): Promise<CommentTip[]> {
   const S = await articleThreadKey(article, author);
-  const rows = await fetchThreadRows(S);
+  // Your own comment counts here once Hub has published it: one still
+  // sending, or brought back by a reload before Hub answered, may never be.
+  const rows = sentRows(S, await fetchThreadRows(S));
   const tree = buildTree(rows, S, { owner: author });
   const nodes = flattenNodes(tree.comments).filter(
     (node) => node.tip && !node.deleted
@@ -1319,22 +1320,14 @@ export function settleOwnTips(
 
 /**
  * Whether a thread's rows hold a valid subject record (anyone's). One this
- * page is still sending doesn't count: Hub may yet refuse it.
+ * page is still sending doesn't count, nor one a reload brought back before
+ * Hub answered: Hub may yet refuse it, or may have.
  */
 async function listsSubjectRecord(
   S: string,
   rows: Tqc1Row[]
 ): Promise<boolean> {
-  const sending = pendingEntry(S, subjectIdentifier(S));
-  const listed =
-    sending?.state === 'sending'
-      ? rows.filter(
-          (row) =>
-            row.identifier !== sending.row.identifier ||
-            lowerName(row.name) !== lowerName(sending.row.name)
-        )
-      : rows;
-  return !!(await subjectFromRows(listed, S));
+  return !!(await subjectFromRows(sentRows(S, rows), S));
 }
 
 /**
@@ -1480,7 +1473,9 @@ async function markWhatIsOut(tip: OwnTip): Promise<OwnTip> {
       const S = await articleThreadKey(tip.article, tip.author);
       const identifier = commentIdentifier(S, '0', pending.C);
       const rows = await fetchThreadRows(S, { fresh: true });
-      const out = rows.some((row) => {
+      // Its own pending copy proves nothing: a reload may have left it there
+      // before Hub answered.
+      const out = sentRows(S, rows).some((row) => {
         if (row.identifier !== identifier) return false;
         if (lowerName(row.name) !== lowerName(tip.name)) return false;
         const meta = parseDescription(row.metadata?.description);

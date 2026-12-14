@@ -205,8 +205,11 @@ export function useCommentThread({
       } catch (error) {
         prepared.rows.forEach((row, i) => {
           const before = previous[i];
-          if (before) addPending(prepared.S, before.row, before.state);
-          else dropPending(prepared.S, row.identifier);
+          if (before) {
+            addPending(prepared.S, before.row, before.state, before.unsure);
+          } else {
+            dropPending(prepared.S, row.identifier);
+          }
         });
         if (!wasDeclined(error)) {
           console.error(failMessage, error);
