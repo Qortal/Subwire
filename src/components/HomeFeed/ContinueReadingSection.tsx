@@ -136,9 +136,19 @@ const ReadingCard = ({ entry, onOpen, onRemove }: ReadingCardProps) => {
 };
 
 interface UndoState {
-  message: string;
+  /** Changes with each action, so the snackbar and its timer start over */
+  id: number;
+  /** How many cards were removed one by one; 0 after Clear */
+  removed: number;
+  /** The list before the first action in this run, so Undo restores all */
   previous: RecentlyReadEntry[];
 }
+
+const undoMessage = ({ removed }: UndoState) => {
+  if (removed === 0) return 'Continue reading cleared';
+  if (removed === 1) return 'Removed from Continue reading';
+  return `${removed} removed from Continue reading`;
+};
 
 export const ContinueReadingSection = () => {
   const navigate = useNavigate();
@@ -146,7 +156,19 @@ export const ContinueReadingSection = () => {
   const [entries, setEntries] = useState<RecentlyReadEntry[]>(() =>
     loadRecentlyRead()
   );
+  // Kept while the snackbar closes, so its text doesn't change mid-animation
   const [undo, setUndo] = useState<UndoState | null>(null);
+  const [undoOpen, setUndoOpen] = useState(false);
+
+  const startUndo = (removedOne: boolean) => {
+    const run = undoOpen ? undo : null;
+    setUndo({
+      id: (undo?.id ?? 0) + 1,
+      removed: removedOne ? (run && run.removed > 0 ? run.removed + 1 : 1) : 0,
+      previous: run?.previous ?? entries,
+    });
+    setUndoOpen(true);
+  };
 
   const handleOpen = (entry: RecentlyReadEntry) => {
     navigate(`/publication/${entry.name}/${entry.identifier}`, {
@@ -155,28 +177,28 @@ export const ContinueReadingSection = () => {
   };
 
   const handleRemove = (entry: RecentlyReadEntry) => {
-    setUndo({ message: 'Removed from Continue reading', previous: entries });
+    startUndo(true);
     removeRecentlyRead(entry.name, entry.identifier);
     setEntries(loadRecentlyRead());
     focusFirstCardIfLost(gridRef);
   };
 
   const handleClear = () => {
-    setUndo({ message: 'Continue reading cleared', previous: entries });
+    startUndo(false);
     clearRecentlyRead();
     setEntries([]);
   };
 
   const handleUndo = () => {
-    if (!undo) return;
+    if (!undo || !undoOpen) return;
     restoreRecentlyRead(undo.previous);
     setEntries(loadRecentlyRead());
-    setUndo(null);
+    setUndoOpen(false);
   };
 
   const handleSnackbarClose = (_: unknown, reason?: string) => {
     if (reason === 'clickaway') return;
-    setUndo(null);
+    setUndoOpen(false);
   };
 
   return (
@@ -224,10 +246,11 @@ export const ContinueReadingSection = () => {
         </HomeSection>
       )}
       <Snackbar
-        open={!!undo}
+        key={undo?.id}
+        open={undoOpen}
         autoHideDuration={6000}
         onClose={handleSnackbarClose}
-        message={undo?.message}
+        message={undo ? undoMessage(undo) : undefined}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
         action={
           <>
@@ -238,7 +261,7 @@ export const ContinueReadingSection = () => {
               size="small"
               color="inherit"
               aria-label="Dismiss"
-              onClick={() => setUndo(null)}
+              onClick={() => setUndoOpen(false)}
             >
               <CloseIcon fontSize="small" />
             </IconButton>
