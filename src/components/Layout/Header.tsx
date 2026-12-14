@@ -26,6 +26,7 @@ import {
 import { useGlobal, showError, showSuccess, useAuth } from 'qapp-core';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { preferredNamesMapAtom } from '../../state/global/profile';
+import { avatarUrl } from '../../utils/avatarUrl';
 import {
   hubSupportsNotificationPermissionAtom,
   notificationPermissionAtom,
@@ -452,11 +453,7 @@ export const Header = () => {
               </Tooltip>
               <ProfileButton onClick={handleMenuOpen}>
                 <Avatar
-                  src={
-                    auth?.name
-                      ? `/arbitrary/THUMBNAIL/${auth.name}/qortal_avatar?async=true`
-                      : undefined
-                  }
+                  src={auth?.name ? avatarUrl(auth.name) : undefined}
                   alt={auth?.name ? `${auth.name} avatar` : undefined}
                   sx={{ width: { xs: 28, sm: 32 }, height: { xs: 28, sm: 32 } }}
                 >

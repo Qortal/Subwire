@@ -17,6 +17,7 @@ import { useGlobal, showError, showSuccess, useAuth } from 'qapp-core';
 import { useNavigate } from 'react-router-dom';
 import { useAtom, useSetAtom } from 'jotai';
 import { preferredNamesMapAtom } from '../state/global/profile';
+import { avatarUrl } from '../utils/avatarUrl';
 import {
   userNamesAtom,
   isLoadingUserNamesAtom,
@@ -294,7 +295,7 @@ export function NameSwitcher() {
       <NameSwitcherButton onClick={handleMenuClick} disabled={isSwitching}>
         <NameInfo>
           <Avatar
-            src={`/arbitrary/THUMBNAIL/${currentName}/qortal_avatar?async=true`}
+            src={avatarUrl(currentName)}
             alt={`${currentName} avatar`}
             sx={{ width: 32, height: 32 }}
           >

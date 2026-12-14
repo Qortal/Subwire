@@ -11,7 +11,6 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Button,
-  Avatar,
   CircularProgress,
 } from '@mui/material';
 import { Search as SearchIcon } from '@mui/icons-material';
@@ -37,6 +36,8 @@ import {
 import { ArticleCard } from '../components/ArticleCard';
 import { LoaderState, LoaderItem } from '../components/LoaderState';
 import { useFetchProfile } from '../hooks/useFetchProfile';
+import { avatarUrl } from '../utils/avatarUrl';
+import { LazyAvatar } from '../components/LazyAvatar';
 import {
   ENTITY_ROOT,
   ENTITY_ARTICLE,
@@ -189,16 +190,12 @@ const UserResultCard = memo(function UserResultCard({
   return (
     <UserResultItem onClick={onClick}>
       <UserInfo>
-        <Avatar
-          src={
-            profile?.avatar
-              ? `/arbitrary/THUMBNAIL/${userName}/qortal_avatar?apiVersion=2`
-              : undefined
-          }
+        <LazyAvatar
+          src={profile?.avatar ? avatarUrl(userName) : undefined}
           sx={{ width: 48, height: 48 }}
         >
           {userName[0].toUpperCase()}
-        </Avatar>
+        </LazyAvatar>
         <Box>
           <Typography variant="body1" fontWeight={700}>
             {userName}
