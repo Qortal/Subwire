@@ -34,6 +34,7 @@ import {
   qortUnits,
   readBodyTip,
   subjectFromRows,
+  subjectIdentifier,
   threadKey,
   tipAmountText,
   tipsAgree,
@@ -51,6 +52,7 @@ import {
   flattenNodes,
   markPending,
   peekThreadRows,
+  pendingEntry,
   prepareComment,
   prepareSubjectRecord,
   readCommentBodyIfThere,
@@ -1316,6 +1318,26 @@ export function settleOwnTips(
 }
 
 /**
+ * Whether a thread's rows hold a valid subject record (anyone's). One this
+ * page is still sending doesn't count: Hub may yet refuse it.
+ */
+async function listsSubjectRecord(
+  S: string,
+  rows: Tqc1Row[]
+): Promise<boolean> {
+  const sending = pendingEntry(S, subjectIdentifier(S));
+  const listed =
+    sending?.state === 'sending'
+      ? rows.filter(
+          (row) =>
+            row.identifier !== sending.row.identifier ||
+            lowerName(row.name) !== lowerName(sending.row.name)
+        )
+      : rows;
+  return !!(await subjectFromRows(listed, S));
+}
+
+/**
  * Own tips waiting only to send their thread's subject record no longer
  * offer it once the thread's last search lists one, whoever published it.
  */
@@ -1327,7 +1349,7 @@ export async function settleTipSubjects(article: string, author: string) {
   if (!waiting(ownTips.get(article))) return;
   const S = await articleThreadKey(article, author);
   const rows = peekThreadRows(S);
-  if (!rows || !(await subjectFromRows(rows, S))) return;
+  if (!rows || !(await listsSubjectRecord(S, rows))) return;
   const list = ownTips.get(article);
   if (!list || !waiting(list)) return;
   setOwnTips(
@@ -1473,7 +1495,7 @@ async function markWhatIsOut(tip: OwnTip): Promise<OwnTip> {
     try {
       const S = await articleThreadKey(tip.article, tip.author);
       const rows = await fetchThreadRows(S, { fresh: true });
-      if (await subjectFromRows(rows, S)) {
+      if (await listsSubjectRecord(S, rows)) {
         const tipComment = { ...tip.tipComment };
         delete tipComment.subjectPending;
         next = { ...next, tipComment };
