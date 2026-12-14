@@ -47,6 +47,8 @@ const POPPER_MODIFIERS = [
 
 interface PreviewHandle {
   close: () => void;
+  /** Opened by a click, a tap or the keyboard: a passing mouse leaves it be. */
+  isSticky: () => boolean;
 }
 
 // One preview at a time, across every card on the page.
@@ -331,6 +333,11 @@ export function EngagementPreview({
       close: () => {
         window.clearTimeout(openTimer.current);
         window.clearTimeout(closeTimer.current);
+        // Focus in the preview would fall to the page when it goes: it goes
+        // back to the count instead.
+        if (paperRef.current?.contains(document.activeElement)) {
+          triggerRef.current?.focus({ preventScroll: true });
+        }
         modeRef.current = null;
         setMode(null);
         if (openPreview === self) {
@@ -338,6 +345,7 @@ export function EngagementPreview({
           lastClosedAt = Date.now();
         }
       },
+      isSticky: () => modeRef.current !== null && modeRef.current !== 'hover',
     };
     handle.current = self;
   }
@@ -360,17 +368,21 @@ export function EngagementPreview({
   };
 
   const closeAndFocusTrigger = () => {
-    close();
     triggerRef.current?.focus();
+    close();
   };
 
   // Hover: open after a short delay, close a moment after the pointer has
-  // left both the count and its preview.
+  // left both the count and its preview. One hover preview gives way to the
+  // next at once; one opened by a click, a tap or the keyboard only when
+  // another count is hovered as long as usual, not when the mouse passes.
   const startHover = () => {
     window.clearTimeout(closeTimer.current);
     if (modeRef.current) return;
     window.clearTimeout(openTimer.current);
-    const soon = !!openPreview || Date.now() - lastClosedAt < SKIP_DELAY_MS;
+    const soon = openPreview
+      ? !openPreview.isSticky()
+      : Date.now() - lastClosedAt < SKIP_DELAY_MS;
     openTimer.current = window.setTimeout(
       () => open('hover'),
       soon ? 0 : OPEN_DELAY_MS
