@@ -634,7 +634,10 @@ export const ArticlePage = () => {
   ]);
 
   const handleBack = () => {
-    if (location.state?.from) {
+    // Opened from a list in this session: pop back so the list keeps its place
+    if (location.state?.from && window.history.state?.idx > 0) {
+      navigate(-1);
+    } else if (location.state?.from) {
       navigate(location.state.from);
     } else {
       navigate(`/author/${name}`);
