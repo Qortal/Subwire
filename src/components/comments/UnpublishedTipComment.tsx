@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { alpha, useTheme } from '@mui/material/styles';
-import { Avatar, Box, Button, Typography } from '@mui/material';
+import {
+  Avatar,
+  Box,
+  Button,
+  CircularProgress,
+  Typography,
+} from '@mui/material';
 import { showError, showSuccess, useGlobal } from 'qapp-core';
 import {
   retryTipRecord,
@@ -8,6 +14,7 @@ import {
   tipRecordErrorMessage,
   type OwnTip,
 } from '../../utils/tipQdn';
+import { focusComment } from '../../utils/scrollToComments';
 import { CommentText } from './CommentText';
 import { TipBadge } from './TipBadge';
 
@@ -37,6 +44,8 @@ export function UnpublishedTipComment({
     try {
       await retryTipRecord(tip, tipHashFn(identifierOperations));
       showSuccess('Your comment is published with your tip.');
+      // This row goes: focus follows the comment into the thread.
+      focusComment(comment.C);
     } catch (error) {
       showError(tipRecordErrorMessage(error));
     } finally {
@@ -85,39 +94,39 @@ export function UnpublishedTipComment({
             {tip.name}
           </Typography>
           <TipBadge amount={tip.amount} state="own" />
-          {sending && (
-            <Typography variant="caption" color="text.secondary">
-              Sending…
-            </Typography>
-          )}
         </Box>
       </Box>
       <Box sx={{ pl: { xs: 0, sm: 5 }, mt: 0.75 }}>
         <CommentText text={comment.text} author={tip.name} />
-        {!sending && (
-          <Box
-            role="status"
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 1,
-              mt: 1,
-            }}
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 1,
+            mt: 1,
+          }}
+        >
+          <Typography role="status" variant="body2" color="text.secondary">
+            {sending
+              ? 'Publishing your comment…'
+              : "Your tip was sent. Your comment isn't published yet."}
+          </Typography>
+          {/* Kept while it publishes, so keyboard focus stays on it. */}
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={publish}
+            // Not disabled: a disabled button would drop keyboard focus.
+            aria-disabled={sending}
+            startIcon={
+              sending ? <CircularProgress size={14} color="inherit" /> : null
+            }
+            sx={{ textTransform: 'none' }}
           >
-            <Typography variant="body2" color="text.secondary">
-              Your tip was sent. Your comment isn&apos;t published yet.
-            </Typography>
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={publish}
-              sx={{ textTransform: 'none' }}
-            >
-              Publish
-            </Button>
-          </Box>
-        )}
+            {sending ? 'Publishing…' : 'Publish'}
+          </Button>
+        </Box>
       </Box>
     </Box>
   );

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import {
   AvatarGroup,
@@ -83,6 +83,9 @@ export const TipSupporters = ({
   );
   const [open, setOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
+  // What the retry under way publishes, so its label holds while it runs.
+  const [retryingComment, setRetryingComment] = useState(false);
+  const summaryRef = useRef<HTMLButtonElement>(null);
   // Closed by "View comment": focus moves to the comment instead.
   const [viewing, setViewing] = useState(false);
   const titleId = useId();
@@ -91,21 +94,29 @@ export const TipSupporters = ({
 
   const totalText = `${formatQort(total)} QORT`;
   const summary = `${totalText} tipped by ${supporterLabel(tippers.length)}`;
-  const canRetry = unrecorded.length > 0 && !recording;
-  const commentWaiting = unrecorded.some(
-    (tip) => tip.tipComment && !tip.tipComment.published
-  );
+  // Kept while its retry runs (the tips are then "recording"), so the
+  // button keeps focus and shows its spinner.
+  const canRetry = (unrecorded.length > 0 && !recording) || isRetrying;
+  const commentWaiting = isRetrying
+    ? retryingComment
+    : unrecorded.some((tip) => tip.tipComment && !tip.tipComment.published);
 
   const handleRetry = async () => {
     if (!identifierOperations || isRetrying) return;
+    const waiting = unrecorded.filter(
+      (tip) => tip.tipComment && !tip.tipComment.published
+    );
+    setRetryingComment(waiting.length > 0);
     setIsRetrying(true);
+    let done = false;
     try {
       const hash = tipHashFn(identifierOperations);
       for (const tip of unrecorded) {
         await retryTipRecord(tip, hash);
       }
+      done = true;
       showSuccess(
-        commentWaiting
+        waiting.length
           ? 'Your comment is published with your tip.'
           : 'Thanks! Your tip now shows on this article.'
       );
@@ -114,13 +125,20 @@ export const TipSupporters = ({
     } finally {
       setIsRetrying(false);
     }
+    // The button goes once it is done: focus moves on, not to the page.
+    if (done && !open) {
+      const C = waiting[0]?.tipComment?.C;
+      if (C) focusComment(C);
+      else summaryRef.current?.focus();
+    }
   };
 
   const retryButton = canRetry ? (
     <Button
       size="small"
       onClick={handleRetry}
-      disabled={isRetrying}
+      // Not disabled: a disabled button would drop keyboard focus.
+      aria-disabled={isRetrying}
       startIcon={
         isRetrying ? <CircularProgress size={14} color="inherit" /> : null
       }
@@ -141,6 +159,7 @@ export const TipSupporters = ({
       }}
     >
       <ButtonBase
+        ref={summaryRef}
         onClick={() => {
           setViewing(false);
           setOpen(true);
