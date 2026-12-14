@@ -37,6 +37,7 @@ import {
   toSubwireMarkdown,
 } from './markdown';
 import type { ImageStore } from './imageStore';
+import { cleanPastedHtml } from './pasteHtml';
 import { EditorToolbar } from './EditorToolbar';
 import { LinkDialog } from './LinkDialog';
 import { editorContentStyles } from './editorStyles';
@@ -91,19 +92,6 @@ function dataUrlToFile(dataUrl: string): File | null {
   } catch {
     return null;
   }
-}
-
-// Pasted HTML: no remote images (no web2 loads) and no scripts or styles.
-function cleanPastedHtml(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  doc
-    .querySelectorAll('script, style, iframe, object, embed, link, meta')
-    .forEach((el) => el.remove());
-  doc.querySelectorAll('img').forEach((img) => {
-    const src = img.getAttribute('src') || '';
-    if (!/^(data:|blob:)/i.test(src)) img.remove();
-  });
-  return doc.body.innerHTML;
 }
 
 function imageFiles(list: FileList | null | undefined): File[] {
@@ -315,7 +303,8 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       },
       editorProps: {
         attributes: { 'aria-label': 'Article body', spellcheck: 'true' },
-        transformPastedHTML: cleanPastedHtml,
+        // Also runs for HTML dropped from another page.
+        transformPastedHTML: (html: string) => cleanPastedHtml(html).html,
         handlePaste: (view: EditorView, event: ClipboardEvent) => {
           const data = event.clipboardData;
           const files = imageFiles(data?.files);

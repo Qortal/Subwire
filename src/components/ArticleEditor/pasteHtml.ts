@@ -1,0 +1,520 @@
+// Pasted HTML, made to fit an article's Markdown. Web pages, Google Docs,
+// Word, LibreOffice and GitHub each mark up formatting differently (styled
+// spans, mso-list paragraphs, checkbox inputs, highlighted <pre>); this turns
+// them into the plain tags the editor reads, keeps tables as Markdown tables,
+// and leaves out what the article cannot hold (remote images, scripts,
+// styles, empty lines).
+import { isAllowedLink } from './extensions';
+
+export interface CleanedPaste {
+  html: string;
+  /** Images that were left out because they live elsewhere (web, files). */
+  droppedImages: number;
+}
+
+const JUNK =
+  'script, style, iframe, object, embed, link, meta, title, svg, button, input:not([type="checkbox"]), select, textarea, template, noscript, source, track, canvas, video, audio, clipboard-copy, form';
+const HEADINGS = 'h1, h2, h3, h4, h5, h6';
+const BLOCKS = new Set([
+  'ADDRESS',
+  'ARTICLE',
+  'ASIDE',
+  'BLOCKQUOTE',
+  'DD',
+  'DIV',
+  'DL',
+  'DT',
+  'FIGCAPTION',
+  'FIGURE',
+  'FOOTER',
+  'H1',
+  'H2',
+  'H3',
+  'H4',
+  'H5',
+  'H6',
+  'HEADER',
+  'HR',
+  'LI',
+  'MAIN',
+  'NAV',
+  'OL',
+  'P',
+  'PRE',
+  'SECTION',
+  'TABLE',
+  'UL',
+]);
+const MONOSPACE =
+  /(^|[\s,'"])(monospace|courier|consolas|menlo|monaco|inconsolata|[\w ]*mono\b|source code)/i;
+// Invisible characters that only get in the way (zero-width joiners stay).
+const INVISIBLE = /[\u200B\u2060\uFEFF\u00AD]/g;
+const BULLET_GLYPH = /^[(]?(\d+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)]/;
+
+function parse(html: string): Document {
+  return new DOMParser().parseFromString(html, 'text/html');
+}
+
+function unwrap(el: Element): void {
+  el.replaceWith(...Array.from(el.childNodes));
+}
+
+function removeJunk(root: ParentNode): void {
+  root.querySelectorAll(JUNK).forEach((el) => el.remove());
+  const doc = root instanceof Document ? root : root.ownerDocument;
+  if (!doc) return;
+  const walker = doc.createTreeWalker(root as Node, NodeFilter.SHOW_COMMENT);
+  const comments: Node[] = [];
+  while (walker.nextNode()) comments.push(walker.currentNode);
+  comments.forEach((c) => c.parentNode?.removeChild(c));
+  // Office namespaces: <o:p> holds text, VML shapes (<v:...>) and the rest go.
+  root.querySelectorAll('*').forEach((el) => {
+    const tag = el.tagName.toLowerCase();
+    if (!tag.includes(':')) return;
+    if (tag === 'o:p') unwrap(el);
+    else el.remove();
+  });
+}
+
+const styleOf = (el: Element): CSSStyleDeclaration | null =>
+  el instanceof HTMLElement && el.getAttribute('style') ? el.style : null;
+
+// ---- Word: list paragraphs ------------------------------------------------
+// Word writes lists as <p style="mso-list:l0 level2 lfo1"> with the bullet
+// or number in a <span style="mso-list:Ignore">.
+function wordListInfo(
+  p: Element
+): { level: number; ordered: boolean; start: number } | null {
+  const style = p.getAttribute('style') || '';
+  const m = /mso-list:\s*(l\d+)\s+level(\d+)/i.exec(style);
+  if (!m) return null;
+  const marker = Array.from(p.querySelectorAll('span')).find((s) =>
+    /mso-list:\s*ignore/i.test(s.getAttribute('style') || '')
+  );
+  const glyph = (marker?.textContent || '').replace(/\s+/g, '');
+  marker?.remove();
+  const ordered = BULLET_GLYPH.test(glyph);
+  const start = Number(/^\d+/.exec(glyph)?.[0] || '1');
+  return { level: Number(m[2]) || 1, ordered, start };
+}
+
+function convertWordLists(doc: Document): void {
+  let stack: { list: HTMLElement; level: number; ordered: boolean }[] = [];
+  for (const p of Array.from(doc.body.querySelectorAll('p'))) {
+    const info = wordListInfo(p);
+    if (!info) continue;
+    // A list paragraph right after the list continues it.
+    let prev = p.previousSibling;
+    while (
+      prev &&
+      prev.nodeType === Node.TEXT_NODE &&
+      !prev.textContent?.trim()
+    )
+      prev = prev.previousSibling;
+    if (prev !== stack[0]?.list) stack = [];
+    while (stack.length && stack[stack.length - 1].level > info.level)
+      stack.pop();
+    let top = stack[stack.length - 1];
+    if (top && top.level === info.level && top.ordered !== info.ordered) {
+      stack.pop();
+      top = stack[stack.length - 1];
+    }
+    if (!top || top.level < info.level) {
+      const list = doc.createElement(info.ordered ? 'ol' : 'ul');
+      if (info.ordered && info.start > 1)
+        list.setAttribute('start', String(info.start));
+      const parentItem = top?.list.lastElementChild;
+      if (parentItem) parentItem.append(list);
+      else if (stack[0]) stack[0].list.after(list);
+      else p.before(list);
+      if (!parentItem) stack = [];
+      top = { list, level: info.level, ordered: info.ordered };
+      stack.push(top);
+    }
+    const li = doc.createElement('li');
+    li.append(...Array.from(p.childNodes));
+    top.list.append(li);
+    p.remove();
+  }
+}
+
+// ---- styles to tags -------------------------------------------------------
+function isNormalWeight(w: string): boolean {
+  return (
+    w === 'normal' || w === 'lighter' || (/^\d+$/.test(w) && Number(w) < 600)
+  );
+}
+
+function isBoldWeight(w: string): boolean {
+  return (
+    w === 'bold' || w === 'bolder' || (/^\d+$/.test(w) && Number(w) >= 600)
+  );
+}
+
+function stylesToTags(doc: Document): void {
+  // A <b> that is not bold: Google Docs wraps the whole copy in one.
+  doc.body.querySelectorAll('b, strong').forEach((el) => {
+    const s = styleOf(el);
+    if (s && isNormalWeight(s.fontWeight)) unwrap(el);
+  });
+  doc.body.querySelectorAll('i, em').forEach((el) => {
+    const s = styleOf(el);
+    if (s && s.fontStyle === 'normal') unwrap(el);
+  });
+  const styled = Array.from(doc.body.querySelectorAll('[style], font[face]'));
+  for (const el of styled) {
+    const s = styleOf(el);
+    const tags: string[] = [];
+    if (s) {
+      // Headings and table headers are bold already.
+      if (isBoldWeight(s.fontWeight) && !el.closest(`${HEADINGS}, th`))
+        tags.push('strong');
+      if (s.fontStyle === 'italic' || s.fontStyle === 'oblique')
+        tags.push('em');
+      const deco = `${s.textDecorationLine} ${s.textDecoration}`;
+      // Links are underlined anyway.
+      if (/underline/.test(deco) && !el.closest('a')) tags.push('u');
+      if (/line-through/.test(deco)) tags.push('s');
+      if (s.verticalAlign === 'super') tags.push('sup');
+      if (s.verticalAlign === 'sub') tags.push('sub');
+      // Kept for the Markdown table's column alignment.
+      if (/^(TD|TH)$/.test(el.tagName) && /^(center|right)$/.test(s.textAlign))
+        el.setAttribute('align', s.textAlign);
+    }
+    const family = s?.fontFamily || el.getAttribute('face') || '';
+    if (MONOSPACE.test(family) && !el.closest('pre, code, kbd, samp'))
+      tags.push('code');
+    el.removeAttribute('style');
+    if (!tags.length || el.matches('img, br, hr, table, tr, ul, ol')) continue;
+    // Wrap the element's content, so block elements stay blocks.
+    const outer = doc.createElement(tags[0]);
+    let inner = outer;
+    for (const t of tags.slice(1)) {
+      const next = doc.createElement(t);
+      inner.append(next);
+      inner = next;
+    }
+    inner.append(...Array.from(el.childNodes));
+    el.append(outer);
+  }
+  doc.body
+    .querySelectorAll('[style]')
+    .forEach((el) => el.removeAttribute('style'));
+  // Headings are bold already; links are underlined already.
+  doc.body
+    .querySelectorAll(
+      `${HEADINGS.split(', ')
+        .map((h) => `${h} b, ${h} strong`)
+        .join(', ')}`
+    )
+    .forEach(unwrap);
+  doc.body.querySelectorAll('a u, u a').forEach((el) => {
+    if (el.tagName === 'U') unwrap(el);
+  });
+  doc.body.querySelectorAll('a').forEach((a) => {
+    const parent = a.parentElement;
+    if (parent?.tagName === 'U' && parent.childNodes.length === 1)
+      unwrap(parent);
+  });
+}
+
+// ---- links ----------------------------------------------------------------
+function fixLinks(doc: Document): void {
+  doc.body.querySelectorAll('a').forEach((a) => {
+    // SubWire's reader writes qortal:// links without an href.
+    const qortal = a.getAttribute('data-qortal-href');
+    if (qortal && !a.getAttribute('href')) a.setAttribute('href', qortal);
+    const href = a.getAttribute('href') || '';
+    if (!isAllowedLink(href)) unwrap(a);
+  });
+}
+
+// ---- code -----------------------------------------------------------------
+const LANG = /(?:^|\s)(?:language|lang|highlight-source)-([\w+#.-]+)/;
+
+function codeLanguage(pre: Element): string {
+  let el: Element | null = pre.querySelector(':scope > code') || pre;
+  for (let i = 0; el && i < 5; i++, el = el.parentElement) {
+    const m = LANG.exec(el.getAttribute('class') || '');
+    if (m) return m[1].toLowerCase();
+    if (el !== pre && el.tagName === 'PRE') break;
+  }
+  return '';
+}
+
+function fixCodeBlocks(doc: Document): void {
+  doc.body.querySelectorAll('pre').forEach((pre) => {
+    pre.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+    const lang = codeLanguage(pre);
+    const code = doc.createElement('code');
+    if (lang) code.className = `language-${lang}`;
+    code.textContent = (pre.textContent || '').replace(/\n$/, '');
+    const fresh = doc.createElement('pre');
+    fresh.append(code);
+    pre.replaceWith(fresh);
+  });
+}
+
+// ---- lists ----------------------------------------------------------------
+function fixLists(doc: Document): void {
+  // Google Docs puts a nested list straight inside the outer list.
+  doc.body
+    .querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol')
+    .forEach((list) => {
+      const prev = list.previousElementSibling;
+      if (prev?.tagName === 'LI') prev.append(list);
+    });
+  // GitHub task lists: <li><input type="checkbox" checked> Done</li>.
+  doc.body.querySelectorAll('ul').forEach((ul) => {
+    const items = Array.from(ul.children).filter((c) => c.tagName === 'LI');
+    const boxes = items.map((li) =>
+      li.querySelector(
+        ':scope > input[type="checkbox"], :scope > p:first-child > input[type="checkbox"]'
+      )
+    );
+    if (!items.length || boxes.some((b) => !b)) return;
+    ul.setAttribute('data-type', 'taskList');
+    items.forEach((li, i) => {
+      const box = boxes[i] as HTMLInputElement;
+      li.setAttribute('data-type', 'taskItem');
+      li.setAttribute(
+        'data-checked',
+        box.hasAttribute('checked') ? 'true' : 'false'
+      );
+      box.remove();
+    });
+  });
+  doc.body.querySelectorAll('input').forEach((el) => el.remove());
+}
+
+// ---- images ---------------------------------------------------------------
+function dropRemoteImages(doc: Document): number {
+  let dropped = 0;
+  doc.body.querySelectorAll('img').forEach((img) => {
+    const src = img.getAttribute('src') || '';
+    if (/^data:image\//i.test(src) || /^blob:/i.test(src)) return;
+    if (src && !/^data:/i.test(src)) dropped++;
+    img.remove();
+  });
+  return dropped;
+}
+
+// ---- tables ---------------------------------------------------------------
+function escapeCell(text: string): string {
+  return text
+    .replace(/\\(?=[!-/:-@[-`{-~])/g, '\\\\')
+    .replace(/([|*_`[\]])/g, '\\$1')
+    .replace(/<(?=[a-zA-Z/!?])/g, '\\<');
+}
+
+function wrapInline(md: string, open: string, close = open): string {
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(md);
+  if (!m || !m[2]) return md;
+  return `${m[1]}${open}${m[2]}${close}${m[3]}`;
+}
+
+function inlineMarkdown(node: Node, counter: { dropped: number }): string {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return escapeCell((node.textContent || '').replace(/\s+/g, ' '));
+  }
+  if (!(node instanceof Element)) return '';
+  const inner = () =>
+    Array.from(node.childNodes)
+      .map((c) => inlineMarkdown(c, counter))
+      .join('');
+  switch (node.tagName) {
+    case 'BR':
+      return '<br>';
+    case 'IMG':
+      counter.dropped++;
+      return '';
+    case 'STRONG':
+    case 'B':
+      return wrapInline(inner(), '**');
+    case 'EM':
+    case 'I':
+      return wrapInline(inner(), '*');
+    case 'S':
+    case 'DEL':
+    case 'STRIKE':
+      return wrapInline(inner(), '~~');
+    case 'U':
+      return wrapInline(inner(), '<u>', '</u>');
+    case 'SUP':
+      return wrapInline(inner(), '<sup>', '</sup>');
+    case 'SUB':
+      return wrapInline(inner(), '<sub>', '</sub>');
+    case 'CODE': {
+      const text = (node.textContent || '')
+        .replace(/\s+/g, ' ')
+        .replace(/\|/g, '\\|');
+      if (!text.trim()) return text;
+      const fence = text.includes('`') ? '``' : '`';
+      return `${fence}${fence.length > 1 ? ' ' : ''}${text}${fence.length > 1 ? ' ' : ''}${fence}`;
+    }
+    case 'A': {
+      const href = node.getAttribute('href') || '';
+      const text = inner();
+      if (!text.trim() || !isAllowedLink(href)) return text;
+      const safe = /[\s()<>]/.test(href) ? `<${href}>` : href;
+      return `[${text}](${safe})`;
+    }
+    default: {
+      const text = inner();
+      // Paragraphs inside a cell become line breaks.
+      return BLOCKS.has(node.tagName) && node.nextElementSibling
+        ? `${text}<br>`
+        : text;
+    }
+  }
+}
+
+function cellAlign(cell: Element): string {
+  const a = (cell.getAttribute('align') || '').toLowerCase();
+  return a === 'center' || a === 'right' || a === 'left' ? a : '';
+}
+
+// Tables used for layout (lists, headings, code or several paragraphs in a
+// cell) are not data: their content is kept, without the table.
+function isLayoutTable(table: Element): boolean {
+  return Array.from(table.querySelectorAll('td, th')).some(
+    (cell) =>
+      !!cell.querySelector(
+        'table, ul, ol, pre, blockquote, hr, h1, h2, h3, h4, h5, h6'
+      ) || cell.querySelectorAll('p, div').length > 3
+  );
+}
+
+function tablesToMarkdown(doc: Document): number {
+  const counter = { dropped: 0 };
+  const tables = Array.from(doc.body.querySelectorAll('table')).filter(
+    (t) => !t.parentElement?.closest('table')
+  );
+  for (const table of tables) {
+    const rows = Array.from(table.querySelectorAll('tr')).filter(
+      (tr) => tr.closest('table') === table
+    );
+    if (!rows.length || isLayoutTable(table)) {
+      const parts = Array.from(table.querySelectorAll('td, th'))
+        .filter((c) => c.closest('table') === table)
+        .map((c) => {
+          const div = doc.createElement('div');
+          div.append(...Array.from(c.childNodes));
+          return div;
+        });
+      table.replaceWith(...parts);
+      continue;
+    }
+    const cells = rows.map((tr) =>
+      Array.from(tr.children).filter(
+        (c) => c.tagName === 'TD' || c.tagName === 'TH'
+      )
+    );
+    const width = Math.max(...cells.map((r) => r.length));
+    if (!width) {
+      table.remove();
+      continue;
+    }
+    const text = cells.map((row) => {
+      const out = row.map((c) =>
+        inlineMarkdown(c, counter)
+          .replace(/(<br>\s*)+$/, '')
+          .trim()
+      );
+      while (out.length < width) out.push('');
+      return out;
+    });
+    const aligns = Array.from({ length: width }, (_, i) => {
+      const a = cellAlign(
+        cells[0][i] || cells[1]?.[i] || doc.createElement('td')
+      );
+      return a === 'center'
+        ? ':---:'
+        : a === 'right'
+          ? '---:'
+          : a === 'left'
+            ? ':---'
+            : '---';
+    });
+    const line = (r: string[]) => `| ${r.join(' | ')} |`;
+    const md = [
+      line(text[0]),
+      `| ${aligns.join(' | ')} |`,
+      ...text.slice(1).map(line),
+    ].join('\n');
+    const block = doc.createElement('div');
+    block.setAttribute('data-markdown-block', '');
+    block.setAttribute('data-raw', md);
+    table.replaceWith(block);
+  }
+  return counter.dropped;
+}
+
+// ---- empty lines and invisible characters ---------------------------------
+function removeInvisible(doc: Document): void {
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const t = walker.currentNode;
+    if (INVISIBLE.test(t.textContent || '')) {
+      t.textContent = (t.textContent || '').replace(INVISIBLE, '');
+    }
+  }
+}
+
+const isBlank = (el: Element) =>
+  !(el.textContent || '').replace(/[\s\u00A0]/g, '') &&
+  !el.querySelector('img, hr, [data-markdown-block], input');
+
+function removeEmptyLines(doc: Document): void {
+  doc.body
+    .querySelectorAll('p, div, h1, h2, h3, h4, h5, h6, li, blockquote')
+    .forEach((el) => {
+      if (
+        el.isConnected &&
+        !el.hasAttribute('data-markdown-block') &&
+        isBlank(el)
+      )
+        el.remove();
+    });
+  // Line breaks between blocks (Google Docs' empty lines, the trailing
+  // Apple-interchange-newline) would become empty paragraphs.
+  doc.body.querySelectorAll('br').forEach((br) => {
+    const parent = br.parentElement;
+    if (!parent) return;
+    const isBlockSide = (n: ChildNode | null) => {
+      while (n && n.nodeType === Node.TEXT_NODE && !n.textContent?.trim())
+        n = n.previousSibling;
+      return !n || (n instanceof Element && BLOCKS.has(n.tagName));
+    };
+    const next = (() => {
+      let n = br.nextSibling;
+      while (n && n.nodeType === Node.TEXT_NODE && !n.textContent?.trim())
+        n = n.nextSibling;
+      return n;
+    })();
+    const nextIsBlock =
+      !next || (next instanceof Element && BLOCKS.has(next.tagName));
+    if (
+      br.classList.contains('Apple-interchange-newline') ||
+      (parent === doc.body && isBlockSide(br.previousSibling) && nextIsBlock)
+    ) {
+      br.remove();
+    }
+  });
+}
+
+/** Clean pasted (or dropped) HTML for the article editor. */
+export function cleanPastedHtml(html: string): CleanedPaste {
+  const doc = parse(html);
+  removeJunk(doc);
+  convertWordLists(doc);
+  fixLinks(doc);
+  stylesToTags(doc);
+  fixCodeBlocks(doc);
+  fixLists(doc);
+  let droppedImages = dropRemoteImages(doc);
+  droppedImages += tablesToMarkdown(doc);
+  removeInvisible(doc);
+  removeEmptyLines(doc);
+  return { html: doc.body.innerHTML, droppedImages };
+}
