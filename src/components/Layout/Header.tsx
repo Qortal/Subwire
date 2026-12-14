@@ -535,7 +535,9 @@ export const Header = () => {
               <ProfileButton
                 onClick={handleMenuOpen}
                 disabled={isAccountLoading}
-                aria-label="Account menu"
+                aria-label={
+                  hasWhatsNew ? 'Account menu, new in Settings' : 'Account menu'
+                }
               >
                 {isAccountLoading && (
                   <CircularProgress
