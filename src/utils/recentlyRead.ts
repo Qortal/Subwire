@@ -117,3 +117,24 @@ export function removeRecentlyRead(name: string, identifier: string) {
     loadRecentlyRead().filter((entry) => !isSame(entry, name, identifier))
   );
 }
+
+export function clearRecentlyRead() {
+  try {
+    localStorage.removeItem(RECENTLY_READ_STORAGE_KEY);
+  } catch (error) {
+    console.error('Error clearing recently read list:', error);
+  }
+}
+
+/**
+ * Puts back entries that were removed (for Undo). Entries saved in the
+ * meantime win, so newer reading progress is never lost.
+ */
+export function restoreRecentlyRead(entries: RecentlyReadEntry[]) {
+  const current = loadRecentlyRead();
+  const restored = entries.filter(
+    (entry) =>
+      !current.some((other) => isSame(other, entry.name, entry.identifier))
+  );
+  storeRecentlyRead([...current, ...restored].sort((a, b) => b.ts - a.ts));
+}

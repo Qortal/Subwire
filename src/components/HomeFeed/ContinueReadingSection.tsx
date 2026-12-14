@@ -1,19 +1,26 @@
 import { RefObject, useEffect, useRef, useState } from 'react';
 import {
   Box,
+  Button,
   CardActionArea,
   IconButton,
   LinearProgress,
+  Snackbar,
   Tooltip,
   Typography,
 } from '@mui/material';
-import { Close as CloseIcon } from '@mui/icons-material';
+import {
+  ClearAll as ClearAllIcon,
+  Close as CloseIcon,
+} from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import {
   RecentlyReadEntry,
+  clearRecentlyRead,
   loadRecentlyRead,
   removeRecentlyRead,
+  restoreRecentlyRead,
 } from '../../utils/recentlyRead';
 import {
   getCachedArticleCover,
@@ -22,7 +29,12 @@ import {
 import { useNearViewport } from '../../hooks/useNearViewport';
 import { HomeSection } from './HomeSection';
 import { CoverBackdrop, HomeCard } from './CoverCard';
-import { cardActionSx, cardCornerActionSx } from './cardActionSx';
+import {
+  cardActionSx,
+  cardCornerActionSx,
+  focusFirstCardIfLost,
+  sectionToolSx,
+} from './cardActionSx';
 
 const SHOWN_ENTRIES = 3;
 
@@ -123,13 +135,18 @@ const ReadingCard = ({ entry, onOpen, onRemove }: ReadingCardProps) => {
   );
 };
 
+interface UndoState {
+  message: string;
+  previous: RecentlyReadEntry[];
+}
+
 export const ContinueReadingSection = () => {
   const navigate = useNavigate();
+  const gridRef = useRef<HTMLDivElement>(null);
   const [entries, setEntries] = useState<RecentlyReadEntry[]>(() =>
     loadRecentlyRead()
   );
-
-  if (entries.length === 0) return null;
+  const [undo, setUndo] = useState<UndoState | null>(null);
 
   const handleOpen = (entry: RecentlyReadEntry) => {
     navigate(`/publication/${entry.name}/${entry.identifier}`, {
@@ -138,28 +155,96 @@ export const ContinueReadingSection = () => {
   };
 
   const handleRemove = (entry: RecentlyReadEntry) => {
+    setUndo({ message: 'Removed from Continue reading', previous: entries });
     removeRecentlyRead(entry.name, entry.identifier);
     setEntries(loadRecentlyRead());
+    focusFirstCardIfLost(gridRef);
+  };
+
+  const handleClear = () => {
+    setUndo({ message: 'Continue reading cleared', previous: entries });
+    clearRecentlyRead();
+    setEntries([]);
+  };
+
+  const handleUndo = () => {
+    if (!undo) return;
+    restoreRecentlyRead(undo.previous);
+    setEntries(loadRecentlyRead());
+    setUndo(null);
+  };
+
+  const handleSnackbarClose = (_: unknown, reason?: string) => {
+    if (reason === 'clickaway') return;
+    setUndo(null);
   };
 
   return (
-    <HomeSection title="Continue reading" subtitle="Pick up where you left off">
-      <Box
-        sx={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-          gap: 2,
-        }}
-      >
-        {entries.slice(0, SHOWN_ENTRIES).map((entry) => (
-          <ReadingCard
-            key={`${entry.name}/${entry.identifier}`}
-            entry={entry}
-            onOpen={handleOpen}
-            onRemove={handleRemove}
-          />
-        ))}
-      </Box>
-    </HomeSection>
+    <>
+      {entries.length > 0 && (
+        <HomeSection
+          title="Continue reading"
+          subtitle="Pick up where you left off"
+          secondaryAction={
+            <Tooltip
+              title="Forget all recently opened publications"
+              arrow
+              describeChild
+            >
+              <Button
+                size="small"
+                color="inherit"
+                startIcon={<ClearAllIcon fontSize="small" />}
+                onClick={handleClear}
+                aria-label="Clear Continue reading"
+                sx={sectionToolSx}
+              >
+                Clear
+              </Button>
+            </Tooltip>
+          }
+        >
+          <Box
+            ref={gridRef}
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+              gap: 2,
+            }}
+          >
+            {entries.slice(0, SHOWN_ENTRIES).map((entry) => (
+              <ReadingCard
+                key={`${entry.name}/${entry.identifier}`}
+                entry={entry}
+                onOpen={handleOpen}
+                onRemove={handleRemove}
+              />
+            ))}
+          </Box>
+        </HomeSection>
+      )}
+      <Snackbar
+        open={!!undo}
+        autoHideDuration={6000}
+        onClose={handleSnackbarClose}
+        message={undo?.message}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        action={
+          <>
+            <Button color="primary" size="small" onClick={handleUndo}>
+              Undo
+            </Button>
+            <IconButton
+              size="small"
+              color="inherit"
+              aria-label="Dismiss"
+              onClick={() => setUndo(null)}
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </>
+        }
+      />
+    </>
   );
 };

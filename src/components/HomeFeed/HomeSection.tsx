@@ -7,6 +7,8 @@ interface HomeSectionProps {
   subtitle?: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Shown before the main action, for example a Clear button */
+  secondaryAction?: ReactNode;
   children: ReactNode;
 }
 
@@ -15,6 +17,7 @@ export const HomeSection = ({
   subtitle,
   actionLabel,
   onAction,
+  secondaryAction,
   children,
 }: HomeSectionProps) => (
   <Box component="section" sx={{ mb: { xs: 5, sm: 6 } }}>
@@ -43,21 +46,28 @@ export const HomeSection = ({
           </Typography>
         )}
       </Box>
-      {actionLabel && onAction && (
-        <Button
-          size="small"
-          endIcon={<ArrowForward fontSize="small" />}
-          onClick={onAction}
-          sx={{
-            textTransform: 'none',
-            fontWeight: 600,
-            flexShrink: 0,
-            px: 1,
-            mx: -1,
-          }}
+      {(secondaryAction || (actionLabel && onAction)) && (
+        <Box
+          sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}
         >
-          {actionLabel}
-        </Button>
+          {secondaryAction}
+          {actionLabel && onAction && (
+            <Button
+              size="small"
+              endIcon={<ArrowForward fontSize="small" />}
+              onClick={onAction}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 600,
+                flexShrink: 0,
+                px: 1,
+                mx: -1,
+              }}
+            >
+              {actionLabel}
+            </Button>
+          )}
+        </Box>
       )}
     </Box>
     {children}
