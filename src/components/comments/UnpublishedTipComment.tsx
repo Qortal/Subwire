@@ -48,6 +48,11 @@ export function UnpublishedTipComment({
       focusComment(comment.C);
     } catch (error) {
       showError(tipRecordErrorMessage(error));
+      // The comment went out, only its subject record didn't: this row
+      // goes all the same.
+      if (error instanceof Error && error.message === 'subject-unpublished') {
+        focusComment(comment.C);
+      }
     } finally {
       setBusy(false);
     }
