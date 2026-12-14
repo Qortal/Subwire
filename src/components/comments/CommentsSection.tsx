@@ -24,6 +24,8 @@ import { showError, useGlobal } from 'qapp-core';
 import {
   articleSubject,
   commentIdentifier,
+  readBodyTip,
+  tipsAgree,
   type OwnerSettings,
   type Tqc1Node,
 } from '../../utils/tqc1';
@@ -32,9 +34,14 @@ import {
   fetchOwnerBody,
   flattenNodes,
 } from '../../utils/tqc1Qdn';
-import { useCommentThread } from '../../hooks/useCommentThread';
+import { bodyKey, useCommentThread } from '../../hooks/useCommentThread';
 import { useCommentTips } from '../../hooks/useCommentTips';
-import { getOwnTips, nameOwner, subscribeOwnTips } from '../../utils/tipQdn';
+import {
+  getOwnTips,
+  nameOwner,
+  peekArticleTips,
+  subscribeOwnTips,
+} from '../../utils/tipQdn';
 import { TipDialog } from '../TipDialog';
 import { onFocusComment, takePendingFocus } from '../../utils/scrollToComments';
 import { CommentComposer } from './CommentComposer';
@@ -261,6 +268,38 @@ export default function CommentsSection({
         : [],
     [ownTips, thread.S, thread.pendingStates, auth?.address, publisher]
   );
+
+  /**
+   * What deleting a comment does to its tip: it stays on the article only
+   * when a tip record for the same payment is out. Without one (the record
+   * failed, or another app wrote the comment alone), it goes with the comment.
+   */
+  const deleteText = (node: Tqc1Node | null) => {
+    const plain = "It can't be undone.";
+    if (!node?.tip) return plain;
+    const checked = tips.tips.get(node.identifier);
+    const own = readBodyTip(thread.bodies.get(bodyKey(node)));
+    const signature =
+      checked?.state === 'ok'
+        ? checked.signature
+        : thread.pendingStates.has(node.identifier) &&
+            own &&
+            tipsAgree(node.tip, own)
+          ? own.signature
+          : '';
+    // Its tip doesn't show (not checked, or it failed): nothing changes.
+    if (!signature) return plain;
+    const recorded =
+      (peekArticleTips(identifier, publisher) ?? []).some(
+        (record) => record.signature === signature
+      ) ||
+      ownTips.some(
+        (tip) => tip.signature === signature && !!tip.recordPublished
+      );
+    return recorded
+      ? "Your tip stays on the article. The comment can't be brought back."
+      : "Your tip will no longer show on the article. The comment can't be brought back.";
+  };
 
   const reply = useCallback(
     (node: Tqc1Node, text: string) => thread.post(text, node),
@@ -493,11 +532,7 @@ export default function CommentsSection({
       >
         <DialogTitle>Delete this comment?</DialogTitle>
         <DialogContent>
-          <DialogContentText>
-            {toDelete?.tip
-              ? "Your tip stays on the article. The comment can't be brought back."
-              : "It can't be undone."}
-          </DialogContentText>
+          <DialogContentText>{deleteText(toDelete)}</DialogContentText>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button onClick={() => setToDelete(null)}>Cancel</Button>
