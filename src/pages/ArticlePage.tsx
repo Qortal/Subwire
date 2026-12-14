@@ -59,6 +59,7 @@ import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
+import { useRecentlyRead } from '../hooks/useRecentlyRead';
 
 declare const qortalRequest: (params: {
   action: string;
@@ -515,6 +516,14 @@ export const ArticlePage = () => {
 
     return articleData;
   }, [articleData, decryptedContent]);
+
+  // Remember this visit and the reading position for the home page
+  useRecentlyRead(
+    name,
+    identifier,
+    articleData?.title,
+    !!displayArticleData && !isDecrypting
+  );
 
   // Separate video and audio files based on mimeType
   const videoFiles = useMemo(() => {
