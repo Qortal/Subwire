@@ -2,7 +2,11 @@ import { Fragment, ReactNode } from 'react';
 import { Box, Typography } from '@mui/material';
 import { FavoriteBorder as LikeIcon } from '@mui/icons-material';
 import { formatDistanceToNow } from 'date-fns';
+import { useGlobal } from 'qapp-core';
 import { useCardLikeCount } from '../hooks/useCardLikeCount';
+import { warmLikeIdentifier } from '../hooks/useCardLikers';
+import { EngagementPreview } from './engagement/EngagementPreview';
+import { LikersPreview } from './engagement/LikersPreview';
 import {
   formatMediaDuration,
   getReadingMinutes,
@@ -52,6 +56,7 @@ export const ArticleCardMeta = ({
   trailing,
 }: ArticleCardMetaProps) => {
   const likeCount = useCardLikeCount(identifier);
+  const { identifierOperations } = useGlobal();
   const items: ReactNode[] = [];
 
   if (type === 'episode') {
@@ -78,20 +83,27 @@ export const ArticleCardMeta = ({
     );
   }
 
-  if (likeCount) {
-    const label = `${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`;
-    items.push(
-      <Box
-        component="span"
-        title={label}
-        aria-label={label}
-        sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.25 }}
+  // Outside `items`, so it keeps its place (and an open preview) when the
+  // items before it change as the article loads. Its "·" wraps with it.
+  const likes = likeCount ? (
+    <Box
+      component="span"
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}
+    >
+      <span aria-hidden="true">·</span>
+      <EngagementPreview
+        label={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}, show who liked`}
+        width={280}
+        onWarm={() => warmLikeIdentifier(identifierOperations, identifier)}
+        renderContent={(titleId) => (
+          <LikersPreview articleIdentifier={identifier} titleId={titleId} />
+        )}
       >
         <LikeIcon sx={{ fontSize: 13 }} />
         {likeCount}
-      </Box>
-    );
-  }
+      </EngagementPreview>
+    </Box>
+  ) : null;
 
   return (
     <Typography
@@ -113,6 +125,7 @@ export const ArticleCardMeta = ({
           {item}
         </Fragment>
       ))}
+      {likes}
       {trailing}
       {reserveRight && (
         // Holds the badge's place on the last row. When the text leaves too

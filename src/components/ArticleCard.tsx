@@ -504,7 +504,13 @@ export const ArticleCard = ({
         {/* Author Info */}
         <AuthorSection
           onClick={handleAuthorClick}
-          sx={{ cursor: 'pointer', '&:hover': { opacity: 0.7 } }}
+          sx={{
+            cursor: 'pointer',
+            // Not while on a like or comment count: they open their own preview
+            '&:hover:not(:has([aria-haspopup="dialog"]:hover))': {
+              opacity: 0.7,
+            },
+          }}
         >
           <LazyAvatar
             src={avatarUrl}
