@@ -30,9 +30,12 @@ import { styled } from '@mui/material/styles';
 type Mode = 'hover' | 'pinned' | 'touch' | 'keyboard';
 
 const OPEN_DELAY_MS = 300;
+// From one preview to the next: quick, but long enough that a pointer only
+// crossing another count on its way into a preview doesn't switch.
+const SWITCH_DELAY_MS = 100;
 // Time to move the pointer from the count into its preview.
 const CLOSE_DELAY_MS = 200;
-// Right after one preview closes, the next one opens without waiting.
+// Right after one preview closes, the next one opens as quickly.
 const SKIP_DELAY_MS = 500;
 
 const TABBABLE =
@@ -374,7 +377,7 @@ export function EngagementPreview({
 
   // Hover: open after a short delay, close a moment after the pointer has
   // left both the count and its preview. One hover preview gives way to the
-  // next at once; one opened by a click, a tap or the keyboard only when
+  // next quickly; one opened by a click, a tap or the keyboard only when
   // another count is hovered as long as usual, not when the mouse passes.
   const startHover = () => {
     window.clearTimeout(closeTimer.current);
@@ -385,7 +388,7 @@ export function EngagementPreview({
       : Date.now() - lastClosedAt < SKIP_DELAY_MS;
     openTimer.current = window.setTimeout(
       () => open('hover'),
-      soon ? 0 : OPEN_DELAY_MS
+      soon ? SWITCH_DELAY_MS : OPEN_DELAY_MS
     );
   };
 
