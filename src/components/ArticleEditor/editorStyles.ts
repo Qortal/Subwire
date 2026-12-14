@@ -64,7 +64,7 @@ export function editorContentStyles(theme: Theme): CSSObject {
     },
     '& .ProseMirror [data-markdown-block]': {
       border: `1px dashed ${theme.palette.divider}`,
-      borderRadius: 8,
+      borderRadius: '8px',
       padding: theme.spacing(1),
       margin: theme.spacing(2, 0),
       overflowX: 'auto',
@@ -81,7 +81,7 @@ export function editorContentStyles(theme: Theme): CSSObject {
         color: theme.palette.primary.main,
         background: 'none',
         border: `1px solid ${theme.palette.divider}`,
-        borderRadius: 6,
+        borderRadius: '6px',
         padding: '2px 10px',
         cursor: 'pointer',
       },
