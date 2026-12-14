@@ -51,6 +51,7 @@ import { processLinks } from '../utils/processLinks';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
+import { ScrollToTop } from '../components/ScrollToTop';
 import {
   ReadingMeta,
   ReadingProgress,
@@ -840,6 +841,7 @@ export const ArticlePage = () => {
   return (
     <>
       <ReadingProgress targetRef={readerRef} />
+      <ScrollToTop />
       {/* Minimal header with back button */}
       <MinimalHeader>
         <BackButton onClick={handleBack} size="large">
@@ -1091,7 +1093,11 @@ export const ArticlePage = () => {
 
           {/* Article Content */}
           <Container maxWidth="md" sx={{ py: 4 }}>
-            <ReaderToolbar contentRef={readerRef} html={processedContent} />
+            <ReaderToolbar
+              contentRef={readerRef}
+              html={processedContent}
+              onCopyLink={handleShare}
+            />
             {/* Show paywall if content is encrypted and decryption failed */}
             {articleData.encryptedContent && decryptionFailed ? (
               <EncryptedContentContainer>

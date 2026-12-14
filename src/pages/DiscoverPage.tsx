@@ -35,6 +35,7 @@ import {
   mySubscriptionGroupsAtom,
 } from '../state/global/profile';
 import { ArticleCard } from '../components/ArticleCard';
+import { ScrollToTop } from '../components/ScrollToTop';
 import { LoaderState, LoaderItem } from '../components/LoaderState';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import {
@@ -840,6 +841,7 @@ export const DiscoverPage = () => {
           </>
         )}
       </Container>
+      <ScrollToTop />
     </>
   );
 };

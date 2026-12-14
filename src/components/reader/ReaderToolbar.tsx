@@ -18,14 +18,21 @@ interface ReaderToolbarProps {
   contentRef: RefObject<HTMLElement | null>;
   /** The rendered article HTML ('' when the body can't be shown). */
   html: string;
+  /** Copies the article link, for the S shortcut. */
+  onCopyLink?: () => void;
 }
 
 /**
  * Reading tools above the article body: a table of contents for long
- * articles (a collapsible block, or a side rail on wide screens), plus the
- * J and K shortcuts to jump between sections.
+ * articles (a collapsible block, or a side rail on wide screens), plus
+ * shortcuts: J and K jump to the next and previous section, S copies the
+ * link.
  */
-export const ReaderToolbar = ({ contentRef, html }: ReaderToolbarProps) => {
+export const ReaderToolbar = ({
+  contentRef,
+  html,
+  onCopyLink,
+}: ReaderToolbarProps) => {
   const headings = useArticleHeadings(contentRef, html);
   const hasToc = headings.length >= MIN_TOC_HEADINGS;
   const { activeIndex, inContent } = useReaderPosition(
@@ -34,8 +41,9 @@ export const ReaderToolbar = ({ contentRef, html }: ReaderToolbarProps) => {
   );
   const [contentsOpen, setContentsOpen] = useState(false);
 
-  useHotkeys(
-    {
+  // No single-key shortcut publishes anything (such as a like)
+  useHotkeys({
+    ...(hasToc && {
       j: () => {
         const next = headings[activeIndex + 1];
         if (next) scrollToHeading(next);
@@ -44,9 +52,9 @@ export const ReaderToolbar = ({ contentRef, html }: ReaderToolbarProps) => {
         const previous = headings[activeIndex - 1];
         if (previous) scrollToHeading(previous);
       },
-    },
-    hasToc
-  );
+    }),
+    ...(onCopyLink && { s: () => onCopyLink() }),
+  });
 
   if (!html || !hasToc) return null;
 

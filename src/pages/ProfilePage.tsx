@@ -38,6 +38,7 @@ import {
   GROUP_PRIVATE_EPISODE,
 } from '../utils/articleQdn';
 import { ArticleCard } from '../components/ArticleCard';
+import { ScrollToTop } from '../components/ScrollToTop';
 import { copyToClipboard } from '../utils/clipboard';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import { useGroupDetails } from '../hooks/useGroupDetails';
@@ -1262,6 +1263,7 @@ export const ProfilePage = () => {
           currentProfile={profile || undefined}
         />
       )}
+      <ScrollToTop />
     </>
   );
 };
