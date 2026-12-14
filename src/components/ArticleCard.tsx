@@ -6,7 +6,7 @@ import {
   Lock as LockIcon,
   LockOpen as LockOpenIcon,
 } from '@mui/icons-material';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useMatch } from 'react-router-dom';
 import { useEffect } from 'react';
 import { QortalMetadata, useGlobal } from 'qapp-core';
 import { formatDistanceToNow } from 'date-fns';
@@ -18,6 +18,8 @@ import { LoaderItem } from './LoaderState';
 import { PublisherMenuButton } from './PublisherMenuButton';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
+import { ArticleCardMeta } from './ArticleCardMeta';
+import { stripInlineMarkdown } from '../utils/cardMeta';
 import { rememberCoverFromArticle } from '../utils/coverThumbCache';
 
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -172,6 +174,9 @@ export const ArticleCard = ({
   const location = useLocation();
   const { auth } = useGlobal();
   const ownedGroupsMap = useAtomValue(ownedGroupsMapAtom);
+  // On the author's own page every card has the same author, so skip it.
+  const isAuthorPage =
+    useMatch('/author/:name')?.params.name === qortalMetadata.name;
 
   // ALL hooks must be called before any early returns (React Rules of Hooks)
   // Decrypt encrypted content inside the component (like example-app does)
@@ -321,6 +326,7 @@ export const ArticleCard = ({
   };
 
   const handleAuthorClick = (e: React.MouseEvent) => {
+    if (isAuthorPage) return; // Open the article instead
     e.stopPropagation(); // Prevent card click
     navigate(`/author/${qortalMetadata.name}`);
   };
@@ -328,7 +334,11 @@ export const ArticleCard = ({
   // Use fallback values for encrypted content
   const displayTitle =
     displayData.title || (isEncrypted ? 'Subscription Content' : 'Untitled');
-  const displaySubtitle = displayData.subtitle;
+  const displaySubtitle = stripInlineMarkdown(displayData.subtitle);
+  const cardType = isPreview
+    ? undefined
+    : (displayData.type ??
+      (displayData.content ? (hasVideo ? 'episode' : 'essay') : undefined));
 
   // Format the timestamp - add safety check
   const timeAgo =
@@ -562,6 +572,7 @@ export const ArticleCard = ({
             src={avatarUrl}
             alt={qortalMetadata.name}
             sx={{
+              display: isAuthorPage ? 'none' : undefined,
               width: 32,
               height: 32,
               border: (theme) =>
@@ -575,6 +586,7 @@ export const ArticleCard = ({
               variant="body2"
               fontWeight={600}
               sx={{
+                display: isAuthorPage ? 'none' : undefined,
                 color: 'text.primary',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -584,16 +596,17 @@ export const ArticleCard = ({
             >
               {qortalMetadata.name}
             </Typography>
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{
-                display: 'block',
-                fontSize: '0.75rem',
-              }}
-            >
-              {timeAgo}
-            </Typography>
+            <ArticleCardMeta
+              name={qortalMetadata.name}
+              identifier={qortalMetadata.identifier}
+              created={qortalMetadata.created}
+              updated={qortalMetadata.updated}
+              timeAgo={timeAgo}
+              type={cardType}
+              content={decryptedContent?.content ?? data.content}
+              media={displayData.media}
+              reserveRight={hasVideo || hasAudio}
+            />
           </Box>
         </AuthorSection>
       </ContentContainer>
