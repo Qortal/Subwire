@@ -264,13 +264,11 @@ export function SearchBox({
   const go = useCallback(
     (path: string, withFrom = false) => {
       if (trimmed) remember(trimmed);
-      navigate(
-        path,
-        withFrom ? { state: { from: location.pathname } } : undefined
-      );
+      const from = location.pathname + location.search;
+      navigate(path, withFrom ? { state: { from } } : undefined);
       afterNavigate();
     },
-    [trimmed, remember, navigate, location.pathname, afterNavigate]
+    [trimmed, remember, navigate, location, afterNavigate]
   );
 
   const handleChange = (

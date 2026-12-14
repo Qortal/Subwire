@@ -203,7 +203,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
         onClick={() =>
           navigate(
             `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
-            { state: { from: location.pathname } }
+            { state: { from: location.pathname + location.search } }
           )
         }
         elevation={0}
@@ -266,7 +266,7 @@ export const ArticleCard = ({ qortalMetadata, data }: ArticleCardProps) => {
   const handleClick = () => {
     navigate(
       `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
-      { state: { from: location.pathname } }
+      { state: { from: location.pathname + location.search } }
     );
   };
 
