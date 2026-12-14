@@ -46,8 +46,9 @@ const BLOCKS = new Set([
   'TABLE',
   'UL',
 ]);
+// Font names, as in "Courier New", "Roboto Mono" or "SFMono-Regular".
 const MONOSPACE =
-  /(^|[\s,'"])(monospace|courier|consolas|menlo|monaco|inconsolata|[\w ]*mono\b|source code)/i;
+  /\b(?:monospace|courier|consolas|menlo|monaco|inconsolata|lucida console|source code)|mono\b/i;
 // Invisible characters that only get in the way (zero-width joiners stay).
 const INVISIBLE = /[\u200B\u2060\uFEFF\u00AD]/g;
 const BULLET_GLYPH = /^[(]?(\d+|[a-zA-Z]|[ivxlcdmIVXLCDM]+)[.)]/;
@@ -152,6 +153,40 @@ function isBoldWeight(w: string): boolean {
   );
 }
 
+const fontOf = (el: Element): string =>
+  (styleOf(el)?.fontFamily || el.getAttribute('face') || '').slice(0, 200);
+
+// Whether the copied text is set in a monospace font throughout (a script
+// in Courier, a site with a typewriter font): then monospace is the font,
+// not code. Counted per block, so a line with some code in it is prose.
+function monospaceIsTheFont(doc: Document): boolean {
+  const blocks = new Map<Element | null, { all: number; mono: number }>();
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const length = (node.textContent || '').replace(/\s/g, '').length;
+    const parent = node.parentElement;
+    if (!length || !parent || parent.closest('pre, code, kbd, samp')) continue;
+    let block: Element | null = parent;
+    while (block && !BLOCKS.has(block.tagName)) block = block.parentElement;
+    // The nearest element that sets a font decides.
+    let font: Element | null = parent;
+    while (font && !fontOf(font)) font = font.parentElement;
+    const entry = blocks.get(block) || { all: 0, mono: 0 };
+    entry.all += length;
+    if (font && MONOSPACE.test(fontOf(font))) entry.mono += length;
+    blocks.set(block, entry);
+  }
+  if (blocks.size < 2) return false;
+  let all = 0;
+  let mono = 0;
+  blocks.forEach((b) => {
+    all += b.all;
+    if (b.mono === b.all) mono += b.all;
+  });
+  return mono * 2 >= all;
+}
+
 function stylesToTags(doc: Document): void {
   // A <b> that is not bold: Google Docs wraps the whole copy in one.
   doc.body.querySelectorAll('b, strong').forEach((el) => {
@@ -162,6 +197,7 @@ function stylesToTags(doc: Document): void {
     const s = styleOf(el);
     if (s && s.fontStyle === 'normal') unwrap(el);
   });
+  const monoFont = monospaceIsTheFont(doc);
   const styled = Array.from(doc.body.querySelectorAll('[style], font[face]'));
   for (const el of styled) {
     const s = styleOf(el);
@@ -182,8 +218,16 @@ function stylesToTags(doc: Document): void {
       if (/^(TD|TH)$/.test(el.tagName) && /^(center|right)$/.test(s.textAlign))
         el.setAttribute('align', s.textAlign);
     }
-    const family = s?.fontFamily || el.getAttribute('face') || '';
-    if (MONOSPACE.test(family) && !el.closest('pre, code, kbd, samp'))
+    // A monospace run inside prose is inline code. Only spans and <font>:
+    // a monospace paragraph or heading is the page's own font, and code
+    // would drop the bold, italics and links inside it.
+    if (
+      !monoFont &&
+      (el.tagName === 'SPAN' || el.tagName === 'FONT') &&
+      MONOSPACE.test(fontOf(el)) &&
+      !el.closest('pre, code, kbd, samp, a') &&
+      !el.querySelector('a')
+    )
       tags.push('code');
     // Line breaks typed in pre-wrap text (posts, comments, descriptions)
     // stay line breaks: ProseMirror reads them from this one property.
