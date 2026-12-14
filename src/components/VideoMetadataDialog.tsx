@@ -243,6 +243,12 @@ const SelectedBadge = styled(Box)(({ theme }) => ({
   boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
 }));
 
+// Quill's semantic HTML writes every space as &nbsp;, so long descriptions
+// can't wrap. Keep &nbsp; only where HTML would collapse a plain space: in runs
+// of spaces and next to a tag.
+const restoreSpaces = (html: string) =>
+  html.replace(/(?<!>|&nbsp;)&nbsp;(?!<|&nbsp;)/g, ' ');
+
 interface VideoMetadataDialogProps {
   open: boolean;
   onClose: (saved: boolean) => void;
@@ -406,7 +412,7 @@ export const VideoMetadataDialog = ({
       onSave({
         title: title.trim(),
         description: description.trim(),
-        htmlDescription: htmlDescription.trim(),
+        htmlDescription: restoreSpaces(htmlDescription.trim()),
         duration,
         videoImage,
         extracts: extractedFrames,
