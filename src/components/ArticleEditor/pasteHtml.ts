@@ -13,6 +13,14 @@ export interface CleanedPaste {
   droppedImages: number;
 }
 
+export interface CleanOptions {
+  /**
+   * Whether an image copied from an editor (it has data-ref) is one of this
+   * article's own, so its ref can be kept.
+   */
+  isOwnImage?: (ref: string, src: string) => boolean;
+}
+
 const JUNK =
   'script, style, iframe, object, embed, link, meta, title, svg, button, input:not([type="checkbox"]), select, textarea, template, noscript, source, track, canvas, video, audio, clipboard-copy, form';
 const HEADINGS = 'h1, h2, h3, h4, h5, h6';
@@ -390,9 +398,24 @@ function isBlankImage(src: string): boolean {
   }
 }
 
+// An image copied from a SubWire editor keeps its ref only when it is this
+// article's: subwire-image://2 of another article is another picture, and
+// another page's draft images aren't in this one's store. Without the ref,
+// the picture itself is used.
+function checkImageRefs(doc: Document, options: CleanOptions): void {
+  doc.body.querySelectorAll('img[data-ref]').forEach((img) => {
+    const ref = img.getAttribute('data-ref') || '';
+    const src = img.getAttribute('src') || '';
+    if (!ref || !options.isOwnImage?.(ref, src))
+      img.removeAttribute('data-ref');
+  });
+}
+
 function dropRemoteImages(doc: Document): number {
   let dropped = 0;
   doc.body.querySelectorAll('img').forEach((img) => {
+    // One of this article's images (checkImageRefs), kept as it is.
+    if (img.hasAttribute('data-ref')) return;
     const emoji = emojiText(img);
     if (emoji) {
       img.replaceWith(emoji);
@@ -641,10 +664,14 @@ function removeForeignBlocks(doc: Document): void {
 }
 
 /** Clean pasted (or dropped) HTML for the article editor. */
-export function cleanPastedHtml(html: string): CleanedPaste {
+export function cleanPastedHtml(
+  html: string,
+  options: CleanOptions = {}
+): CleanedPaste {
   const doc = parse(html);
   removeJunk(doc);
   removeForeignBlocks(doc);
+  checkImageRefs(doc, options);
   convertWordLists(doc);
   fixLinks(doc);
   stylesToTags(doc);

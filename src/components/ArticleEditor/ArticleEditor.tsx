@@ -115,8 +115,9 @@ function vscodeLanguage(data: DataTransfer): string | undefined {
   }
 }
 
-// Pasted Markdown keeps only images this browser holds (data: images then go
-// to the image store); web and other articles' images are left out.
+// Pasted Markdown keeps this article's own images (their refs resolved) and
+// images this browser holds (inline data: images then go to the image
+// store); web and other articles' images are left out.
 function keepLocalImages(doc: JSONContent): number {
   let dropped = 0;
   const walk = (node: JSONContent) => {
@@ -127,8 +128,13 @@ function keepLocalImages(doc: JSONContent): number {
         return true;
       }
       const src = String(child.attrs?.src || '');
+      const ref = String(child.attrs?.ref || '');
+      const local =
+        (src.startsWith('data:image/') && src !== BLANK_IMAGE) ||
+        src.startsWith('blob:');
+      if (local && ref && ref !== src) return true;
       if (src.startsWith('blob:')) return true;
-      if (src.startsWith('data:image/') && src !== BLANK_IMAGE) {
+      if (local) {
         child.attrs = { ...child.attrs, ref: null };
         return true;
       }
@@ -353,7 +359,12 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
         attributes: { 'aria-label': 'Article body', spellcheck: 'true' },
         // Also runs for HTML dropped from another page.
         transformPastedHTML: (html: string) => {
-          const cleaned = cleanPastedHtml(html);
+          const cleaned = cleanPastedHtml(html, {
+            // Remote images of the article show as BLANK_IMAGE.
+            isOwnImage: (r, src) =>
+              resolve(r) === src ||
+              (src === BLANK_IMAGE && /^https?:\/\//i.test(r)),
+          });
           // ProseMirror parses before asking handlePaste/handleDrop; they
           // clear this when they insert the files themselves.
           droppedRef.current = cleaned.droppedImages;
