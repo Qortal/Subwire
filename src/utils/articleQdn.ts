@@ -749,7 +749,9 @@ export async function publishArticle({
             title: videoTitle,
             version: 1,
             htmlDescription: videoDescription,
-            fullDescription: stripHtmlTags(videoDescription),
+            fullDescription:
+              attachment.videoMetadata.description ||
+              stripHtmlTags(videoDescription),
             videoReference: {
               name: userName,
               identifier: existingIdentifier,
@@ -1022,7 +1024,9 @@ export async function publishArticle({
               title: videoTitle,
               version: 1,
               htmlDescription: videoDescription,
-              fullDescription: stripHtmlTags(videoDescription),
+              fullDescription:
+                attachment.videoMetadata.description ||
+                stripHtmlTags(videoDescription),
               videoReference: {
                 name: userName,
                 identifier: videoIdentifier,
@@ -1146,9 +1150,9 @@ export async function publishArticle({
               title: attachment.videoMetadata.title,
               version: 1,
               htmlDescription: attachment.videoMetadata.htmlDescription || attachment.videoMetadata.description || '',
-              fullDescription: stripHtmlTags(
-                attachment.videoMetadata.htmlDescription || attachment.videoMetadata.description || ''
-              ),
+              fullDescription:
+                attachment.videoMetadata.description ||
+                stripHtmlTags(attachment.videoMetadata.htmlDescription || ''),
               videoReference: {
                 name: userName,
                 identifier: videoIdentifier,
