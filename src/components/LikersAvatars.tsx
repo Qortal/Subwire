@@ -78,6 +78,9 @@ export const LikersAvatars = ({
     border: '2px solid',
     borderColor: ringColor,
     boxSizing: 'content-box',
+    // Opaque behind images with transparent parts, so the overlapped avatar
+    // or the cover does not show through
+    '& .MuiAvatar-img': { bgcolor: isHero ? 'grey.800' : 'background.paper' },
   } as const;
 
   return (
