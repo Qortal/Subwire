@@ -53,6 +53,9 @@ import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
 import { ScrollToTop } from '../components/ScrollToTop';
+import { HiddenPublisherNotice } from '../components/HiddenPublisherNotice';
+import { PublisherMenuButton } from '../components/PublisherMenuButton';
+import { floatingMenuButtonSx } from '../components/publisherMenuSx';
 import {
   ReadingMeta,
   ReadingProgress,
@@ -872,6 +875,14 @@ export const ArticlePage = () => {
           <ArrowBack />
         </BackButton>
         {searchButton}
+        {name && (
+          <PublisherMenuButton
+            name={name}
+            size="large"
+            menuAlign="left"
+            buttonSx={floatingMenuButtonSx}
+          />
+        )}
       </MinimalHeader>
 
       {/* Hero section with article header info */}
@@ -1115,6 +1126,7 @@ export const ArticlePage = () => {
 
           {/* Article Content */}
           <Container maxWidth="md" sx={{ py: 4 }}>
+            <HiddenPublisherNotice name={name} sx={{ mb: 3 }} />
             <ReaderToolbar
               contentRef={readerRef}
               html={processedContent}

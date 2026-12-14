@@ -38,6 +38,9 @@ import {
   GROUP_PRIVATE_EPISODE,
 } from '../utils/articleQdn';
 import { ArticleCard } from '../components/ArticleCard';
+import { HiddenPublisherNotice } from '../components/HiddenPublisherNotice';
+import { PublisherMenuButton } from '../components/PublisherMenuButton';
+import { floatingMenuButtonSx } from '../components/publisherMenuSx';
 import { ArticleFeedList } from '../components/ArticleFeedList';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { copyToClipboard } from '../utils/clipboard';
@@ -729,6 +732,20 @@ export const ProfilePage = () => {
         <HomeButton onClick={openSearchDialog} size="large" aria-label="Search">
           <SearchIcon />
         </HomeButton>
+        {name && (
+          <PublisherMenuButton
+            name={name}
+            size="large"
+            menuAlign="left"
+            buttonSx={{
+              ...floatingMenuButtonSx,
+              // As small as the home and search buttons on phones
+              width: { xs: 40, sm: 48 },
+              height: { xs: 40, sm: 48 },
+              '& .MuiSvgIcon-root': { fontSize: { xs: 20, sm: 24 } },
+            }}
+          />
+        )}
       </MinimalHeader>
 
       {/* Hero section with author info */}
@@ -1033,6 +1050,7 @@ export const ProfilePage = () => {
       {/* Content section */}
       <ContentSection>
         <ContentContainer maxWidth="lg" disableGutters={true}>
+          <HiddenPublisherNotice name={name} sx={{ mb: 3 }} />
           {/* Tabs for different content types */}
           <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 4 }}>
             <Tabs

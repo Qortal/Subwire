@@ -211,6 +211,8 @@ interface ArticleFeedListProps {
   retryAttempts?: number;
   styles?: { gap?: number };
   filterDuplicateIdentifiers?: { enabled: boolean };
+  /** Leaves loaded items out of the list, such as hidden publishers' */
+  hideItem?: (item: QortalMetadata) => boolean;
   // Accepted so this can stand in for qapp-core's ResourceListDisplay; the
   // feed is always a vertical, non-virtualized list of JSON articles.
   direction?: 'VERTICAL';
@@ -235,6 +237,7 @@ export const ArticleFeedList = ({
   retryAttempts = 2,
   styles,
   filterDuplicateIdentifiers,
+  hideItem,
 }: ArticleFeedListProps) => {
   const { identifierOperations } = useGlobal();
   const [builtIdentifier, setBuiltIdentifier] = useState<string | null>(null);
@@ -286,9 +289,19 @@ export const ArticleFeedList = ({
 
   useFeedScrollRestore(listName, isRestored && items.length > 0);
 
-  // A failed first page shows the retry row instead of "No results".
+  const shownItems = useMemo(
+    () => (hideItem ? items.filter((item) => !hideItem(item)) : items),
+    [items, hideItem]
+  );
+
+  // A failed first page shows the retry row instead of "No results". When
+  // everything loaded so far is hidden, the list keeps loading more.
   const canRetry = hasMore && (loadError || isLoadingMore);
-  if (isLoading || (items.length === 0 && !canRetry)) {
+  const canLoadPastHidden = hasMore && items.length > 0;
+  if (
+    isLoading ||
+    (shownItems.length === 0 && !canRetry && !canLoadPastHidden)
+  ) {
     const status: LoaderListStatus = isLoading ? 'LOADING' : 'NO_RESULTS';
     if (loaderList) return <>{loaderList(status)}</>;
     return <LoaderState status={status} />;
@@ -303,7 +316,7 @@ export const ArticleFeedList = ({
         width: '100%',
       }}
     >
-      {items.map((item, index) => (
+      {shownItems.map((item, index) => (
         <ArticleFeedItem
           key={`${item.name}-${item.service}-${item.identifier}`}
           item={item}

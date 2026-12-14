@@ -32,6 +32,7 @@ import { ArticleCard } from '../components/ArticleCard';
 import { ArticleFeedItem } from '../components/ArticleFeedList';
 import { LoaderItem } from '../components/LoaderState';
 import { useUnifiedSearch } from '../hooks/useUnifiedSearch';
+import { useHiddenPublishers } from '../hooks/useHiddenPublishers';
 import { useSearchIndex } from '../hooks/useSearchIndex';
 import { pushRecentSearch, recentSearchesAtom } from '../state/global/search';
 import {
@@ -284,16 +285,24 @@ export const SearchPage = () => {
   );
   const firstRows = useMemo(() => allRows.slice(0, 20), [allRows]);
 
+  const { hidden: hiddenPublishers, isHidden } = useHiddenPublishers();
   const newestRows = useMemo(
     () =>
       snapshot
-        ? [...snapshot.rows]
+        ? snapshot.rows
+            .filter((row) => !isHidden(row.name))
             .sort((a, b) => rowTime(b) - rowTime(a))
             .slice(0, 10)
         : [],
-    [snapshot]
+    [snapshot, isHidden]
   );
-  const activeAuthors = useMemo(() => topAuthors(snapshot, 8), [snapshot]);
+  const activeAuthors = useMemo(
+    () =>
+      topAuthors(snapshot, 8 + hiddenPublishers.length)
+        .filter((author) => !isHidden(author.name))
+        .slice(0, 8),
+    [snapshot, hiddenPublishers.length, isHidden]
+  );
 
   const openWriter = useCallback(
     (name: string) => navigate(`/author/${name}`),

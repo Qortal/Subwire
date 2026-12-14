@@ -1,4 +1,4 @@
-import { styled } from '@mui/material/styles';
+import { alpha, styled, Theme } from '@mui/material/styles';
 import { Box, Typography, Card, Avatar, Skeleton } from '@mui/material';
 import {
   PlayCircleOutline as VideoIcon,
@@ -15,6 +15,7 @@ import { LazyImage } from './LazyImage';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useCardMediaSize } from '../hooks/useCardMediaSize';
 import { LoaderItem } from './LoaderState';
+import { PublisherMenuButton } from './PublisherMenuButton';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 import { rememberCoverFromArticle } from '../utils/coverThumbCache';
@@ -93,6 +94,36 @@ const AuthorSection = styled(Box)(({ theme }) => ({
   gap: theme.spacing(1.5),
   marginTop: 'auto',
 }));
+
+// In the top right corner. Where the device can hover, it shows only while
+// the card is hovered or focused, so the cards stay calm.
+const publisherMenuSx = {
+  position: 'absolute',
+  top: 8,
+  right: 8,
+  zIndex: 3,
+  '@media (hover: hover)': {
+    opacity: 0,
+    transition: 'opacity 0.15s ease',
+    '*:hover > &, *:focus-within > &, &:has([aria-expanded="true"])': {
+      opacity: 1,
+    },
+  },
+} as const;
+
+const publisherMenuButtonSx = {
+  width: 30,
+  height: 30,
+  color: 'text.secondary',
+  bgcolor: (theme: Theme) => alpha(theme.palette.background.paper, 0.85),
+  backdropFilter: 'blur(4px)',
+  border: 1,
+  borderColor: 'divider',
+  '&:hover': {
+    color: 'text.primary',
+    bgcolor: 'background.paper',
+  },
+} as const;
 
 interface ArticleData {
   title: string;
@@ -305,6 +336,9 @@ export const ArticleCard = ({
   // Get avatar URL
   const avatarUrl = `/arbitrary/THUMBNAIL/${qortalMetadata.name}/qortal_avatar?apiVersion=2`;
 
+  // "Hide <name>" in a small menu; not on the reader's own publications
+  const showsPublisherMenu = !!auth?.address && !isOwnedPublication;
+
   return (
     <StyledCard onClick={handleClick} elevation={0}>
       {/* Media/Subscription indicator badges - positioned on card */}
@@ -313,7 +347,7 @@ export const ArticleCard = ({
           sx={{
             position: 'absolute',
             top: 12,
-            right: 12,
+            right: showsPublisherMenu ? 48 : 12,
             backgroundColor: isOwnedPublication ? '#29B6F6' : 'rgba(255, 193, 7, 0.9)',
             backdropFilter: 'blur(4px)',
             borderRadius: '8px',
@@ -389,6 +423,14 @@ export const ArticleCard = ({
         </Box>
       )}
 
+      {showsPublisherMenu && (
+        <PublisherMenuButton
+          name={qortalMetadata.name}
+          wrapperSx={publisherMenuSx}
+          buttonSx={publisherMenuButtonSx}
+        />
+      )}
+
       {/* Cover Image */}
       <CoverImageContainer>
         {coverImageUrl ? (
@@ -455,6 +497,8 @@ export const ArticleCard = ({
             mb: 0.5,
             lineHeight: 1.3,
             fontSize: '1.15rem',
+            // Clear of the menu button in the corner
+            pr: { sm: showsPublisherMenu ? 3 : 0 },
           }}
         >
           {displayTitle}

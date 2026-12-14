@@ -23,6 +23,7 @@ import { LoaderState, LoaderItem } from '../components/LoaderState';
 import { SearchBox } from '../components/search/SearchBox';
 import { WriterChips } from '../components/search/WriterResultCard';
 import { useSearchIndex } from '../hooks/useSearchIndex';
+import { useHiddenPublishers } from '../hooks/useHiddenPublishers';
 import { topAuthors } from '../utils/searchWriters';
 import {
   ENTITY_ROOT,
@@ -69,9 +70,17 @@ const selectedTabAtom = atomWithStorage<number>(
 export const DiscoverPage = () => {
   const { identifierOperations } = useGlobal();
   const { snapshot: searchIndex, status: searchIndexStatus } = useSearchIndex();
+  const { hidden: hiddenPublishers, isHidden } = useHiddenPublishers();
   const activeWriters = useMemo(
-    () => topAuthors(searchIndex, WRITER_CHIPS),
-    [searchIndex]
+    () =>
+      topAuthors(searchIndex, WRITER_CHIPS + hiddenPublishers.length)
+        .filter((author) => !isHidden(author.name))
+        .slice(0, WRITER_CHIPS),
+    [searchIndex, hiddenPublishers.length, isHidden]
+  );
+  const isHiddenItem = useCallback(
+    (item: QortalMetadata) => isHidden(item.name),
+    [isHidden]
   );
   // Keep the row's space while the index loads, so the list below doesn't
   // jump when the chips arrive. Hide it only when there's nothing to show.
@@ -435,6 +444,7 @@ export const DiscoverPage = () => {
                 enabled: true,
               }}
               secondaryDataSources={secondaryDataSources}
+              hideItem={isHiddenItem}
             />
           </Box>
         </>

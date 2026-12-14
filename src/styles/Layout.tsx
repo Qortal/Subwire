@@ -9,6 +9,7 @@ import { useGroupOwnerNames } from '../hooks/useGroupOwnerNames';
 import { useSubscriptionNotificationRegistration } from '../hooks/useSubscriptionNotificationRegistration';
 import { useSearchShortcut } from '../hooks/useSearchShortcut';
 import { SearchDialog } from '../components/search/SearchDialog';
+import { HiddenPublisherSnackbar } from '../components/HiddenPublisherSnackbar';
 import { useGlobal } from 'qapp-core';
 import { useEffect, useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -154,6 +155,7 @@ const Layout = () => {
       <main>
         <Outlet /> {/* This is where page content will be rendered */}
         <SearchDialog />
+        <HiddenPublisherSnackbar />
       </main>
       {/* Add Footer here */}
     </>

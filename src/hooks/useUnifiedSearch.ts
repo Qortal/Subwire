@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { useGlobal } from 'qapp-core';
 import { useSearchIndex } from './useSearchIndex';
+import { useHiddenPublishers } from './useHiddenPublishers';
 import {
   IndexedPublication,
   PublicationHit,
@@ -68,6 +69,10 @@ export function useUnifiedSearch(q: string, { mode }: { mode: SearchMode }) {
     if (text) ensure();
   }, [text, ensure]);
 
+  // Hidden publishers are left out of both lists
+  const { hidden, isHidden } = useHiddenPublishers();
+  const hasHidden = hidden.length > 0;
+
   // --- Publications (local) -------------------------------------------------
   const [serverRows, setServerRows] = useState<{
     q: string;
@@ -98,8 +103,17 @@ export function useUnifiedSearch(q: string, { mode }: { mode: SearchMode }) {
         ],
       };
     }
-    return searchPublications(source, text);
-  }, [writersOnly, snapshot, text, wantServer, serverRows]);
+    const hits = searchPublications(source, text);
+    return hasHidden ? hits.filter((hit) => !isHidden(hit.row.name)) : hits;
+  }, [
+    writersOnly,
+    snapshot,
+    text,
+    wantServer,
+    serverRows,
+    hasHidden,
+    isHidden,
+  ]);
 
   const publications = useMemo(
     () =>
@@ -206,10 +220,11 @@ export function useUnifiedSearch(q: string, { mode }: { mode: SearchMode }) {
     return more.q === text ? [...base, ...more.names] : base;
   }, [names, more, text]);
 
-  const rankedWriters = useMemo(
-    () => (text ? rankWriters(snapshot, text, networkNames, auth?.name) : []),
-    [snapshot, text, networkNames, auth?.name]
-  );
+  const rankedWriters = useMemo(() => {
+    if (!text) return [];
+    const ranked = rankWriters(snapshot, text, networkNames, auth?.name);
+    return hasHidden ? ranked.filter((hit) => !isHidden(hit.name)) : ranked;
+  }, [snapshot, text, networkNames, auth?.name, hasHidden, isHidden]);
 
   const writerLimit =
     mode === 'typeahead'

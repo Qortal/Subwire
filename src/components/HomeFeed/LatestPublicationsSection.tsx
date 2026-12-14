@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Box, Button, Typography } from '@mui/material';
 import { QortalMetadata, usePublish } from 'qapp-core';
 import { useNavigate } from 'react-router-dom';
@@ -6,6 +7,7 @@ import { LoaderItem } from '../LoaderState';
 import { useLatestPublications } from '../../hooks/useLatestPublications';
 import { SERVICE_DOCUMENT } from '../../constants/qdn';
 import { HomeSection } from './HomeSection';
+import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
 
 const SHOWN_PUBLICATIONS = 4;
 
@@ -24,7 +26,18 @@ const LatestPublicationItem = ({ metadata }: { metadata: QortalMetadata }) => {
 
 export const LatestPublicationsSection = () => {
   const navigate = useNavigate();
-  const { publications, hasError } = useLatestPublications(SHOWN_PUBLICATIONS);
+  const { hidden, isHidden } = useHiddenPublishers();
+  // Fetch a few extra when some publishers are hidden, to fill the section
+  const { publications: latest, hasError } = useLatestPublications(
+    hidden.length > 0 ? SHOWN_PUBLICATIONS * 3 : SHOWN_PUBLICATIONS
+  );
+  const publications = useMemo(
+    () =>
+      latest
+        ?.filter((metadata) => !isHidden(metadata.name))
+        .slice(0, SHOWN_PUBLICATIONS) ?? null,
+    [latest, isHidden]
+  );
 
   return (
     <HomeSection
