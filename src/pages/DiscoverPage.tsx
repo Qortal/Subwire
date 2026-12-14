@@ -41,7 +41,7 @@ import {
   ENTITY_ROOT,
   ENTITY_ARTICLE,
   ENTITY_EPISODE,
-} from '../utils/articleQdn';
+} from '../utils/articleLabels';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 
 declare const qortalRequest: (params: any) => Promise<any>;

@@ -27,7 +27,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useGlobal, showError, showSuccess, usePublish } from 'qapp-core';
-import { ENTITY_ARTICLE, ENTITY_ROOT } from '../utils/articleQdn';
+import { ENTITY_ARTICLE, ENTITY_ROOT } from '../utils/articleLabels';
 import { formatDistanceToNow } from 'date-fns';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 
