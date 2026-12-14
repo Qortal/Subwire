@@ -25,6 +25,7 @@ import { avatarUrl } from '../utils/avatarUrl';
 import { useArticleTips } from '../hooks/useArticleTips';
 import {
   formatQort,
+  getOwnTips,
   onlySubjectWaits,
   retryTipRecord,
   tipHashFn,
@@ -128,18 +129,38 @@ export const TipSupporters = ({
 
   const handleRetry = async () => {
     if (!identifierOperations || isRetrying) return;
-    const waiting = unrecorded.filter(
+    const retryingKind = retryKind(unrecorded);
+    // What the label says, nothing more: a tip that lacks only its subject
+    // record waits for its own "Finish publishing my comment".
+    const tips =
+      retryingKind === 'subject'
+        ? unrecorded
+        : unrecorded.filter((tip) => !onlySubjectWaits(tip));
+    const waiting = tips.filter(
       (tip) => tip.tipComment && !tip.tipComment.published
     );
-    const retryingKind = retryKind(unrecorded);
     setRetrying(retryingKind);
     setIsRetrying(true);
     let done = false;
     try {
       const hash = tipHashFn(identifierOperations);
-      for (const tip of unrecorded) {
-        await retryTipRecord(tip, hash);
+      let subjectError: unknown = null;
+      for (const tip of tips) {
+        try {
+          await retryTipRecord(tip, hash);
+        } catch (error) {
+          // Its record and comment went out and only the subject record
+          // failed: that doesn't hold up the other tips.
+          const now = getOwnTips(tip.article).find(
+            (item) => item.key === tip.key
+          );
+          if (retryingKind === 'subject' || !now || !onlySubjectWaits(now)) {
+            throw error;
+          }
+          subjectError ??= error;
+        }
       }
+      if (subjectError) throw subjectError;
       done = true;
       showSuccess(RETRY_DONE[retryingKind]);
     } catch (error) {
@@ -147,7 +168,8 @@ export const TipSupporters = ({
     } finally {
       setIsRetrying(false);
     }
-    // The button goes once it is done: focus moves on, not to the page.
+    // The button goes once it is done (or soon after, when the tips left
+    // out are settled by the thread): focus moves on, not to the page.
     if (done && !open) {
       const C = waiting[0]?.tipComment?.C;
       if (C) focusComment(C);
