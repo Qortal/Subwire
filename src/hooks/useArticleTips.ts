@@ -14,11 +14,12 @@ import {
   type Tipper,
 } from '../utils/tipQdn';
 
+const NONE: TipRecord[] = [];
+
 export interface ArticleTips {
   tippers: Tipper[];
   /** QORT in all, your own unseen tips included. */
   total: number;
-  isLoading: boolean;
   /** Your own tips whose record didn't go out (kept for a day). */
   unrecorded: OwnTip[];
   /** Your own tips whose record is being published. */
@@ -48,16 +49,21 @@ export function useArticleTips(
   useEffect(() => {
     if (!article || !author || !identifierOperations) return;
     let cancelled = false;
+    // Same key and records: keep the state as it is, so no extra render.
+    const show = (records: TipRecord[]) =>
+      setLoaded((prev) =>
+        prev?.key === key && prev.records === records ? prev : { key, records }
+      );
     const cached = peekArticleTips(article, author);
-    if (cached) setLoaded({ key, records: cached });
+    if (cached) show(cached);
     loadArticleTips(article, author, tipHashFn(identifierOperations))
       .then((records) => {
         settleOwnTips(article, records);
-        if (!cancelled) setLoaded({ key, records });
+        if (!cancelled) show(records);
       })
       .catch((error) => {
         console.error('Could not load tips', error);
-        if (!cancelled) setLoaded({ key, records: [] });
+        if (!cancelled) show(peekArticleTips(article, author) ?? NONE);
       });
     return () => {
       cancelled = true;
@@ -79,7 +85,6 @@ export function useArticleTips(
     return {
       tippers,
       total,
-      isLoading: !remote,
       unrecorded: ownForAuthor.filter((tip) => tip.status === 'unrecorded'),
       recording: ownForAuthor.some((tip) => tip.status === 'recording'),
     };

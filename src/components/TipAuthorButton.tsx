@@ -18,6 +18,7 @@ import {
 import { VolunteerActivism } from '@mui/icons-material';
 import { useGlobal, showError, showSuccess } from 'qapp-core';
 import {
+  nameOwner,
   sendResultError,
   signatureFromSendResult,
   startTipRecord,
@@ -29,21 +30,12 @@ const PRESET_AMOUNTS = [1, 5, 10];
 const CUSTOM = 'custom';
 const MAX_DECIMALS = 8;
 
-// One lookup per name, shared by every Tip button on the page.
-const ownerCache = new Map<string, Promise<string>>();
-
-const getNameOwner = (name: string): Promise<string> => {
-  const cached = ownerCache.get(name);
-  if (cached) return cached;
-  const lookup = qortalRequest({ action: 'GET_NAME_DATA', name }).then(
-    (data: { owner?: string } | null) => {
-      if (!data?.owner) throw new Error('This name has no owner');
-      return data.owner;
-    }
-  );
-  ownerCache.set(name, lookup);
-  lookup.catch(() => ownerCache.delete(name));
-  return lookup;
+// Shared with the tip list, which checks the same author's address, so the
+// page looks the author up once.
+const getNameOwner = async (name: string): Promise<string> => {
+  const owner = await nameOwner(name);
+  if (!owner) throw new Error('Please try again.');
+  return owner;
 };
 
 const parseAmount = (value: string): number | null => {
