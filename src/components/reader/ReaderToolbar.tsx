@@ -12,6 +12,8 @@ import { useHotkeys } from '../../hooks/useHotkeys';
 import { useReaderPosition } from '../../hooks/useReaderPosition';
 import { MIN_TOC_HEADINGS, TOC_RAIL_MEDIA } from './readerConstants';
 import { TocList, TocRail } from './ArticleToc';
+import { ImageLightbox } from './ImageLightbox';
+import { ReaderPrintStyles } from './ReaderPrintStyles';
 import { TextSizeControl } from './TextSizeControl';
 
 interface ReaderToolbarProps {
@@ -26,8 +28,8 @@ interface ReaderToolbarProps {
 /**
  * Reading tools above the article body: a table of contents for long
  * articles (a collapsible block, or a side rail on wide screens), the text
- * size, and shortcuts: J and K jump to the next and previous section, S
- * copies the link.
+ * size, full-screen images, print styles, and shortcuts: J and K jump to
+ * the next and previous section, S copies the link.
  */
 export const ReaderToolbar = ({
   contentRef,
@@ -59,6 +61,8 @@ export const ReaderToolbar = ({
 
   return (
     <>
+      <ImageLightbox contentRef={contentRef} html={html} />
+      <ReaderPrintStyles />
       {html && (
         <Box data-reader-no-print sx={{ mb: 3 }}>
           <Box
