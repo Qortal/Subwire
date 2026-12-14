@@ -58,7 +58,7 @@ interface ArticleFeedItemProps {
   retryAttempts: number;
 }
 
-const ArticleFeedItem = memo(function ArticleFeedItem({
+export const ArticleFeedItem = memo(function ArticleFeedItem({
   item,
   index,
   listItem,
