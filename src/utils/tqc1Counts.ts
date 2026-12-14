@@ -1,7 +1,9 @@
 /**
  * Comment counts for a page of articles from one search: every comment made
  * since the oldest article on the page, grouped by thread. No comment is
- * older than its article, so the search holds every comment of those threads.
+ * older than its article, so the search holds every comment of those threads,
+ * and of any newer article: a request for one waits for that search instead
+ * of starting another.
  */
 import {
   articleSubject,
@@ -52,9 +54,17 @@ interface Waiting {
   reject: (error: unknown) => void;
 }
 
+interface Batch {
+  /** The search holds every comment made after this time */
+  after: number;
+  waiting: Waiting[];
+}
+
 const countCache = new Map<string, { count: number; expires: number }>();
 let queue: Waiting[] = [];
 let timer: ReturnType<typeof setTimeout> | null = null;
+// Searches still running, which later requests can wait for
+const running = new Set<Batch>();
 
 // A comment published or deleted here changes the count at once.
 onThreadChange((S) => {
@@ -130,9 +140,13 @@ async function flush() {
   const waiting = queue;
   queue = [];
   if (!waiting.length) return;
+  const batch: Batch = {
+    after: Math.min(...waiting.map((w) => w.created)) - 1,
+    waiting,
+  };
+  running.add(batch);
   let threads: Map<string, ThreadComments>;
   try {
-    const after = Math.min(...waiting.map((w) => w.created)) - 1;
     const result = await qortalRequest({
       action: 'SEARCH_QDN_RESOURCES',
       service: TQC1_SERVICE,
@@ -141,25 +155,39 @@ async function flush() {
       mode: 'ALL',
       includeMetadata: true,
       excludeBlocked: true,
-      ...(after > 0 ? { after } : {}),
+      ...(batch.after > 0 ? { after: batch.after } : {}),
       limit: 0,
     });
+    // Nobody joins once the answer is here
+    running.delete(batch);
     if (!Array.isArray(result)) throw new Error('No search results');
-    threads = groupThreads(result as Tqc1Row[], waiting);
+    threads = groupThreads(result as Tqc1Row[], batch.waiting);
   } catch (error) {
+    running.delete(batch);
     // Cards search their threads one by one; the rest fail, to try again
     // later with one search
-    for (const w of waiting) if (!w.fallback) w.reject(error);
-    const fallback = waiting.filter((w) => w.fallback);
+    for (const w of batch.waiting) if (!w.fallback) w.reject(error);
+    const fallback = batch.waiting.filter((w) => w.fallback);
     if (fallback.length) await searchEachThread(fallback);
     return;
   }
-  for (const w of waiting) w.resolve(threads.get(w.S) as ThreadComments);
+  for (const w of batch.waiting) {
+    w.resolve(threads.get(w.S) as ThreadComments);
+  }
 }
 
+/** Waits for a search holding the thread: one already running, or the next. */
 function enqueue(S: string, created: number, fallback: boolean) {
   return new Promise<ThreadComments>((resolve, reject) => {
-    queue.push({ S, created, fallback, resolve, reject });
+    const waiting: Waiting = { S, created, fallback, resolve, reject };
+    for (const batch of running) {
+      // Every comment of an article made after `after` is in that search
+      if (batch.after <= 0 || created > batch.after) {
+        batch.waiting.push(waiting);
+        return;
+      }
+    }
+    queue.push(waiting);
     if (!timer) timer = setTimeout(flush, BATCH_DELAY_MS);
   });
 }
