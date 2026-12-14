@@ -6,3 +6,4 @@ export { PostTypeSelectionPage } from './PostTypeSelectionPage';
 export { EditArticlePage } from './EditArticlePage';
 export { MyPublicationsPage } from './MyPublicationsPage';
 export { ProfilePage } from './ProfilePage';
+export { SearchPage } from './SearchPage';
