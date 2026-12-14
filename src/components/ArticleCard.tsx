@@ -16,6 +16,7 @@ import { useCardMediaSize } from '../hooks/useCardMediaSize';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { ownedGroupsMapAtom } from '../state/global/profile';
+import { stripInlineMarkdown } from '../utils/cardMeta';
 
 const StyledCard = styled(Card)(({ theme }) => ({
   display: 'flex',
@@ -278,7 +279,7 @@ export const ArticleCard = ({
   // Use fallback values for encrypted content
   const displayTitle =
     displayData.title || (isEncrypted ? 'Subscription Content' : 'Untitled');
-  const displaySubtitle = displayData.subtitle;
+  const displaySubtitle = stripInlineMarkdown(displayData.subtitle);
 
   // Format the timestamp - add safety check
   const timeAgo =
