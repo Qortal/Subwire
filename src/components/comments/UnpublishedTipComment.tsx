@@ -9,6 +9,7 @@ import {
 } from '@mui/material';
 import { showError, showSuccess, useGlobal } from 'qapp-core';
 import {
+  getOwnTips,
   retryTipRecord,
   tipHashFn,
   tipRecordErrorMessage,
@@ -48,11 +49,10 @@ export function UnpublishedTipComment({
       focusComment(comment.C);
     } catch (error) {
       showError(tipRecordErrorMessage(error));
-      // The comment went out, only its subject record didn't: this row
-      // goes all the same.
-      if (error instanceof Error && error.message === 'subject-unpublished') {
-        focusComment(comment.C);
-      }
+      // The comment went out even so (its record or its subject record
+      // didn't): this row goes all the same, so focus follows the comment.
+      const now = getOwnTips(tip.article).find((item) => item.key === tip.key);
+      if (now?.tipComment?.published) focusComment(comment.C);
     } finally {
       setBusy(false);
     }
