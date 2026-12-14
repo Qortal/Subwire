@@ -54,6 +54,7 @@ import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
 import { useHasLiked } from '../hooks/useHasLiked';
 import { useLikeCount } from '../hooks/useLikeCount';
 import { copyToClipboard } from '../utils/clipboard';
+import { articleLink } from '../utils/appLinks';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
@@ -653,8 +654,7 @@ export const ArticlePage = () => {
         );
         return;
       }
-      const articleUrl = `qortal://APP/${useTestIdentifiers ? 'a-test-2' : 'Subwire'}/article/${encodeURIComponent(name)}/${encodeURIComponent(identifier)}`;
-      await copyToClipboard(articleUrl);
+      await copyToClipboard(articleLink(name, identifier));
       showSuccess('Link copied to clipboard!');
     } catch (error) {
       console.error('Error copying to clipboard:', error);
