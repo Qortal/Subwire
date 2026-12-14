@@ -412,16 +412,23 @@ export async function verifyTips(
     .map(({ record }) => record);
 }
 
+/** How far a payment may seem to come before the send started. */
+const CLOCK_ALLOWANCE_MS = 2 * 60 * 1000;
+
 /**
  * The signature of a payment just sent, when Hub didn't hand it back: the
- * newest PAYMENT from the sender to the recipient with this amount, made
- * after `since`.
+ * oldest PAYMENT from the sender to the recipient with this amount, made
+ * since `since` and not already tied to another tip. Only when
+ * `allowEarlier` is set, and nothing newer matches, one made up to two
+ * minutes before (a clock running a little ahead of the node's).
  */
 export async function findPaymentSignature(input: {
   sender: string;
   recipient: string;
   amount: number;
   since: number;
+  exclude?: Set<string>;
+  allowEarlier?: boolean;
 }): Promise<string | null> {
   const query = new URLSearchParams({
     txType: 'PAYMENT',
@@ -435,19 +442,27 @@ export async function findPaymentSignature(input: {
     if (!response.ok) return null;
     const list = (await response.json()) as PaymentTx[];
     if (!Array.isArray(list)) return null;
-    const match = list.find(
-      (tx) =>
-        tx.type === 'PAYMENT' &&
-        tx.creatorAddress === input.sender &&
-        tx.recipient === input.recipient &&
-        tx.amount != null &&
-        toUnits(tx.amount) === toUnits(input.amount) &&
-        // Allow for a clock that runs a little ahead of the node's.
-        (tx.timestamp ?? 0) >= input.since - 2 * 60 * 1000 &&
-        typeof tx.signature === 'string' &&
-        SIGNATURE.test(tx.signature)
-    );
-    return match?.signature ?? null;
+    const matches = list
+      .filter(
+        (tx): tx is PaymentTx & { signature: string } =>
+          tx.type === 'PAYMENT' &&
+          tx.creatorAddress === input.sender &&
+          tx.recipient === input.recipient &&
+          tx.amount != null &&
+          toUnits(tx.amount) === toUnits(input.amount) &&
+          typeof tx.signature === 'string' &&
+          SIGNATURE.test(tx.signature) &&
+          !input.exclude?.has(tx.signature)
+      )
+      .sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
+    const sent = matches.find((tx) => (tx.timestamp ?? 0) >= input.since);
+    if (sent) return sent.signature;
+    if (!input.allowEarlier) return null;
+    // The one closest before the send started.
+    const earlier = [...matches]
+      .reverse()
+      .find((tx) => (tx.timestamp ?? 0) >= input.since - CLOCK_ALLOWANCE_MS);
+    return earlier?.signature ?? null;
   } catch {
     return null;
   }
@@ -638,6 +653,17 @@ function setOwnTip(tip: OwnTip) {
   listeners.forEach((listener) => listener());
 }
 
+/** Signatures your other tips already stand for, so none is used twice. */
+function usedSignatures(exceptKey: string): Set<string> {
+  const used = new Set<string>();
+  for (const list of ownTips.values()) {
+    for (const tip of list) {
+      if (tip.key !== exceptKey && tip.signature) used.add(tip.signature);
+    }
+  }
+  return used;
+}
+
 async function publishTipRecord(tip: OwnTip, hash: HashFn): Promise<OwnTip> {
   const prefix = await articleTipPrefix(hash, tip.article);
   if (!prefix) throw new Error('Could not name the tip record.');
@@ -676,15 +702,21 @@ async function recordTip(
   try {
     if (!current.signature) {
       // Core may need a moment before a new payment shows in a search.
-      for (let attempt = 0; attempt < 3 && !current.signature; attempt += 1) {
+      const attempts = 3;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
         if (attempt > 0) await new Promise((r) => setTimeout(r, 2000));
         const signature = await findPaymentSignature({
           sender: context.sender,
           recipient: context.recipient,
           amount: current.amount,
           since: context.since,
+          exclude: usedSignatures(current.key),
+          allowEarlier: attempt === attempts - 1,
         });
-        if (signature) current = { ...current, signature };
+        if (signature) {
+          current = { ...current, signature };
+          break;
+        }
       }
       if (!current.signature) throw new Error('payment-not-found');
       setOwnTip(current);
