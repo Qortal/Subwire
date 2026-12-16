@@ -1,6 +1,7 @@
 import {
   memo,
   ReactNode,
+  Ref,
   RefObject,
   useEffect,
   useLayoutEffect,
@@ -20,6 +21,7 @@ import {
 import { ArticleCard } from './ArticleCard';
 import { LoaderItem, LoaderState } from './LoaderState';
 import { feedScrollKey, useArticleFeed } from '../hooks/useArticleFeed';
+import type { ResourceListHandle } from '../hooks/useListRetry';
 
 // Cards start loading their article this far before they scroll into view.
 const CARD_PRELOAD_MARGIN = '600px 0px';
@@ -187,6 +189,8 @@ interface ArticleFeedListProps {
   disableVirtualization?: boolean;
   disablePagination?: boolean;
   returnType?: 'JSON';
+  // Like ResourceListDisplay's ref: gets { resetSearch } once mounted
+  ref?: Ref<ResourceListHandle | null>;
 }
 
 /**
@@ -205,6 +209,7 @@ export const ArticleFeedList = ({
   retryAttempts = 2,
   styles,
   filterDuplicateIdentifiers,
+  ref,
 }: ArticleFeedListProps) => {
   const { identifierOperations } = useGlobal();
   const [builtIdentifier, setBuiltIdentifier] = useState<string | null>(null);
@@ -239,13 +244,29 @@ export const ArticleFeedList = ({
     ];
   }, [isWaiting, search, builtIdentifier, secondaryDataSources]);
 
-  const { items, isLoading, isLoadingMore, hasMore, loadMore, isRestored } =
-    useArticleFeed({
-      listName,
-      sources,
-      pageSize: search.limit || 20,
-      dedupeByIdentifier: !!filterDuplicateIdentifiers?.enabled,
-    });
+  const {
+    items,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    loadMore,
+    isRestored,
+    resetSearch,
+  } = useArticleFeed({
+    listName,
+    sources,
+    pageSize: search.limit || 20,
+    dedupeByIdentifier: !!filterDuplicateIdentifiers?.enabled,
+  });
+
+  // Set in an effect, as ResourceListDisplay does: useListRetry forgets the
+  // old handle in a layout effect when the list changes, before this runs.
+  useEffect(() => {
+    if (!ref) return;
+    const handle: ResourceListHandle = { resetSearch };
+    if (typeof ref === 'function') ref(handle);
+    else ref.current = handle;
+  }, [ref, resetSearch]);
 
   useFeedScrollRestore(listName, isRestored && items.length > 0);
 

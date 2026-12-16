@@ -1,13 +1,33 @@
-import { Box, CircularProgress } from '@mui/material';
+import { Box } from '@mui/material';
 import { styled } from '@mui/system';
 import { LoaderListStatus } from 'qapp-core';
-import { memo } from 'react';
+import {
+  memo,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useSlowLoad } from '../hooks/useSlowLoad';
+import { LoadRetryNotice } from './LoadRetryNotice';
 
 interface LoaderStateProps {
   status: LoaderListStatus;
   emptyIcon?: string;
   emptyTitle?: string;
   emptyMessage?: string;
+  /** Number of skeleton cards shown while loading. */
+  skeletonCount?: number;
+  /** Reloads the list. Offered when loading is slow or has failed. */
+  onRetry?: () => void;
+  /** Whether onRetry can do anything right now. Checked when the notice shows. */
+  canRetry?: () => boolean;
+  /**
+   * Tells a failed search from an empty one (resolves true when it failed).
+   * Without it, an empty list always shows the empty message.
+   */
+  checkForFailure?: () => Promise<boolean>;
 }
 
 export function LoaderState({
@@ -15,9 +35,13 @@ export function LoaderState({
   emptyIcon = '📭',
   emptyTitle = 'No results',
   emptyMessage = 'Check back later for new content.',
+  skeletonCount = 3,
+  onRetry,
+  canRetry,
+  checkForFailure,
 }: LoaderStateProps) {
   if (status === 'NO_RESULTS') {
-    return (
+    const emptyState = (
       <Box
         sx={{
           display: 'flex',
@@ -73,20 +97,123 @@ export function LoaderState({
         </Box>
       </Box>
     );
+    if (!checkForFailure) return emptyState;
+    return (
+      <EmptyOrFailed
+        checkForFailure={checkForFailure}
+        emptyState={emptyState}
+        skeletonCount={skeletonCount}
+        onRetry={onRetry}
+        canRetry={canRetry}
+      />
+    );
   }
 
   return (
+    <ListSkeleton count={skeletonCount} onRetry={onRetry} canRetry={canRetry} />
+  );
+}
+
+function ListSkeleton({
+  count,
+  onRetry,
+  canRetry,
+}: {
+  count: number;
+  onRetry?: () => void;
+  canRetry?: () => boolean;
+}) {
+  const { isSlow, restart } = useSlowLoad();
+
+  const handleRetry = useCallback(() => {
+    restart();
+    onRetry?.();
+  }, [restart, onRetry]);
+
+  // Only offer Retry when it can act (re-evaluated when the notice appears)
+  const showRetry = isSlow && !!onRetry && (canRetry ? canRetry() : true);
+
+  return (
     <Box
-      sx={{
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 4,
-      }}
+      aria-busy="true"
+      aria-label="Loading articles"
+      sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, width: '100%' }}
     >
-      <CircularProgress />
+      {isSlow && (
+        <LoadRetryNotice
+          title="Still fetching from QDN…"
+          message={
+            showRetry
+              ? 'This is taking longer than usual. You can keep waiting or try again.'
+              : 'This is taking longer than usual. Hang on a little longer.'
+          }
+          onRetry={showRetry ? handleRetry : undefined}
+        />
+      )}
+      {Array.from({ length: count }, (_, i) => (
+        <LoaderItem key={i} />
+      ))}
     </Box>
   );
+}
+
+function EmptyOrFailed({
+  checkForFailure,
+  emptyState,
+  skeletonCount,
+  onRetry,
+  canRetry,
+}: {
+  checkForFailure: () => Promise<boolean>;
+  emptyState: ReactNode;
+  skeletonCount: number;
+  onRetry?: () => void;
+  canRetry?: () => boolean;
+}) {
+  const [result, setResult] = useState<'CHECKING' | 'EMPTY' | 'FAILED'>(
+    'CHECKING'
+  );
+  // Check once each time the empty state appears, not on every re-render
+  const checkRef = useRef(checkForFailure);
+
+  useEffect(() => {
+    let cancelled = false;
+    checkRef
+      .current()
+      .then((failed) => {
+        if (!cancelled) setResult(failed ? 'FAILED' : 'EMPTY');
+      })
+      .catch(() => {
+        if (!cancelled) setResult('FAILED');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (result === 'CHECKING') {
+    return (
+      <ListSkeleton
+        count={skeletonCount}
+        onRetry={onRetry}
+        canRetry={canRetry}
+      />
+    );
+  }
+
+  if (result === 'FAILED') {
+    return (
+      <Box sx={{ padding: 4 }}>
+        <LoadRetryNotice
+          title="Couldn't load articles"
+          message="Something went wrong while fetching from QDN. Check that your node is synced, then try again."
+          onRetry={onRetry}
+        />
+      </Box>
+    );
+  }
+
+  return <>{emptyState}</>;
 }
 
 const SkeletonArticleContainer = styled(Box)(({ theme }) => ({

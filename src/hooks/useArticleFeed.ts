@@ -172,6 +172,8 @@ export function useArticleFeed({
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [isRestored, setIsRestored] = useState(false);
+  // Bumped by resetSearch, so the effect below searches again
+  const [reloadToken, setReloadToken] = useState(0);
 
   const key = useMemo(
     () =>
@@ -243,7 +245,13 @@ export function useArticleFeed({
     return () => {
       active = false;
     };
-  }, [key, listName, pageSize, dedupeByIdentifier, addList]);
+  }, [key, listName, pageSize, dedupeByIdentifier, addList, reloadToken]);
+
+  // Drops the cached feed and searches again (the list's Retry)
+  const resetSearch = useCallback(() => {
+    feeds.delete(listName);
+    setReloadToken((token) => token + 1);
+  }, [listName]);
 
   const loadMore = useCallback(async () => {
     const state = feeds.get(listName);
@@ -262,5 +270,13 @@ export function useArticleFeed({
     setIsLoadingMore(false);
   }, [key, listName, pageSize, dedupeByIdentifier, addList]);
 
-  return { items, isLoading, isLoadingMore, hasMore, loadMore, isRestored };
+  return {
+    items,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    loadMore,
+    isRestored,
+    resetSearch,
+  };
 }

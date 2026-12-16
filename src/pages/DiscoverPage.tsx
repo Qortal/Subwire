@@ -36,6 +36,7 @@ import {
   ENTITY_EPISODE,
 } from '../utils/articleLabels';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
+import { useListRetry } from '../hooks/useListRetry';
 
 const PageHeader = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
@@ -138,6 +139,10 @@ export const DiscoverPage = () => {
     return <LoaderItem />;
   }, []);
 
+  const listName = `${tabs[selectedTab].toUpperCase().replace(/\s+/g, '_')}_ARTICLES`;
+  const listRetry = useListRetry(listName);
+  const listRetryRef = useRef(listRetry); // the same object on every render
+
   const loaderList = useCallback((status: LoaderListStatus) => {
     return (
       <LoaderState
@@ -145,6 +150,9 @@ export const DiscoverPage = () => {
         emptyIcon="📝"
         emptyTitle="No articles yet"
         emptyMessage="Be the first to publish an article!"
+        onRetry={() => listRetryRef.current.retry()}
+        canRetry={() => listRetryRef.current.canRetry()}
+        checkForFailure={() => listRetryRef.current.checkForFailure()}
       />
     );
   }, []);
@@ -261,6 +269,11 @@ export const DiscoverPage = () => {
     groupEpisodeSearchPrefixes,
     selectedTab,
   ]);
+
+  // What the list's Retry and empty-list check search again
+  useEffect(() => {
+    listRetry.setListState({ search, secondaryDataSources });
+  }, [listRetry, search, secondaryDataSources]);
   // Get tab title for display
   const getTabTitle = () => {
     switch (selectedTab) {
@@ -379,6 +392,7 @@ export const DiscoverPage = () => {
             >
               <ArticleFeedList
                 key={selectedTab}
+                ref={listRetry.listRef}
                 styles={{
                   gap: 20,
                 }}
@@ -392,7 +406,7 @@ export const DiscoverPage = () => {
                     (isAccountLoading || isLoadingGroupOwnerNames))
                 }
                 retryAttempts={3}
-                listName={`${tabs[selectedTab].toUpperCase().replace(/\s+/g, '_')}_ARTICLES`}
+                listName={listName}
                 direction="VERTICAL"
                 disableVirtualization
                 disablePagination

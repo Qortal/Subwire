@@ -75,6 +75,7 @@ import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
 import { openSearchDialog } from '../state/global/search';
 import { TipAuthorButton } from '../components/TipAuthorButton';
 import { useRecentlyRead } from '../hooks/useRecentlyRead';
+import { ArticlePageSkeleton } from '../components/ArticlePageSkeleton';
 
 const CommentsSection = lazy(
   () => import('../components/comments/CommentsSection')
@@ -452,7 +453,7 @@ export const ArticlePage = () => {
   const readerRef = useRef<HTMLDivElement>(null);
 
   // Fetch the article using usePublish
-  const { resource, isLoading, hasResource } = usePublish(2, 'JSON', {
+  const { resource, isLoading, hasResource, refetch } = usePublish(2, 'JSON', {
     service: SERVICE_DOCUMENT,
     name: name || '',
     identifier: identifier || '',
@@ -732,9 +733,7 @@ export const ArticlePage = () => {
           </BackButton>
           {searchButton}
         </MinimalHeader>
-        <LoadingContainer>
-          <CircularProgress />
-        </LoadingContainer>
+        <ArticlePageSkeleton onRetry={refetch} />
       </>
     );
   }
