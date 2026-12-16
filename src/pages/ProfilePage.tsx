@@ -209,8 +209,10 @@ export const ProfilePage = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [coverImageLoaded, setCoverImageLoaded] = useState(false);
 
-  // State to control when to show the list (wait for profile groupId check)
-  const [isReadyToShowList, setIsReadyToShowList] = useState(false);
+  // State to control when to show the list (wait for profile groupId check).
+  // Holds the author name the list is ready for, so a new author starts over.
+  const [readyListName, setReadyListName] = useState<string | null>(null);
+  const isReadyToShowList = readyListName === (name || '');
 
   // Check if this is the logged-in user's profile
   const isOwnProfile = auth?.name === name;
@@ -220,7 +222,11 @@ export const ProfilePage = () => {
   const [profileName] = useAtom(profileNameAtom);
 
   // Fetch profile data for other users (or own profile if not in global state)
-  const { profile: fetchedProfile, refetch } = useFetchProfile(name || '');
+  const {
+    profile: fetchedProfile,
+    isLoading: isLoadingFetchedProfile,
+    refetch,
+  } = useFetchProfile(name || '');
 
   // Use global state for own profile if it matches, otherwise use fetched profile
   const profile =
@@ -317,43 +323,29 @@ export const ProfilePage = () => {
     img.onload = () => setCoverImageLoaded(true);
   }, [profile?.coverImage]);
 
-  // Track previous profile existence to detect when profile actually loads
-  const prevProfileExistsRef = useRef(false);
-  
-  // Wait up to 3 seconds for profile to load before showing the list
-  // This ensures encrypted content is included from the start if available
-  useEffect(() => {
-    // Reset when name changes
-    setIsReadyToShowList(false);
-    prevProfileExistsRef.current = false;
+  // The list can show once the profile has loaded (or is known to be missing)
+  // and, if it has a group, once the group search prefixes are built, so
+  // group content is included from the start.
+  const profileSettled = !!profile || !isLoadingFetchedProfile;
+  const groupPrefixesSettled =
+    !profile?.groupId || (!!encryptedArticlePrefix && !!encryptedEpisodePrefix);
+  const canShowList = profileSettled && groupPrefixesSettled;
 
-    // Set up 3-second timeout
+  // Wait up to 3 seconds for that before showing the list anyway
+  useEffect(() => {
+    const listName = name || '';
+    if (canShowList) {
+      setReadyListName(listName);
+      return;
+    }
+
     const timeout = setTimeout(() => {
-      setIsReadyToShowList(true);
+      setReadyListName(listName);
     }, 3000);
 
-    // If we get a profile (with or without groupId), we can show the list immediately
-    const checkProfile = () => {
-      const currentProfile =
-        isOwnProfile && profileName === name
-          ? globalProfileData
-          : fetchedProfile;
-
-      const profileExists = currentProfile !== null && currentProfile !== undefined;
-      
-      // Only trigger if profile existence changed from false to true
-      if (profileExists && !prevProfileExistsRef.current) {
-        prevProfileExistsRef.current = true;
-        clearTimeout(timeout);
-        setIsReadyToShowList(true);
-      }
-    };
-
-    checkProfile();
-
-    // Cleanup timeout on unmount or name change
+    // Cleanup timeout on unmount, name change, or once the list can show
     return () => clearTimeout(timeout);
-  }, [name, isOwnProfile, profileName]);
+  }, [name, canShowList]);
 
   // Track previous episode search prefix to detect when it actually changes
   const prevEpisodeSearchPrefixRef = useRef<string | null>(null);
@@ -382,81 +374,56 @@ export const ProfilePage = () => {
     buildPrefix();
   }, [identifierOperations]);
 
-  // Track previous values to detect when they actually change
-  const prevGroupIdRef = useRef<number | undefined>(undefined);
-  const prevEncryptedArticlePrefixRef = useRef<string | null>(null);
-  const prevEncryptedEpisodePrefixRef = useRef<string | null>(null);
-  
+  // Group of the profile shown on this page. A number, so the effect below
+  // re-runs exactly when the group is known or changes.
+  const profileGroupId = profile?.groupId;
+
   // Build encrypted article/episode search prefixes if a groupId is available
   // This runs independently and doesn't block the main content loading
   useEffect(() => {
+    let cancelled = false;
+
     const buildEncryptedPrefixes = async () => {
       if (!identifierOperations || !name) {
         return;
       }
 
-      // Try to get groupId from either source
-      // For own profile: use globalProfileData if available (loads faster)
-      // For other profiles: use fetchedProfile when it loads
-      const groupId = isOwnProfile
-        ? globalProfileData?.groupId
-        : fetchedProfile?.groupId;
-
-      // Only rebuild if groupId actually changed
-      if (groupId === prevGroupIdRef.current) {
-        return;
-      }
-      
-      prevGroupIdRef.current = groupId;
-
-      if (!groupId) {
+      if (!profileGroupId) {
         // No group attached - clear any existing prefixes
-        if (prevEncryptedArticlePrefixRef.current !== null) {
-          prevEncryptedArticlePrefixRef.current = null;
-          setEncryptedArticlePrefix(null);
-        }
-        if (prevEncryptedEpisodePrefixRef.current !== null) {
-          prevEncryptedEpisodePrefixRef.current = null;
-          setEncryptedEpisodePrefix(null);
-        }
+        setEncryptedArticlePrefix(null);
+        setEncryptedEpisodePrefix(null);
         return;
       }
 
       try {
-        // Build prefix for encrypted articles
-        const encryptedArticlePfx =
-          await identifierOperations.buildSearchPrefix(
-            groupId.toString(),
+        // Build prefixes for encrypted articles and episodes
+        const [encryptedArticlePfx, encryptedEpisodePfx] = await Promise.all([
+          identifierOperations.buildSearchPrefix(
+            profileGroupId.toString(),
             '',
             GROUP_PRIVATE_ARTICLE
-          );
-        
-        // Only update if prefix actually changed
-        if (encryptedArticlePfx !== prevEncryptedArticlePrefixRef.current) {
-          prevEncryptedArticlePrefixRef.current = encryptedArticlePfx;
-          setEncryptedArticlePrefix(encryptedArticlePfx);
-        }
-
-        // Build prefix for encrypted episodes
-        const encryptedEpisodePfx =
-          await identifierOperations.buildSearchPrefix(
-            groupId.toString(),
+          ),
+          identifierOperations.buildSearchPrefix(
+            profileGroupId.toString(),
             '',
             GROUP_PRIVATE_EPISODE
-          );
-        
-        // Only update if prefix actually changed
-        if (encryptedEpisodePfx !== prevEncryptedEpisodePrefixRef.current) {
-          prevEncryptedEpisodePrefixRef.current = encryptedEpisodePfx;
-          setEncryptedEpisodePrefix(encryptedEpisodePfx);
-        }
+          ),
+        ]);
+        if (cancelled) return;
+
+        setEncryptedArticlePrefix(encryptedArticlePfx);
+        setEncryptedEpisodePrefix(encryptedEpisodePfx);
       } catch (error) {
         console.error('Failed to build encrypted search prefixes:', error);
       }
     };
 
     buildEncryptedPrefixes();
-  }, [identifierOperations, name, isOwnProfile]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [identifierOperations, name, profileGroupId]);
 
   // Search params for articles
   const articlesSearch = useMemo(() => {

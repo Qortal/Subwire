@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { useSetAtom } from 'jotai';
 import { useGlobal } from 'qapp-core';
 import {
@@ -24,23 +24,11 @@ export const useInitializeProfile = () => {
   const setIsLoadingProfile = useSetAtom(isLoadingProfileAtom);
   const setProfileName = useSetAtom(profileNameAtom);
 
-  // Track previous values to prevent infinite re-renders
-  const prevAuthNameRef = useRef<string>('');
-  const prevIdentifierOperationsRef = useRef<string>('');
-
   useEffect(() => {
-    const currentAuthName = auth?.name || '';
-    const currentIdentifierOperations = identifierOperations ? 'present' : '';
-
-    if (
-      currentAuthName === prevAuthNameRef.current &&
-      currentIdentifierOperations === prevIdentifierOperationsRef.current
-    ) {
-      return;
-    }
-
-    prevAuthNameRef.current = currentAuthName;
-    prevIdentifierOperationsRef.current = currentIdentifierOperations;
+    // Set when the name changes (or React runs the effect twice in
+    // development), so a slower load for the previous name never lands
+    // under the new one.
+    let cancelled = false;
 
     const initializeProfile = async () => {
       // Only try to load if user is authenticated and has a name
@@ -65,6 +53,7 @@ export const useInitializeProfile = () => {
       try {
         // Step 1: Check cache first (fast)
         const cachedProfile = await loadProfileFromCache(auth.name);
+        if (cancelled) return;
 
         if (cachedProfile) {
           setProfileData(cachedProfile);
@@ -79,6 +68,7 @@ export const useInitializeProfile = () => {
           auth.name,
           identifierOperations
         );
+        if (cancelled) return;
 
         if (profile) {
           // Profile exists on QDN
@@ -95,17 +85,24 @@ export const useInitializeProfile = () => {
           setProfileName(null);
         }
       } catch (error) {
+        if (cancelled) return;
         console.error('Error initializing profile:', error);
         // Error occurred - assume no profile and let user create one
         setHasProfile(false);
         setProfileData(null);
         setProfileName(null);
       } finally {
-        setIsLoadingProfile(false);
+        if (!cancelled) {
+          setIsLoadingProfile(false);
+        }
       }
     };
 
     initializeProfile();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     auth?.name,
     identifierOperations,

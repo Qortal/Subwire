@@ -21,6 +21,9 @@ export function useGroupDetails(groupId: number | null | undefined) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Ignore a slower response for a group id that is no longer current
+    let cancelled = false;
+
     const fetchGroupDetails = async () => {
       if (!groupId) {
         setGroupDetails(null);
@@ -43,20 +46,28 @@ export function useGroupDetails(groupId: number | null | undefined) {
         }
 
         const data = await response.json();
+        if (cancelled) return;
         const copiedData = structuredClone(data);
         const memberCount = copiedData?.memberCount - 1;
         copiedData.memberCount = memberCount;
         setGroupDetails(copiedData);
       } catch (err) {
+        if (cancelled) return;
         console.error('Error fetching group details:', err);
         setError(err instanceof Error ? err.message : 'Failed to fetch group');
         setGroupDetails(null);
       } finally {
-        setIsLoading(false);
+        if (!cancelled) {
+          setIsLoading(false);
+        }
       }
     };
 
     fetchGroupDetails();
+
+    return () => {
+      cancelled = true;
+    };
   }, [groupId]);
 
   return {

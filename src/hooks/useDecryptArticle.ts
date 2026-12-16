@@ -50,6 +50,9 @@ export function useDecryptArticle(
   const [decryptionError, setDecryptionError] = useState<string | null>(null);
 
   useEffect(() => {
+    // Ignore the result if the article changed while decrypting
+    let cancelled = false;
+
     const attemptDecryption = async () => {
       // Reset state when article changes
       setDecryptedContent(null);
@@ -70,6 +73,7 @@ export function useDecryptArticle(
           groupId: article.groupId,
           base64: article.encryptedContent,
         });
+        if (cancelled) return;
 
         // Parse the decrypted content
         // The decrypted content is base64 encoded JSON
@@ -80,6 +84,7 @@ export function useDecryptArticle(
         setDecryptedContent(parsedContent);
         setDecryptionFailed(false);
       } catch (error: any) {
+        if (cancelled) return;
         console.error('Failed to decrypt article content:', error);
         setDecryptionFailed(true);
 
@@ -97,11 +102,17 @@ export function useDecryptArticle(
           );
         }
       } finally {
-        setIsDecrypting(false);
+        if (!cancelled) {
+          setIsDecrypting(false);
+        }
       }
     };
 
     attemptDecryption();
+
+    return () => {
+      cancelled = true;
+    };
   }, [article?.encryptedContent, article?.groupId]);
 
   return {

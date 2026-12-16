@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useGlobal } from 'qapp-core';
 import { fetchProfileFromQdn, Profile } from '../utils/profileQdn';
 
@@ -16,65 +16,56 @@ interface UseFetchProfileReturn {
  */
 export function useFetchProfile(qortalName: string): UseFetchProfileReturn {
   const { identifierOperations } = useGlobal();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The result remembers which name it belongs to, so a page that switches
+  // from one author to another never shows the previous author's profile.
+  const [result, setResult] = useState<{
+    name: string;
+    profile: Profile | null;
+    error: string | null;
+  } | null>(null);
+  const [isFetching, setIsFetching] = useState(true);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
 
-  // Track previous values to prevent infinite re-renders
-  const prevQortalNameRef = useRef<string>('');
-  const prevIdentifierOperationsRef = useRef<string>('');
-  const prevRefetchTriggerRef = useRef<number>(0);
-
   useEffect(() => {
-    const currentIdentifierOperations = identifierOperations ? 'present' : '';
-    
-    if (
-      qortalName === prevQortalNameRef.current &&
-      currentIdentifierOperations === prevIdentifierOperationsRef.current &&
-      refetchTrigger === prevRefetchTriggerRef.current
-    ) {
-      return;
-    }
-
-    prevQortalNameRef.current = qortalName;
-    prevIdentifierOperationsRef.current = currentIdentifierOperations;
-    prevRefetchTriggerRef.current = refetchTrigger;
-
-    let isMounted = true;
+    // Each run owns its request. A later run (new name, refetch, or React
+    // running the effect twice in development) makes this one ignore its result.
+    let cancelled = false;
 
     const fetchProfile = async () => {
       if (!qortalName) {
-        setProfile(null);
-        setIsLoading(false);
-        setError('Qortal name is required');
+        setResult({
+          name: '',
+          profile: null,
+          error: 'Qortal name is required',
+        });
+        setIsFetching(false);
         return;
       }
 
-      setIsLoading(true);
-      setError(null);
+      setIsFetching(true);
 
       try {
         const { profile: fetchedProfile, error: fetchError } =
           await fetchProfileFromQdn(qortalName, identifierOperations);
 
-        if (!isMounted) return;
+        if (cancelled) return;
 
-        if (fetchError) {
-          setError(fetchError);
-          setProfile(null);
-        } else {
-          setProfile(fetchedProfile);
-          setError(null);
-        }
+        setResult({
+          name: qortalName,
+          profile: fetchError ? null : fetchedProfile,
+          error: fetchError,
+        });
       } catch (err) {
-        if (!isMounted) return;
+        if (cancelled) return;
         console.error('Error fetching profile:', err);
-        setError(err instanceof Error ? err.message : 'Failed to fetch profile');
-        setProfile(null);
+        setResult({
+          name: qortalName,
+          profile: null,
+          error: err instanceof Error ? err.message : 'Failed to fetch profile',
+        });
       } finally {
-        if (isMounted) {
-          setIsLoading(false);
+        if (!cancelled) {
+          setIsFetching(false);
         }
       }
     };
@@ -82,7 +73,7 @@ export function useFetchProfile(qortalName: string): UseFetchProfileReturn {
     fetchProfile();
 
     return () => {
-      isMounted = false;
+      cancelled = true;
     };
   }, [qortalName, identifierOperations, refetchTrigger]);
 
@@ -90,6 +81,12 @@ export function useFetchProfile(qortalName: string): UseFetchProfileReturn {
     setRefetchTrigger((prev) => prev + 1);
   };
 
-  return { profile, isLoading, error, refetch };
-}
+  const current = result && result.name === qortalName ? result : null;
 
+  return {
+    profile: current?.profile ?? null,
+    isLoading: isFetching || !current,
+    error: current?.error ?? null,
+    refetch,
+  };
+}
