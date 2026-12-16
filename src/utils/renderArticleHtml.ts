@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { processLinks } from './processLinks';
+import { setArticleImageAttributes } from './articleImages';
 
 /**
  * Turns article Markdown into HTML that is safe to put in the page.
@@ -9,7 +10,7 @@ import { processLinks } from './processLinks';
  * and links with any scheme. Everything is passed through DOMPurify with an
  * article allow-list: script, event handlers, iframes, forms and inline
  * styles are dropped, links keep only http(s), qortal://, mailto: and
- * #anchors, and images keep only data:image, blob: (editor previews) and
+ * #anchors, and images keep only data:image, blob: (article images) and
  * Qortal resource paths. Hub doesn't load images from other sites, and
  * srcset, poster and background are dropped so nothing else can either.
  */
@@ -44,6 +45,10 @@ purifier.addHook('afterSanitizeAttributes', (node) => {
     node.setAttribute('type', 'checkbox');
     node.setAttribute('disabled', '');
     if (checked) node.setAttribute('checked', '');
+    return;
+  }
+  if (node.nodeName === 'IMG') {
+    setArticleImageAttributes(node);
     return;
   }
   if (node.nodeName !== 'A') return;
@@ -84,11 +89,20 @@ export function sanitizeArticleHtml(html: string): string {
   return purifier.sanitize(html, SANITIZE_CONFIG) as string;
 }
 
+// The last result, so a page that renders again with the same text (an
+// unrelated state change, or a preview while the author edits the title)
+// doesn't parse and sanitize the whole article again.
+let lastMarkdown: string | undefined;
+let lastHtml = '';
+
 export function renderArticleHtml(markdown: string): string {
+  if (markdown === lastMarkdown) return lastHtml;
   const html = marked.parse(markdown, {
     breaks: true, // Support line breaks
     gfm: true, // GitHub Flavored Markdown
     async: false,
   });
-  return sanitizeArticleHtml(processLinks(html));
+  lastHtml = sanitizeArticleHtml(processLinks(html));
+  lastMarkdown = markdown;
+  return lastHtml;
 }

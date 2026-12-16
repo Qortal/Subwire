@@ -46,7 +46,6 @@ import {
 } from 'qapp-core';
 import {
   publishArticle,
-  restoreImagesForDisplay,
   MediaAttachment,
   ArticleMedia,
   VideoMetadata,
@@ -59,6 +58,8 @@ import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 import { deleteDraft, generateDraftId } from '../utils/draftStorage';
 import { renderArticleHtml } from '../utils/renderArticleHtml';
+import { replaceArticleImageRefs } from '../utils/articleImages';
+import { useArticleImageUrls } from '../hooks/useArticleImageUrls';
 import { handleArticleLinkClick } from '../utils/articleLinkClick';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 
@@ -348,6 +349,10 @@ export const EditArticlePage = () => {
 
   // Decrypt encrypted article content (for private group articles)
   const { decryptedContent } = useDecryptArticle(articleData || null);
+  // The preview shows stored images as short object URLs, not data URLs
+  const previewImageUrls = useArticleImageUrls(
+    articleData?.images || decryptedContent?.images
+  );
   const isEncryptedArticle =
     !!articleData?.groupId && !!articleData?.encryptedContent;
   const hasInitializedRef = useRef(false);
@@ -1421,18 +1426,11 @@ export const EditArticlePage = () => {
                       onClick={handleArticleLinkClick}
                       dangerouslySetInnerHTML={{
                         __html: (() => {
-                          // First restore subwire-image:// references with actual base64 data for preview
-                          let previewContent = content;
-                          const previewImages =
-                            (articleData?.images as any[]) ||
-                            (decryptedContent?.images as any[]) ||
-                            [];
-                          if (previewImages.length > 0) {
-                            previewContent = restoreImagesForDisplay(
-                              content,
-                              previewImages
-                            );
-                          }
+                          // First restore subwire-image:// references with the stored images for preview
+                          const previewContent = replaceArticleImageRefs(
+                            content,
+                            previewImageUrls
+                          );
 
                           // Then render markdown like ArticlePage
                           return renderArticleHtml(previewContent);
