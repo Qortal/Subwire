@@ -39,6 +39,7 @@ import {
 } from '../utils/articleLabels';
 import { ArticleCard } from '../components/ArticleCard';
 import { ArticleFeedList } from '../components/ArticleFeedList';
+import { ScrollToTop } from '../components/ScrollToTop';
 import { copyToClipboard } from '../utils/clipboard';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
@@ -1245,6 +1246,7 @@ export const ProfilePage = () => {
           currentProfile={profile || undefined}
         />
       )}
+      <ScrollToTop />
     </>
   );
 };

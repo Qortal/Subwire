@@ -52,6 +52,13 @@ import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
 import { useArticleLikes } from '../hooks/useArticleLikes';
 import { LikeButton } from '../components/LikeButton';
+import { ScrollToTop } from '../components/ScrollToTop';
+import {
+  ReadingMeta,
+  ReadingProgress,
+  ReaderToolbar,
+  EndOfArticle,
+} from '../components/reader';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useIsAccountLoading } from '../hooks/useAccountStatus';
@@ -63,6 +70,7 @@ import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useCommentCount } from '../hooks/useCommentCount';
 import { scrollToComments } from '../utils/scrollToComments';
 import { ArticleShareMenu } from '../components/ArticleShareMenu';
+import { buildArticleLink } from '../utils/torqShare';
 import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
 import { openSearchDialog } from '../state/global/search';
 
@@ -258,7 +266,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
   overflowWrap: 'break-word',
   wordBreak: 'break-word',
   overflow: 'hidden',
-  fontSize: '1.125rem',
+  fontSize: 'calc(1.125rem * var(--reader-font-scale, 1))',
   lineHeight: 1.8,
   color: theme.palette.text.primary,
   '& *': {
@@ -271,13 +279,13 @@ const ArticleContent = styled(Box)(({ theme }) => ({
   },
   '& h2': {
     fontWeight: 700,
-    fontSize: '1.75rem',
+    fontSize: 'calc(1.75rem * var(--reader-font-scale, 1))',
     marginTop: theme.spacing(5),
     marginBottom: theme.spacing(2),
   },
   '& h3': {
     fontWeight: 600,
-    fontSize: '1.4rem',
+    fontSize: 'calc(1.4rem * var(--reader-font-scale, 1))',
     marginTop: theme.spacing(4),
     marginBottom: theme.spacing(2),
   },
@@ -301,7 +309,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
     borderRadius: theme.shape.borderRadius,
     overflow: 'auto',
     margin: theme.spacing(3, 0),
-    fontSize: '0.9rem',
+    fontSize: 'calc(0.9rem * var(--reader-font-scale, 1))',
     lineHeight: 1.5,
   },
   '& pre code': {
@@ -439,6 +447,7 @@ export const ArticlePage = () => {
   const { auth, lists } = useGlobal();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const videoRef = useRef<any>(null);
+  const readerRef = useRef<HTMLDivElement>(null);
 
   // Fetch the article using usePublish
   const { resource, isLoading, hasResource } = usePublish(2, 'JSON', {
@@ -635,6 +644,20 @@ export const ArticlePage = () => {
     [articleData, identifier, name, qortalMetadata?.name]
   );
 
+  // Copies the article link (the reader's S shortcut), like the share menu
+  const handleCopyLink = useCallback(async () => {
+    if (!shareArticle) return;
+    try {
+      await copyToClipboard(
+        buildArticleLink(shareArticle.authorName, shareArticle.identifier)
+      );
+      showSuccess('Link copied to clipboard!');
+    } catch (error) {
+      console.error('Error copying to clipboard:', error);
+      showError('Failed to copy link. Please try again.');
+    }
+  }, [shareArticle]);
+
   const handleDelete = async () => {
     if (!qortalMetadata || !articleData) return;
 
@@ -808,6 +831,8 @@ export const ArticlePage = () => {
 
   return (
     <>
+      <ReadingProgress targetRef={readerRef} />
+      <ScrollToTop />
       {/* Minimal header with back button */}
       <MinimalHeader>
         <BackButton onClick={handleBack} size="large">
@@ -857,6 +882,12 @@ export const ArticlePage = () => {
                   >
                     {timeAgo}
                   </Typography>
+                  <ReadingMeta
+                    content={displayArticleData.content}
+                    type={displayArticleData.type}
+                    videos={videosWithMetadata}
+                    audios={audiosWithMetadata}
+                  />
                 </Box>
               </Box>
             </AuthorInfo>
@@ -1043,6 +1074,11 @@ export const ArticlePage = () => {
 
           {/* Article Content */}
           <Container maxWidth="md" sx={{ py: 4 }}>
+            <ReaderToolbar
+              contentRef={readerRef}
+              html={processedContent}
+              onCopyLink={handleCopyLink}
+            />
             {/* Show paywall if content is encrypted and decryption failed */}
             {articleData.encryptedContent && decryptionFailed ? (
               <EncryptedContentContainer>
@@ -1096,6 +1132,7 @@ export const ArticlePage = () => {
               </EncryptedContentContainer>
             ) : (
               <ArticleContent
+                ref={readerRef}
                 onClick={(e) => {
                   const target = e.target as HTMLElement;
                   const link = target.closest('a');
@@ -1191,6 +1228,11 @@ export const ArticlePage = () => {
             </Suspense>
           </Container>
         </ContentContainer>
+        <EndOfArticle
+          name={name}
+          identifier={identifier}
+          hideSubscribe={isAuthor || !!articleData.encryptedContent}
+        />
       </ContentSection>
 
       <Dialog

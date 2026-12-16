@@ -22,6 +22,7 @@ import {
 } from '../state/global/profile';
 import { ArticleCard } from '../components/ArticleCard';
 import { ArticleFeedList } from '../components/ArticleFeedList';
+import { ScrollToTop } from '../components/ScrollToTop';
 import { LoaderState, LoaderItem } from '../components/LoaderState';
 import { useGroupFeedPrefixes } from '../hooks/useGroupFeedPrefixes';
 import { useIsAccountLoading } from '../hooks/useAccountStatus';
@@ -416,6 +417,7 @@ export const DiscoverPage = () => {
             </Box>
           </>
       </Container>
+      <ScrollToTop />
     </>
   );
 };
