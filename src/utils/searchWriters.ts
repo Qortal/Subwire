@@ -11,6 +11,7 @@ import {
   throwIfAborted,
 } from './searchIndex';
 import { fold, wordStartIndex } from './searchText';
+import type { WriterLikes } from './writerLikes';
 
 export interface WriterHit {
   name: string;
@@ -314,16 +315,38 @@ export function rankWriters(
   return hits;
 }
 
+const posts = (a: AuthorStats) => a.essays + a.episodes + a.groupPosts;
+
 /** The most active SubWire authors: by post count, then by latest post. */
 export function topAuthors(
   snap: SearchIndexSnapshot | null,
   count: number
 ): AuthorStats[] {
   if (!snap) return [];
-  const posts = (a: AuthorStats) => a.essays + a.episodes + a.groupPosts;
   return [...snap.authors.values()]
     .sort((a, b) => posts(b) - posts(a) || b.latest - a.latest)
     .slice(0, count);
+}
+
+/**
+ * The most liked SubWire authors: by the likes their publications got from
+ * other readers (see likesByWriter), then by post count and latest post.
+ * Without likes (their search failed), the most active.
+ */
+export function popularAuthors(
+  snap: SearchIndexSnapshot | null,
+  likes: Map<string, WriterLikes> | null,
+  count: number
+): AuthorStats[] {
+  if (!snap) return [];
+  const liked = (key: string) => likes?.get(key)?.likes ?? 0;
+  return [...snap.authors]
+    .sort(
+      ([keyA, a], [keyB, b]) =>
+        liked(keyB) - liked(keyA) || posts(b) - posts(a) || b.latest - a.latest
+    )
+    .slice(0, count)
+    .map(([, author]) => author);
 }
 
 const plural = (n: number, one: string, many: string) =>

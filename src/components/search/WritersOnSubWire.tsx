@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { Box, Skeleton, SxProps, Theme, Typography } from '@mui/material';
-import { useSearchIndex } from '../../hooks/useSearchIndex';
+import { useIndexLikes } from '../../hooks/useIndexLikes';
 import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
-import { topAuthors } from '../../utils/searchWriters';
+import { popularAuthors } from '../../utils/searchWriters';
+import { likesByWriter } from '../../utils/writerLikes';
 import { WriterChips } from './WriterResultCard';
 
 const WRITER_CHIPS = 6;
@@ -37,21 +38,34 @@ const WriterChipsSkeleton = () => (
 );
 
 /**
- * "Writers on SubWire": the most active writers, each opening their page.
- * It keeps its space while the search index loads, so what is below doesn't
- * jump when the names arrive, and leaves itself out when there are none.
+ * "Writers on SubWire": the most liked writers, by the likes their
+ * publications got from other readers, each opening their page. It keeps its
+ * space while the search index and the likes load, so what is below doesn't
+ * jump and the names don't change places when the likes arrive, and leaves
+ * itself out when there are none.
  */
 export const WritersOnSubWire = ({ sx }: { sx?: SxProps<Theme> }) => {
-  const { snapshot: searchIndex, status } = useSearchIndex();
+  const {
+    snapshot: searchIndex,
+    status,
+    likes,
+    isLoading: isLoadingLikes,
+  } = useIndexLikes();
   const { hidden, isHidden } = useHiddenPublishers();
+  const writerLikes = useMemo(
+    () => (searchIndex && likes ? likesByWriter(searchIndex, likes) : null),
+    [searchIndex, likes]
+  );
   const writers = useMemo(
     () =>
-      topAuthors(searchIndex, WRITER_CHIPS + hidden.length)
+      popularAuthors(searchIndex, writerLikes, WRITER_CHIPS + hidden.length)
         .filter((author) => !isHidden(author.name))
         .slice(0, WRITER_CHIPS),
-    [searchIndex, hidden.length, isHidden]
+    [searchIndex, writerLikes, hidden.length, isHidden]
   );
-  const shows = searchIndex ? writers.length > 0 : status !== 'error';
+  // Without likes (their search failed), the most active writers
+  const isReady = !!searchIndex && !isLoadingLikes;
+  const shows = isReady ? writers.length > 0 : status !== 'error';
   if (!shows) return null;
 
   return (
@@ -63,7 +77,7 @@ export const WritersOnSubWire = ({ sx }: { sx?: SxProps<Theme> }) => {
       >
         Writers on SubWire
       </Typography>
-      {searchIndex ? (
+      {isReady ? (
         <WriterChips authors={writers} rowSx={chipRowSx} />
       ) : (
         <WriterChipsSkeleton />
