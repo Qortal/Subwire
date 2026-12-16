@@ -74,9 +74,17 @@ const HeroSubtitleInput = styled(InputBase)(({ theme }) => ({
   },
 }));
 
-// Without a cover: plain fields on the page.
+// Without a cover: plain fields on the page, their text in line with the
+// body's.
+const flushFieldSx = {
+  '& .MuiInputBase-root': { paddingLeft: 0, paddingRight: 0 },
+  '& .MuiFormHelperText-root': { marginLeft: 0, marginRight: 0 },
+};
+
 const TitleField = styled(TextField)(({ theme }) => ({
+  ...flushFieldSx,
   '& .MuiInputBase-root': {
+    ...flushFieldSx['& .MuiInputBase-root'],
     fontSize: '2.5rem',
     fontWeight: 700,
     lineHeight: 1.3,
@@ -93,7 +101,9 @@ const TitleField = styled(TextField)(({ theme }) => ({
 }));
 
 const SubtitleField = styled(TextField)(({ theme }) => ({
+  ...flushFieldSx,
   '& .MuiInputBase-root': {
+    ...flushFieldSx['& .MuiInputBase-root'],
     fontSize: '1.25rem',
     color: theme.palette.text.secondary,
   },

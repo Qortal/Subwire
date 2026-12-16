@@ -814,7 +814,7 @@ export const WritePage = () => {
                   my: 1,
                   flex: { xs: 1, sm: 'none' },
                   fontSize: { xs: '0.875rem', sm: '1rem' },
-                  px: { xs: 1.5, sm: 3 },
+                  px: { xs: 1, sm: 3 },
                 }}
               />
               <PublishButton
@@ -828,7 +828,9 @@ export const WritePage = () => {
                   my: 1,
                   flex: { xs: 1, sm: 'none' },
                   fontSize: { xs: '0.875rem', sm: '1rem' },
-                  px: { xs: 1.5, sm: 3 },
+                  // Narrow phones: keep "Publish" on one line
+                  px: { xs: 1, sm: 3 },
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {isPublishing ? 'Publishing...' : 'Publish'}
