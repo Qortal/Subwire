@@ -142,7 +142,7 @@ export function WriterChips({ authors }: { authors: AuthorStats[] }) {
           key={a.name}
           clickable
           variant="outlined"
-          onClick={() => navigate(`/author/${a.name}`)}
+          onClick={() => navigate(`/author/${encodeURIComponent(a.name)}`)}
           avatar={
             <Avatar
               src={avatarNames.has(a.name) ? avatarUrl(a.name) : undefined}

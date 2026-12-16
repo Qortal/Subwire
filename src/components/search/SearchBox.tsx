@@ -291,7 +291,7 @@ export function SearchBox({
         submit(value.q);
         break;
       case 'writer':
-        go(`/author/${value.hit.name}`);
+        go(`/author/${encodeURIComponent(value.hit.name)}`);
         break;
       case 'pub':
         go(`/publication/${value.row.name}/${value.row.identifier}`, true);
@@ -577,7 +577,9 @@ export function SearchBox({
       includeInputInList
       openOnFocus
       clearOnBlur={false}
-      clearOnEscape
+      // In the dialog a second Escape closes it, as people expect, instead
+      // of clearing the text first.
+      clearOnEscape={variant !== 'dialog'}
       blurOnSelect={false}
       selectOnFocus={false}
       handleHomeEndKeys={false}
