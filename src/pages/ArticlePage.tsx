@@ -74,6 +74,7 @@ import { buildArticleLink } from '../utils/torqShare';
 import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
 import { openSearchDialog } from '../state/global/search';
 import { TipAuthorButton } from '../components/TipAuthorButton';
+import { useRecentlyRead } from '../hooks/useRecentlyRead';
 
 const CommentsSection = lazy(
   () => import('../components/comments/CommentsSection')
@@ -557,6 +558,14 @@ export const ArticlePage = () => {
 
     return articleData;
   }, [articleData, decryptedContent]);
+
+  // Remember this visit and the reading position for the home page
+  useRecentlyRead(
+    name,
+    identifier,
+    articleData?.title,
+    !!displayArticleData && !isDecrypting
+  );
 
   // Separate video and audio files based on mimeType
   const videoFiles = useMemo(() => {

@@ -15,7 +15,18 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useGlobal } from 'qapp-core';
+import { lazy, Suspense } from 'react';
 import { useIsAccountLoading } from '../hooks/useAccountStatus';
+import { PageFallback } from '../components/PageFallback';
+import { LoadErrorBoundary } from '../components/LoadErrorBoundary';
+
+// The feed for signed-in readers loads on demand, so the home page (in the
+// main bundle) stays small for everyone else
+const HomeFeed = lazy(() =>
+  import('../components/HomeFeed/HomeFeed').then((m) => ({
+    default: m.HomeFeed,
+  }))
+);
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -160,6 +171,16 @@ export const HomePage = () => {
   const navigate = useNavigate();
   const { auth } = useGlobal();
   const isAccountLoading = useIsAccountLoading();
+
+  if (auth?.name) {
+    return (
+      <LoadErrorBoundary>
+        <Suspense fallback={<PageFallback />}>
+          <HomeFeed userName={auth.name} />
+        </Suspense>
+      </LoadErrorBoundary>
+    );
+  }
 
   return (
     <>
