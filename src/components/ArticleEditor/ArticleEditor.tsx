@@ -378,7 +378,12 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
         getMarkdown: flush,
         isEmpty: () => currentMarkdown().trim() === '',
         focus: () => {
-          editorRef.current?.commands.focus();
+          const editor = editorRef.current;
+          if (!editor || editor.isDestroyed) return;
+          // commands.focus() waits a frame; focus the view now so keys typed
+          // straight after (Enter from the subtitle, then text) land here
+          editor.view.focus();
+          editor.commands.focus();
         },
       }),
       [flush, currentMarkdown]
@@ -489,7 +494,7 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
     ].filter(Boolean);
 
     return (
-      <Box sx={{ pb: { xs: 9, sm: 11 }, px: 1.75 }}>
+      <Box sx={{ pb: { xs: 9, sm: 11 } }}>
         <Box
           sx={(theme) => ({
             ...editorContentStyles(theme),

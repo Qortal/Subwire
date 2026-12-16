@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import {
   Box,
   Button,
@@ -151,6 +151,21 @@ export function ArticleFrame({
   children,
 }: ArticleFrameProps) {
   const subtitleRef = useRef<HTMLTextAreaElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  // Remove cover takes its button away with the hero: focus then moves to
+  // the Add a cover image button that takes its place
+  const focusAddCoverRef = useRef(false);
+  const removeCover = () => {
+    focusAddCoverRef.current = true;
+    onRemoveCover();
+  };
+  useEffect(() => {
+    if (coverUrl || !focusAddCoverRef.current) return;
+    focusAddCoverRef.current = false;
+    sheetRef.current
+      ?.querySelector<HTMLElement>('[data-add-cover]')
+      ?.focus({ preventScroll: true });
+  }, [coverUrl]);
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     onDrop: (files: File[]) => {
       const file = files[0];
@@ -235,7 +250,7 @@ export function ArticleFrame({
               <IconButton
                 size="small"
                 aria-label="Remove cover"
-                onClick={onRemoveCover}
+                onClick={removeCover}
                 sx={glassSx}
               >
                 <RemoveIcon fontSize="small" />
@@ -320,12 +335,13 @@ export function ArticleFrame({
 
       <ContentSection sx={coverUrl ? undefined : { mt: { xs: 2, sm: 3 } }}>
         <ContentContainer maxWidth="lg">
-          <Container maxWidth="md" sx={{ py: { xs: 1, sm: 2 } }}>
+          <Container ref={sheetRef} maxWidth="md" sx={{ py: { xs: 1, sm: 2 } }}>
             {!coverUrl && (
               <>
                 {coverInput}
                 <ButtonBase
                   {...getRootProps({ onClick: open, role: 'button' })}
+                  data-add-cover
                   focusRipple
                   sx={{
                     width: '100%',

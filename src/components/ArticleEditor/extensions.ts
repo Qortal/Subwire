@@ -164,7 +164,19 @@ const SubwireOrderedList = OrderedList.extend({
 const BARE_OK = /^https?:\/\/[^\s<>()[\]]+$/i;
 export const isAllowedLink = (url: string) => /^(https?:|qortal:)/i.test(url);
 
+// linkify's state is shared by every editor. TipTap's Link registers the
+// qortal:// scheme when an editor is created and resets linkify when one is
+// destroyed, so the Write page's editor, closing after the Edit page's had
+// opened, dropped qortal:// from it. Register once and never reset.
+let linkSchemesRegistered = false;
+
 const SubwireLink = Link.extend({
+  onCreate(event) {
+    if (linkSchemesRegistered) return;
+    linkSchemesRegistered = true;
+    this.parent?.(event);
+  },
+  onDestroy() {},
   // Typing at the end of a link does not extend it.
   inclusive() {
     return false;
