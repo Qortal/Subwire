@@ -27,6 +27,7 @@ const HomeFeed = lazy(() =>
     default: m.HomeFeed,
   }))
 );
+import { TrendingSection } from '../components/HomeFeed/TrendingSection';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -249,6 +250,16 @@ export const HomePage = () => {
           </Box>
         </Container>
       </HeroSection>
+
+      <TrendingSection
+        limit={3}
+        quietOnError
+        frame={(section) => (
+          <Container maxWidth="lg" sx={{ pt: { xs: 5, sm: 8 } }}>
+            <Box sx={{ maxWidth: 900, mx: 'auto' }}>{section}</Box>
+          </Container>
+        )}
+      />
 
       {/* Features Section */}
       <Box

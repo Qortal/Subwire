@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
-import { styled } from '@mui/material/styles';
+import { styled, Theme } from '@mui/material/styles';
 import {
   Alert,
   Box,
@@ -13,6 +13,7 @@ import {
   ToggleButton,
   ToggleButtonGroup,
   Typography,
+  useMediaQuery,
 } from '@mui/material';
 import {
   Close as CloseIcon,
@@ -28,9 +29,13 @@ import {
   tocCollapsedAtom,
 } from '../state/global/reader';
 import {
+  DISCOVER_SORTS,
   DISCOVER_TABS,
+  DiscoverSort,
   discoverSelectedTabAtom,
 } from '../state/global/discover';
+import { useDiscoverSort } from '../hooks/useDiscoverSort';
+import { WINDOW_SIZE } from '../hooks/usePublicationWindow';
 import { recentSearchesAtom } from '../state/global/search';
 import {
   RecentlyReadEntry,
@@ -201,7 +206,15 @@ const ReadingSection = () => {
 const DiscoverSection = () => {
   const [storedTab, setTab] = useAtom(discoverSelectedTabAtom);
   const tab = DISCOVER_TABS[storedTab] ? storedTab : 0;
+  const [sort, setSort, hasAccount] = useDiscoverSort();
   const ids = useRowIds();
+  const sortIds = useRowIds();
+  // On phones the choices don't fit in a row, so they stack
+  const isPhone = useMediaQuery(
+    (theme: Theme) => theme.breakpoints.down('sm'),
+    { noSsr: true }
+  );
+  const orientation = isPhone ? 'vertical' : 'horizontal';
 
   return (
     <SettingsSection title="Discover" icon={<DiscoverIcon />}>
@@ -216,6 +229,8 @@ const DiscoverSection = () => {
             exclusive
             color="primary"
             size="small"
+            orientation={orientation}
+            fullWidth={isPhone}
             value={tab}
             onChange={(_, value: number | null) => {
               if (value !== null) setTab(value);
@@ -232,6 +247,47 @@ const DiscoverSection = () => {
           >
             {DISCOVER_TABS.map((label, index) => (
               <ToggleButton key={label} value={index}>
+                {label}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        }
+      />
+      <SettingRow
+        stacked
+        label="Discover sorts by"
+        labelId={sortIds.labelId}
+        descriptionId={sortIds.descriptionId}
+        description={
+          hasAccount
+            ? `Trending, Most liked and Most commented rank the newest ${WINDOW_SIZE} publications. Discover also remembers the order you used last.`
+            : 'Sign in to keep an order for Discover.'
+        }
+        control={
+          <ToggleButtonGroup
+            exclusive
+            color="primary"
+            size="small"
+            orientation={orientation}
+            fullWidth={isPhone}
+            value={sort}
+            disabled={!hasAccount}
+            onChange={(_, value: DiscoverSort | null) => {
+              if (value !== null) setSort(value);
+            }}
+            aria-labelledby={sortIds.labelId}
+            aria-describedby={sortIds.descriptionId}
+            sx={{
+              flexWrap: 'wrap',
+              '& .MuiToggleButton-root': {
+                textTransform: 'none',
+                fontWeight: 600,
+                px: 2,
+              },
+            }}
+          >
+            {DISCOVER_SORTS.map(({ value, label }) => (
+              <ToggleButton key={value} value={value}>
                 {label}
               </ToggleButton>
             ))}
@@ -448,8 +504,8 @@ export const SettingsPage = () => {
           color="text.secondary"
           sx={{ textAlign: 'center', px: 2 }}
         >
-          Settings are saved in this browser. Hidden publishers, alerts and the
-          progress bar are kept for each account.
+          Settings are saved in this browser. Hidden publishers, alerts, the
+          progress bar and the Discover order are kept for each account.
         </Typography>
       </Container>
 

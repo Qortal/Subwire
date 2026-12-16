@@ -9,7 +9,15 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Box, Button, CircularProgress, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  CircularProgress,
+  IconButton,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { InfoOutlined as InfoIcon } from '@mui/icons-material';
 import {
   ListItem,
   LoaderListStatus,
@@ -22,6 +30,11 @@ import { ArticleCard } from './ArticleCard';
 import { LoaderItem, LoaderState } from './LoaderState';
 import { feedScrollKey, useArticleFeed } from '../hooks/useArticleFeed';
 import type { ResourceListHandle } from '../hooks/useListRetry';
+import {
+  usePublicationWindow,
+  WINDOW_SIZE,
+} from '../hooks/usePublicationWindow';
+import { rankPublications, type RankMode } from '../utils/engagementRank';
 
 // Cards start loading their article this far before they scroll into view.
 const CARD_PRELOAD_MARGIN = '600px 0px';
@@ -215,6 +228,13 @@ interface ArticleFeedListProps {
   filterDuplicateIdentifiers?: { enabled: boolean };
   /** Leaves loaded items out of the list, such as hidden publishers' */
   hideItem?: (item: QortalMetadata) => boolean;
+  /**
+   * Ranks the newest publications by readers' likes and comments instead of
+   * listing every one, newest first.
+   */
+  rankBy?: RankMode | null;
+  /** Offered where a ranked list ends */
+  onShowNewest?: () => void;
   // Accepted so this can stand in for qapp-core's ResourceListDisplay; the
   // feed is always a vertical, non-virtualized list of JSON articles.
   direction?: 'VERTICAL';
@@ -226,24 +246,29 @@ interface ArticleFeedListProps {
 }
 
 /**
- * A vertical list of article cards that renders from search results right
- * away and loads each article's JSON only when its card is about to be seen.
+ * Gives a list's ref { resetSearch }, in an effect as ResourceListDisplay
+ * does: useListRetry forgets the old handle in a layout effect when the list
+ * changes, before this runs.
  */
-export const ArticleFeedList = ({
-  listName,
-  search,
-  secondaryDataSources,
-  entityParams,
-  listItem,
-  loaderItem,
-  loaderList,
-  isLoading: isWaiting = false,
-  retryAttempts = 2,
-  styles,
-  filterDuplicateIdentifiers,
-  ref,
-  hideItem,
-}: ArticleFeedListProps) => {
+function useListHandle(
+  ref: Ref<ResourceListHandle | null> | undefined,
+  resetSearch: () => void
+) {
+  useEffect(() => {
+    if (!ref) return;
+    const handle: ResourceListHandle = { resetSearch };
+    if (typeof ref === 'function') ref(handle);
+    else ref.current = handle;
+  }, [ref, resetSearch]);
+}
+
+/** The searches a list merges, or null while waiting. */
+function useFeedSources(
+  search: QortalSearchParams,
+  secondaryDataSources: { params: QortalSearchParams }[] | undefined,
+  entityParams: ArticleFeedListProps['entityParams'],
+  isWaiting: boolean
+) {
   const { identifierOperations } = useGlobal();
   const [builtIdentifier, setBuiltIdentifier] = useState<string | null>(null);
   const entityType = entityParams?.entityType;
@@ -267,7 +292,7 @@ export const ArticleFeedList = ({
     };
   }, [search.identifier, entityType, parentId, identifierOperations]);
 
-  const sources = useMemo(() => {
+  return useMemo(() => {
     if (isWaiting) return null;
     const identifier = search.identifier || builtIdentifier;
     if (!identifier) return null;
@@ -276,6 +301,33 @@ export const ArticleFeedList = ({
       ...(secondaryDataSources ?? []).map((source) => source.params),
     ];
   }, [isWaiting, search, builtIdentifier, secondaryDataSources]);
+}
+
+/**
+ * A vertical list of article cards that renders from search results right
+ * away and loads each article's JSON only when its card is about to be seen.
+ */
+const NewestFeedList = ({
+  listName,
+  search,
+  secondaryDataSources,
+  entityParams,
+  listItem,
+  loaderItem,
+  loaderList,
+  isLoading: isWaiting = false,
+  retryAttempts = 2,
+  styles,
+  filterDuplicateIdentifiers,
+  hideItem,
+  ref,
+}: ArticleFeedListProps) => {
+  const sources = useFeedSources(
+    search,
+    secondaryDataSources,
+    entityParams,
+    isWaiting
+  );
 
   const {
     items,
@@ -293,14 +345,7 @@ export const ArticleFeedList = ({
     dedupeByIdentifier: !!filterDuplicateIdentifiers?.enabled,
   });
 
-  // Set in an effect, as ResourceListDisplay does: useListRetry forgets the
-  // old handle in a layout effect when the list changes, before this runs.
-  useEffect(() => {
-    if (!ref) return;
-    const handle: ResourceListHandle = { resetSearch };
-    if (typeof ref === 'function') ref(handle);
-    else ref.current = handle;
-  }, [ref, resetSearch]);
+  useListHandle(ref, resetSearch);
 
   useFeedScrollRestore(listName, isRestored && items.length > 0);
 
@@ -350,3 +395,233 @@ export const ArticleFeedList = ({
     </Box>
   );
 };
+
+const RANKED_PAGE_SIZE = 20;
+
+interface RankedPaging {
+  /** The window the count belongs to */
+  loadedAt: number;
+  count: number;
+}
+
+// How far each ranked list was shown when it was left, so coming back to it
+// finds the same cards and scroll position
+const rankedPaging = new Map<string, RankedPaging>();
+
+const RANK_RULES =
+  "Each reader counts once. Authors' own likes and comments don't count, and neither do deleted or hidden comments.";
+
+const rankNote = (rankBy: RankMode, days: number | null, size: number) => {
+  if (rankBy === 'trending') {
+    return `Publications from the last ${days} days that readers liked or commented on. Newer ones count for more.`;
+  }
+  const order = rankBy === 'liked' ? 'most liked' : 'most commented';
+  return size < WINDOW_SIZE
+    ? `All publications, ${order} first.`
+    : `The newest ${size} publications, ${order} first.`;
+};
+
+const rankEnd = (rankBy: RankMode, days: number | null, size: number) => {
+  if (rankBy === 'trending') {
+    return `That's everything trending from the last ${days} days.`;
+  }
+  return size < WINDOW_SIZE
+    ? null
+    : `Only the newest ${size} are sorted. Older ones are under Newest.`;
+};
+
+/**
+ * The newest publications (up to WINDOW_SIZE) ranked by readers' likes and
+ * comments. Ranking needs only search metadata and the shared like and
+ * comment searches; cards still load their article as they come into view.
+ * The ranked list is shown a page at a time.
+ */
+const RankedFeedList = ({
+  listName,
+  search,
+  secondaryDataSources,
+  entityParams,
+  listItem,
+  loaderItem,
+  loaderList,
+  isLoading: isWaiting = false,
+  retryAttempts = 2,
+  styles,
+  hideItem,
+  rankBy,
+  onShowNewest,
+  ref,
+}: ArticleFeedListProps & { rankBy: RankMode }) => {
+  const sources = useFeedSources(
+    search,
+    secondaryDataSources,
+    entityParams,
+    isWaiting
+  );
+  const { status, window: loaded, retry } = usePublicationWindow(sources);
+  useListHandle(ref, retry);
+  const ranked = useMemo(() => {
+    if (!loaded) return null;
+    const shown = hideItem
+      ? loaded.publications.filter((publication) => !hideItem(publication.item))
+      : loaded.publications;
+    return rankPublications(rankBy, shown, loaded.loadedAt);
+  }, [loaded, hideItem, rankBy]);
+
+  // Keyed by mode too: each mode remounts this list
+  const rankedName = `${listName}_${rankBy.toUpperCase()}`;
+  // Coming back to the same window shows as many cards as before
+  const [left] = useState(() => rankedPaging.get(rankedName));
+  const isRestored = !!loaded && left?.loadedAt === loaded.loadedAt;
+  const [paging, setPaging] = useState<RankedPaging | null>(null);
+  const count =
+    loaded && paging?.loadedAt === loaded.loadedAt
+      ? paging.count
+      : isRestored && left
+        ? left.count
+        : RANKED_PAGE_SIZE;
+
+  const pagingRef = useRef<RankedPaging | null>(null);
+  pagingRef.current = loaded ? { loadedAt: loaded.loadedAt, count } : null;
+  useLayoutEffect(
+    () => () => {
+      if (pagingRef.current) rankedPaging.set(rankedName, pagingRef.current);
+      else rankedPaging.delete(rankedName);
+    },
+    [rankedName]
+  );
+
+  useFeedScrollRestore(rankedName, isRestored && !!ranked?.items.length);
+
+  const showMore = () => {
+    if (loaded) {
+      setPaging({ loadedAt: loaded.loadedAt, count: count + RANKED_PAGE_SIZE });
+    }
+  };
+
+  if (status === 'error') {
+    return <LoadMoreError onRetry={retry} isFirstPage />;
+  }
+  if (!loaded || !ranked) {
+    return loaderList ? (
+      <>{loaderList('LOADING')}</>
+    ) : (
+      <LoaderState status="LOADING" />
+    );
+  }
+
+  const size = loaded.publications.length;
+  const endNote = rankEnd(rankBy, ranked.days, size);
+  if (ranked.items.length === 0) {
+    const nothingTrends = rankBy === 'trending' && size > 0;
+    if (!nothingTrends) {
+      return loaderList ? (
+        <>{loaderList('NO_RESULTS')}</>
+      ) : (
+        <LoaderState status="NO_RESULTS" />
+      );
+    }
+    return (
+      <Box sx={{ textAlign: 'center', pb: 4 }}>
+        <LoaderState
+          status="NO_RESULTS"
+          emptyIcon="📈"
+          emptyTitle="Nothing is trending yet"
+          emptyMessage={`None of the publications from the last ${ranked.days} days has likes or comments from readers yet.`}
+        />
+        {onShowNewest && (
+          <Button
+            variant="outlined"
+            onClick={onShowNewest}
+            sx={{ textTransform: 'none', fontWeight: 600 }}
+          >
+            Show newest first
+          </Button>
+        )}
+      </Box>
+    );
+  }
+
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: `${styles?.gap ?? 1}px`,
+        width: '100%',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.5,
+          // Closer to the heading above than to the cards below
+          mt: -2,
+        }}
+      >
+        <Typography variant="body2" color="text.secondary">
+          {rankNote(rankBy, ranked.days, size)}
+        </Typography>
+        <Tooltip
+          title={RANK_RULES}
+          arrow
+          describeChild
+          enterTouchDelay={0}
+          leaveTouchDelay={6000}
+        >
+          <IconButton
+            size="small"
+            aria-label="How this order works"
+            sx={{ color: 'text.secondary', flexShrink: 0 }}
+          >
+            <InfoIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Box>
+      {ranked.items.slice(0, count).map((publication, index) => (
+        <ArticleFeedItem
+          key={`${publication.item.name}-${publication.item.service}-${publication.item.identifier}`}
+          item={publication.item}
+          index={index}
+          listItem={listItem}
+          loaderItem={loaderItem}
+          retryAttempts={retryAttempts}
+        />
+      ))}
+      {count < ranked.items.length ? (
+        // A new trigger per page, so it fires again if it is still in view
+        <LoadMoreTrigger key={count} onVisible={showMore} isLoading={false} />
+      ) : (
+        endNote && (
+          <Box sx={{ textAlign: 'center', py: 2 }}>
+            <Typography variant="body2" color="text.secondary">
+              {endNote}
+            </Typography>
+            {onShowNewest && (
+              <Button
+                size="small"
+                onClick={onShowNewest}
+                sx={{ mt: 1, textTransform: 'none', fontWeight: 600 }}
+              >
+                Show newest first
+              </Button>
+            )}
+          </Box>
+        )
+      )}
+    </Box>
+  );
+};
+
+/**
+ * Article cards, newest first from as many pages as the reader scrolls
+ * through, or, with `rankBy`, the newest ones ranked by readers' likes and
+ * comments.
+ */
+export const ArticleFeedList = (props: ArticleFeedListProps) =>
+  props.rankBy ? (
+    <RankedFeedList key={props.rankBy} {...props} rankBy={props.rankBy} />
+  ) : (
+    <NewestFeedList {...props} />
+  );
