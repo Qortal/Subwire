@@ -6,20 +6,65 @@ import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 
 let renderer: Marked | undefined;
+let purifier: ReturnType<typeof DOMPurify> | undefined;
+
+const LOCAL_IMAGE = /^(?:data:image\/|blob:)/i;
+const SAFE_LINK = /^(?:https?:\/\/|qortal:\/\/|mailto:|#)/i;
+
+// Nothing in a block's preview may load from the web: plain HTML only (no
+// SVG or MathML), images only from data: or blob:, and no attribute that
+// fetches (srcset, poster, background, style, an input's src).
+function getPurifier(): ReturnType<typeof DOMPurify> {
+  if (purifier) return purifier;
+  // Its own instance, so these hooks never reach other DOMPurify users.
+  const p = DOMPurify(window);
+  p.addHook('uponSanitizeAttribute', (node, data) => {
+    if (data.attrName === 'src') {
+      data.keepAttr =
+        node.nodeName === 'IMG' && LOCAL_IMAGE.test(data.attrValue);
+    } else if (data.attrName === 'href') {
+      data.keepAttr = SAFE_LINK.test(data.attrValue);
+    }
+  });
+  p.addHook('afterSanitizeAttributes', (node) => {
+    // Task list checkboxes are the only inputs an article has.
+    if (node.nodeName !== 'INPUT') return;
+    const checked = node.hasAttribute('checked');
+    for (const { name } of Array.from(node.attributes)) {
+      node.removeAttribute(name);
+    }
+    node.setAttribute('type', 'checkbox');
+    node.setAttribute('disabled', '');
+    if (checked) node.setAttribute('checked', '');
+  });
+  purifier = p;
+  return p;
+}
 
 function renderPreview(raw: string): DocumentFragment {
   renderer ??= new Marked({ gfm: true, breaks: true });
   const html = renderer.parse(raw, { async: false }) as string;
   const fragment =
-    DOMPurify.sanitize(html, {
+    getPurifier().sanitize(html, {
       RETURN_DOM_FRAGMENT: true,
-      FORBID_TAGS: ['style', 'iframe', 'video', 'audio', 'source', 'picture'],
-      FORBID_ATTR: ['style', 'srcset'],
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: [
+        'style',
+        'iframe',
+        'video',
+        'audio',
+        'source',
+        'picture',
+        'form',
+        'button',
+        'textarea',
+        'select',
+      ],
+      FORBID_ATTR: ['style', 'srcset', 'poster', 'background'],
     }) ?? document.createDocumentFragment();
-  // No remote loads: only local images are shown.
+  // Images from the web show as their alt text.
   fragment.querySelectorAll('img').forEach((img) => {
-    const src = img.getAttribute('src') || '';
-    if (!/^(data:|blob:)/i.test(src)) {
+    if (!LOCAL_IMAGE.test(img.getAttribute('src') || '')) {
       img.replaceWith(document.createTextNode(img.getAttribute('alt') || ''));
     }
   });
@@ -56,6 +101,12 @@ export function createMarkdownBlockView(
       event.preventDefault();
       const pos = typeof getPos === 'function' ? getPos() : undefined;
       if (typeof pos === 'number') onEdit()?.(pos, raw);
+    });
+    // The preview is not a page to browse: a click on its links stays here.
+    body.addEventListener('click', (event) => {
+      if ((event.target as Element | null)?.closest?.('a')) {
+        event.preventDefault();
+      }
     });
 
     return {

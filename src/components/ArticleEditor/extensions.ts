@@ -28,7 +28,12 @@ import {
 } from '@tiptap/extension-list';
 import { Placeholder, CharacterCount } from '@tiptap/extensions';
 import { Marked, type marked } from 'marked';
-import { installSubwireEscaper } from './markdown';
+import {
+  installSubwireEscaper,
+  markdownAlt,
+  markdownTitle,
+  markdownUrl,
+} from './markdown';
 import {
   createMarkdownBlockView,
   type EditMarkdownBlock,
@@ -187,16 +192,14 @@ const SubwireLink = Link.extend({
     ctx: RenderContext
   ) => {
     const href = String(node.attrs?.href ?? '');
-    const title = String(node.attrs?.title ?? '');
+    const title = markdownTitle(String(node.attrs?.title ?? ''));
     const text = h.renderChildren(node);
     // Bare URLs stay bare, the way authors typed them; both readers link them.
     if (!title && ctx?.meta?.markText === href && BARE_OK.test(href)) {
       return text;
     }
-    const safeHref = /[\s()<>]/.test(href) ? `<${href}>` : href;
-    return title
-      ? `[${text}](${safeHref} "${title}")`
-      : `[${text}](${safeHref})`;
+    const url = markdownUrl(href);
+    return title ? `[${text}](${url} "${title}")` : `[${text}](${url})`;
   },
 }).configure({
   openOnClick: false,
@@ -223,9 +226,9 @@ const SubwireImage = Image.extend({
     };
   },
   renderMarkdown: (node: JSONContent) => {
-    const src = node.attrs?.ref || node.attrs?.src || '';
-    const alt = String(node.attrs?.alt || '').replace(/[[\]]/g, '');
-    const title = node.attrs?.title || '';
+    const src = markdownUrl(String(node.attrs?.ref || node.attrs?.src || ''));
+    const alt = markdownAlt(String(node.attrs?.alt || ''));
+    const title = markdownTitle(String(node.attrs?.title || ''));
     return title ? `![${alt}](${src} "${title}")` : `![${alt}](${src})`;
   },
 }).configure({ inline: true, allowBase64: true });

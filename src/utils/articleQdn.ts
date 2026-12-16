@@ -82,6 +82,9 @@ export async function compressImage(
     new Compressor(image, {
       quality,
       maxWidth,
+      // WebP can't be taller than this: a taller picture was cut off, not
+      // scaled down (long screenshots).
+      maxHeight: 16383,
       mimeType: 'image/webp',
       success(result) {
         resolve(result);

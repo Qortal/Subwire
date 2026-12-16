@@ -12,12 +12,15 @@ import {
 import {
   Box,
   Button,
+  CircularProgress,
   ClickAwayListener,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
+  Snackbar,
+  Alert,
   Paper,
   Popper,
   TextField,
@@ -26,17 +29,23 @@ import {
 } from '@mui/material';
 import { DeleteOutline } from '@mui/icons-material';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
-import type { Editor } from '@tiptap/core';
-import { NodeSelection } from '@tiptap/pm/state';
+import type { Editor, JSONContent } from '@tiptap/core';
+import { NodeSelection, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { showError } from 'qapp-core';
 import { createSubwireExtensions } from './extensions';
 import {
+  BLANK_IMAGE,
   looksLikeMarkdown,
   parseSubwireMarkdown,
   toSubwireMarkdown,
 } from './markdown';
 import type { ImageStore } from './imageStore';
+import {
+  cleanPastedHtml,
+  describePastedHtml,
+  droppedImagesNotice,
+} from './pasteHtml';
 import { EditorToolbar } from './EditorToolbar';
 import { LinkDialog } from './LinkDialog';
 import { editorContentStyles } from './editorStyles';
@@ -93,21 +102,65 @@ function dataUrlToFile(dataUrl: string): File | null {
   }
 }
 
-// Pasted HTML: no remote images (no web2 loads) and no scripts or styles.
-function cleanPastedHtml(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  doc
-    .querySelectorAll('script, style, iframe, object, embed, link, meta')
-    .forEach((el) => el.remove());
-  doc.querySelectorAll('img').forEach((img) => {
-    const src = img.getAttribute('src') || '';
-    if (!/^(data:|blob:)/i.test(src)) img.remove();
-  });
-  return doc.body.innerHTML;
+// The picture behind another page's blob: URL: SubWire's reader or another
+// SubWire tab. It can be read while that page is open, on the same site.
+async function readPageImage(url: string): Promise<File> {
+  const blob = await (await fetch(url)).blob();
+  if (!blob.type.startsWith('image/')) throw new Error('Not an image');
+  const ext = blob.type.split('/')[1]?.split('+')[0] || 'png';
+  return new File([blob], `image.${ext}`, { type: blob.type });
 }
 
 function imageFiles(list: FileList | null | undefined): File[] {
   return Array.from(list || []).filter((f) => f.type.startsWith('image/'));
+}
+
+/** The language VS Code (and editors built on it) put on copied code. */
+function vscodeLanguage(data: DataTransfer): string | undefined {
+  try {
+    const mode = JSON.parse(data.getData('vscode-editor-data') || '{}').mode;
+    return typeof mode === 'string' && mode ? mode : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Pasted Markdown keeps this article's own images (their refs resolved) and
+// images this browser holds (inline data: images then go to the image store,
+// blob: images are read in); web and other articles' images are left out.
+function keepLocalImages(doc: JSONContent): {
+  dropped: number;
+  blobs: string[];
+} {
+  let dropped = 0;
+  const blobs: string[] = [];
+  const walk = (node: JSONContent) => {
+    if (!node.content) return;
+    node.content = node.content.filter((child) => {
+      if (child.type !== 'image') {
+        walk(child);
+        return true;
+      }
+      const src = String(child.attrs?.src || '');
+      const ref = String(child.attrs?.ref || '');
+      const local =
+        (src.startsWith('data:image/') && src !== BLANK_IMAGE) ||
+        src.startsWith('blob:');
+      if (local && ref && ref !== src) return true;
+      if (src.startsWith('blob:')) {
+        blobs.push(src);
+        return true;
+      }
+      if (local) {
+        child.attrs = { ...child.attrs, ref: null };
+        return true;
+      }
+      dropped++;
+      return false;
+    });
+  };
+  walk(doc);
+  return { dropped, blobs };
 }
 
 const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
@@ -121,6 +174,8 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
     const dirtyRef = useRef(false);
     const sourceRef = useRef<string | null>(null);
     const fixingRef = useRef(new Set<string>());
+    // blob: images that came with a paste (kept, so a redo reads them again).
+    const pastedBlobsRef = useRef(new Set<string>());
 
     const [sourceMode, setSourceMode] = useState(false);
     const [sourceText, setSourceText] = useState('');
@@ -132,6 +187,33 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       pos: number;
       raw: string;
     } | null>(null);
+    // Images a paste left out (remote or file:// pictures). A new key
+    // restarts the notice, so a second paste gets its full time.
+    const [dropped, setDropped] = useState({ count: 0, key: 0, open: false });
+    const droppedRef = useRef(0);
+    const showDropped = useCallback((count: number, add = false) => {
+      if (count <= 0) return;
+      setDropped((d) => ({
+        count: count + (add && d.open ? d.count : 0),
+        key: d.key + 1,
+        open: true,
+      }));
+    }, []);
+    const closeDropped = useCallback(
+      () => setDropped((d) => ({ ...d, open: false })),
+      []
+    );
+    // Images being compressed before they go in (shown keeps the last count
+    // while the status closes).
+    const [adding, setAdding] = useState({ count: 0, shown: 1 });
+    const countAdding = useCallback(
+      (n: number) =>
+        setAdding((a) => {
+          const count = a.count + n;
+          return { count, shown: count > 0 ? count : a.shown };
+        }),
+      []
+    );
 
     const resolve = useCallback(
       (r: string) => propsRef.current.resolveImage(r),
@@ -166,78 +248,140 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
     }, [flush]);
 
     // ---- images -----------------------------------------------------------
-    const insertFiles = useCallback(async (files: File[], at?: number) => {
-      let pos = at;
-      for (const file of files) {
-        try {
-          const added = await propsRef.current.imageStore.add(file);
-          const editor = editorRef.current;
-          if (!editor || editor.isDestroyed) return;
-          const node = {
-            type: 'image',
-            attrs: { src: added.url, ref: added.ref, alt: added.name },
-          };
-          if (typeof pos === 'number') {
-            editor.chain().insertContentAt(pos, node).run();
-            pos += 1;
-          } else {
-            editor.chain().focus().insertContent(node).run();
+    // All the images go in with one change, so one undo takes them out.
+    // While they are compressed, the place they go to follows the edits made
+    // meanwhile, so text typed after a paste comes after its images.
+    const insertFiles = useCallback(
+      async (files: File[], at?: number, alt?: string) => {
+        const editor = editorRef.current;
+        if (!editor || editor.isDestroyed || !files.length) return;
+        let pos = Math.min(
+          at ?? editor.state.selection.from,
+          editor.state.doc.content.size
+        );
+        let touched = false;
+        const follow = (event: {
+          transaction: Transaction;
+          appendedTransactions: Transaction[];
+        }) => {
+          for (const tr of [event.transaction, ...event.appendedTransactions]) {
+            pos = tr.mapping.map(pos, -1);
+            if (tr.docChanged || tr.selectionSet) touched = true;
           }
-        } catch (error) {
-          console.error('Error adding image:', error);
-          showError(`Could not add ${file.name || 'the image'}`);
-        }
-      }
-    }, []);
-
-    // Images pasted as HTML arrive as data: URLs; move them into the store
-    // so they publish like any other inserted image.
-    const fixDataImages = useCallback((editor: Editor) => {
-      const found = new Set<string>();
-      editor.state.doc.descendants((node) => {
-        const src = node.attrs?.src;
-        if (
-          node.type.name === 'image' &&
-          !node.attrs.ref &&
-          typeof src === 'string' &&
-          src.startsWith('data:') &&
-          !fixingRef.current.has(src)
-        ) {
-          found.add(src);
-        }
-      });
-      found.forEach((src) => {
-        const file = dataUrlToFile(src);
-        if (!file) return;
-        fixingRef.current.add(src);
-        propsRef.current.imageStore
-          .add(file)
-          .then(({ ref: imageRef, url }) => {
-            const current = editorRef.current;
-            if (!current || current.isDestroyed) return;
-            const tr = current.state.tr;
-            current.state.doc.descendants((node, pos) => {
-              if (
-                node.type.name === 'image' &&
-                !node.attrs.ref &&
-                node.attrs.src === src
-              ) {
-                tr.setNodeMarkup(pos, undefined, {
-                  ...node.attrs,
-                  src: url,
-                  ref: imageRef,
-                });
-              }
-            });
-            if (tr.docChanged) {
-              tr.setMeta('addToHistory', false);
-              current.view.dispatch(tr);
+        };
+        editor.on('transaction', follow);
+        countAdding(files.length);
+        const nodes: JSONContent[] = [];
+        try {
+          for (const file of files) {
+            try {
+              const added = await propsRef.current.imageStore.add(file);
+              nodes.push({
+                type: 'image',
+                attrs: {
+                  src: added.url,
+                  ref: added.ref,
+                  alt: alt || added.name,
+                },
+              });
+            } catch (error) {
+              console.error('Error adding image:', error);
+              showError(`Could not add ${file.name || 'the image'}`);
             }
-          })
-          .catch((error) => console.error('Error adding image:', error))
-          .finally(() => fixingRef.current.delete(src));
-      });
-    }, []);
+          }
+        } finally {
+          editor.off('transaction', follow);
+          countAdding(-files.length);
+        }
+        if (editor.isDestroyed || !nodes.length) return;
+        if (!touched && typeof at !== 'number') {
+          // Nothing changed meanwhile: replace the selection, as a paste does.
+          editor.chain().focus().insertContent(nodes).run();
+        } else {
+          // Leave the writer's cursor where it is if they went on editing.
+          editor
+            .chain()
+            .insertContentAt(pos, nodes, { updateSelection: !touched })
+            .run();
+        }
+      },
+      [countAdding]
+    );
+
+    // Gives every image with this src and no ref the attrs, or removes it
+    // (attrs null). Not an undo step: undo takes out the paste itself.
+    const replaceImages = useCallback(
+      (src: string, attrs: { src: string; ref: string } | null): number => {
+        const current = editorRef.current;
+        if (!current || current.isDestroyed) return 0;
+        const tr = current.state.tr;
+        let count = 0;
+        current.state.doc.descendants((node, pos) => {
+          if (
+            node.type.name !== 'image' ||
+            node.attrs.ref ||
+            node.attrs.src !== src
+          )
+            return;
+          count++;
+          const at = tr.mapping.map(pos);
+          if (attrs)
+            tr.setNodeMarkup(at, undefined, { ...node.attrs, ...attrs });
+          else tr.delete(at, at + node.nodeSize);
+        });
+        if (tr.docChanged) {
+          tr.setMeta('addToHistory', false);
+          current.view.dispatch(tr);
+        }
+        return count;
+      },
+      []
+    );
+
+    // Images pasted as HTML arrive as data: URLs, or as blob: URLs of another
+    // SubWire page; move them into the store so they publish like any other
+    // inserted image. A blob: image that can't be read is left out.
+    const fixDataImages = useCallback(
+      (editor: Editor) => {
+        const found = new Set<string>();
+        editor.state.doc.descendants((node) => {
+          const src = node.attrs?.src;
+          if (
+            node.type.name === 'image' &&
+            !node.attrs.ref &&
+            typeof src === 'string' &&
+            (src.startsWith('data:') || pastedBlobsRef.current.has(src)) &&
+            !fixingRef.current.has(src)
+          ) {
+            found.add(src);
+          }
+        });
+        found.forEach((src) => {
+          const fromPage = !src.startsWith('data:');
+          fixingRef.current.add(src);
+          (fromPage ? readPageImage(src) : Promise.resolve(dataUrlToFile(src)))
+            .then(async (file) => {
+              // A data: URL that isn't an image stays as it is.
+              if (!file) return;
+              const added = await propsRef.current.imageStore.add(file);
+              replaceImages(src, { src: added.url, ref: added.ref });
+            })
+            .catch((error) => {
+              if (!fromPage) {
+                console.error('Error adding image:', error);
+                return;
+              }
+              // The page is closed, or the picture is another site's. Counted
+              // in the paste's own notice if that is still to come.
+              const gone = replaceImages(src, null);
+              if (droppedRef.current) droppedRef.current += gone;
+              else showDropped(gone, true);
+            })
+            .finally(() => fixingRef.current.delete(src));
+        });
+      },
+      [replaceImages, showDropped]
+    );
 
     // ---- links, source view and shortcuts ---------------------------------
     const openLink = useCallback(() => {
@@ -314,29 +458,68 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
       },
       editorProps: {
         attributes: { 'aria-label': 'Article body', spellcheck: 'true' },
-        transformPastedHTML: cleanPastedHtml,
+        // Also runs for HTML dropped from another page.
+        transformPastedHTML: (html: string) => {
+          const cleaned = cleanPastedHtml(html, {
+            // Remote images of the article show as BLANK_IMAGE.
+            isOwnImage: (r, src) =>
+              resolve(r) === src ||
+              (src === BLANK_IMAGE && /^https?:\/\//i.test(r)),
+          });
+          // ProseMirror parses before asking handlePaste/handleDrop; they
+          // clear this when they insert the files themselves.
+          droppedRef.current = cleaned.droppedImages;
+          cleaned.blobImages.forEach((b) => pastedBlobsRef.current.add(b));
+          if (cleaned.droppedImages) {
+            window.setTimeout(() => {
+              showDropped(droppedRef.current);
+              droppedRef.current = 0;
+            });
+          }
+          return cleaned.html;
+        },
         handlePaste: (view: EditorView, event: ClipboardEvent) => {
           const data = event.clipboardData;
-          const files = imageFiles(data?.files);
-          if (files.length) {
+          const current = editorRef.current;
+          if (!data || !current) return false;
+          const html = data.getData('text/html');
+          const pasted = describePastedHtml(html);
+          // An image file wins unless the HTML holds text: Word and Excel
+          // add a picture of the copied text, which is not what was meant.
+          const files = imageFiles(data.files);
+          if (files.length && !pasted.hasText) {
             event.preventDefault();
-            void insertFiles(files);
+            droppedRef.current = 0;
+            const alt =
+              files.length === 1 && pasted.images.length === 1
+                ? pasted.images[0].alt
+                : undefined;
+            void insertFiles(files, undefined, alt);
             return true;
           }
-          const current = editorRef.current;
-          const text = data?.getData('text/plain') || '';
+          // Code copied from VS Code names its language, and the code block
+          // extension makes a code block of it; a Markdown file's text is
+          // read as Markdown.
+          const language = vscodeLanguage(data);
+          if (language && language !== 'markdown') return false;
+          // Markdown as plain text, or from a code editor (VS Code copies
+          // HTML of coloured spans).
+          const text = data.getData('text/plain');
           if (
-            current &&
-            !data?.types.includes('text/html') &&
             !current.isActive('codeBlock') &&
-            looksLikeMarkdown(text)
+            (language === 'markdown' ||
+              (pasted.plainMarkup && looksLikeMarkdown(text)))
           ) {
             event.preventDefault();
+            droppedRef.current = 0;
             const json = parseSubwireMarkdown(current, text, resolve);
+            const kept = keepLocalImages(json);
+            kept.blobs.forEach((b) => pastedBlobsRef.current.add(b));
             current
               .chain()
               .insertContent(json.content || [])
               .run();
+            showDropped(kept.dropped);
             view.focus();
             return true;
           }
@@ -349,14 +532,23 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
           moved: boolean
         ) => {
           if (moved) return false;
-          const files = imageFiles(event.dataTransfer?.files);
+          const data = event.dataTransfer;
+          const files = imageFiles(data?.files);
           if (!files.length) return false;
+          // As with paste: dragged text (Word, Excel) wins over its picture.
+          const dragged = describePastedHtml(data?.getData('text/html') || '');
+          if (dragged.hasText) return false;
           event.preventDefault();
+          droppedRef.current = 0;
           const at = view.posAtCoords({
             left: event.clientX,
             top: event.clientY,
           });
-          void insertFiles(files, at?.pos);
+          const alt =
+            files.length === 1 && dragged.images.length === 1
+              ? dragged.images[0].alt
+              : undefined;
+          void insertFiles(files, at?.pos, alt);
           return true;
         },
       },
@@ -602,6 +794,44 @@ const ArticleEditor = forwardRef<ArticleEditorHandle, ArticleEditorProps>(
             </Paper>
           </ClickAwayListener>
         </Popper>
+
+        <Snackbar
+          key={dropped.key}
+          open={dropped.open}
+          autoHideDuration={12000}
+          onClose={(_e, reason) => {
+            if (reason !== 'clickaway') closeDropped();
+          }}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          sx={{ bottom: { xs: 88, sm: 96 } }}
+        >
+          <Alert
+            severity="info"
+            variant="filled"
+            onClose={closeDropped}
+            sx={{ maxWidth: 560 }}
+          >
+            {droppedImagesNotice(dropped.count)}
+          </Alert>
+        </Snackbar>
+
+        <Snackbar
+          open={adding.count > 0 && !dropped.open}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          sx={{ bottom: { xs: 88, sm: 96 } }}
+          slotProps={{ content: { role: 'status' } }}
+          message={
+            <Box
+              component="span"
+              sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}
+            >
+              <CircularProgress size={16} color="inherit" />
+              {adding.shown === 1
+                ? 'Adding the image…'
+                : `Adding ${adding.shown} images…`}
+            </Box>
+          }
+        />
 
         <LinkDialog
           open={link.open}
