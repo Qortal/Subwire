@@ -54,6 +54,8 @@ import { VideoMetadataDialog } from '../components/VideoMetadataDialog';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
+import { useVideoSupportCheck } from '../hooks/useVideoSupportCheck';
+import { useObjectUrl } from '../hooks/useObjectUrl';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 import { deleteDraft, generateDraftId } from '../utils/draftStorage';
@@ -335,6 +337,8 @@ export const EditArticlePage = () => {
     null
   );
   const [showMetadataDialog, setShowMetadataDialog] = useState(false);
+  const isVideoSupported = useVideoSupportCheck();
+  const mediaPreviewUrl = useObjectUrl(mediaFile?.file);
 
   // Draft state - only used for cleanup after successful update
   const [draftId, setDraftId] = useState<string>('');
@@ -413,11 +417,14 @@ export const EditArticlePage = () => {
   });
 
   // Process media file (same pattern as WritePage) - used by drop and could be used by file input
-  const processMediaFile = (file: File) => {
+  const processMediaFile = async (file: File) => {
     const isVideo = file.type.startsWith('video/');
     const isAudio = file.type.startsWith('audio/');
 
     if (isVideo || isAudio) {
+      // Reject videos that can't be played (HEVC codec or MKV container)
+      if (isVideo && !(await isVideoSupported(file))) return;
+
       setMediaFile({
         file,
         name: file.name,
@@ -1343,9 +1350,9 @@ export const EditArticlePage = () => {
                 <PreviewContainer>
                   {/* Show video preview for new video uploads */}
                   {mediaFile && mediaFile.type === 'video' && (
-                    <VideoPreviewStyled controls>
+                    <VideoPreviewStyled controls key={mediaPreviewUrl}>
                       <source
-                        src={URL.createObjectURL(mediaFile.file)}
+                        src={mediaPreviewUrl}
                         type={mediaFile.file.type}
                       />
                     </VideoPreviewStyled>
@@ -1353,10 +1360,10 @@ export const EditArticlePage = () => {
 
                   {/* Show audio preview for new audio uploads */}
                   {mediaFile && mediaFile.type === 'audio' && (
-                    <Box sx={{ mb: 3 }}>
+                    <Box sx={{ mb: 3 }} key={mediaPreviewUrl}>
                       <audio controls style={{ width: '100%' }}>
                         <source
-                          src={URL.createObjectURL(mediaFile.file)}
+                          src={mediaPreviewUrl}
                           type={mediaFile.file.type}
                         />
                       </audio>
