@@ -41,6 +41,12 @@ export interface ArticleLikes {
   likeCount: number;
   /** Whether the current name likes the article (optimistic while pending) */
   hasLiked: boolean;
+  /**
+   * Names that like the article, from the same list as the count: the
+   * current name first when it likes it (optimistic while pending), then
+   * the others, newest like first.
+   */
+  likerNames: string[];
   /** True until the first lookup has finished */
   isLoading: boolean;
   /** True while a like or unlike is being published */
@@ -120,6 +126,17 @@ export function useArticleLikes(
     likes.length + (hasLiked === likedNow ? 0 : hasLiked ? 1 : -1)
   );
 
+  // Not memoized: qapp-core's useListReturn gives a new array on every
+  // render, and the list is short
+  const otherLikers = likes
+    .filter((like) => !!like.name && !sameName(like.name, userName))
+    .sort(
+      (a, b) => (b.updated || b.created || 0) - (a.updated || a.created || 0)
+    )
+    .map((like) => like.name);
+  const likerNames =
+    hasLiked && userName ? [userName, ...otherLikers] : otherLikers;
+
   const toggleLike = useCallback(async () => {
     if (pendingRef.current) return;
     if (!userName || !articleIdentifier || !identifierOperations) return;
@@ -169,6 +186,7 @@ export function useArticleLikes(
   return {
     likeCount,
     hasLiked,
+    likerNames,
     isLoading,
     isPending: pending !== null,
     toggleLike,

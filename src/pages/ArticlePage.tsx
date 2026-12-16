@@ -70,6 +70,7 @@ import {
   ReaderToolbar,
   EndOfArticle,
 } from '../components/reader';
+import { LikersAvatars } from '../components/LikersAvatars';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useIsAccountLoading } from '../hooks/useAccountStatus';
@@ -396,6 +397,7 @@ export const ArticlePage = () => {
   const {
     hasLiked,
     likeCount,
+    likerNames,
     isLoading: isLikeCheckLoading,
     isPending: isLikePending,
     toggleLike,
@@ -879,6 +881,14 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="hero"
+                  names={likerNames}
+                  currentName={auth?.name}
+                  max={3}
+                />
+              )}
               <TipAuthorButton
                 name={name}
                 articleIdentifier={identifier}
@@ -1134,6 +1144,13 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="bar"
+                  names={likerNames}
+                  currentName={auth?.name}
+                />
+              )}
               <TipAuthorButton name={name} articleIdentifier={identifier} />
               <TipSupporters article={identifier} author={name} />
               <ArticleShareMenu article={shareArticle} size="large" />
