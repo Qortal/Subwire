@@ -16,8 +16,6 @@ import {
   Skeleton,
 } from '@mui/material';
 import {
-  Favorite,
-  FavoriteBorder,
   Share,
   // Bookmark,
   // BookmarkBorder,
@@ -40,8 +38,6 @@ import {
 import {
   deleteArticle,
   ArticleMedia,
-  likeArticle,
-  unlikeArticle,
 } from '../utils/articleQdn';
 import { formatDistanceToNow } from 'date-fns';
 import { SERVICE_DOCUMENT, useTestIdentifiers } from '../constants/qdn';
@@ -51,8 +47,8 @@ import { useArticleImageUrls } from '../hooks/useArticleImageUrls';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
-import { useHasLiked } from '../hooks/useHasLiked';
-import { useLikeCount } from '../hooks/useLikeCount';
+import { useArticleLikes } from '../hooks/useArticleLikes';
+import { LikeButton } from '../components/LikeButton';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useAtomValue } from 'jotai';
@@ -424,7 +420,7 @@ export const ArticlePage = () => {
     name: string;
     identifier: string;
   }>();
-  const { auth, lists, identifierOperations } = useGlobal();
+  const { auth, lists } = useGlobal();
   // const [comment, setComment] = useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const videoRef = useRef<any>(null);
@@ -437,11 +433,13 @@ export const ArticlePage = () => {
   });
 
   // Use the like hooks
-  const { hasLiked, isLoading: isLikeLoading } = useHasLiked(
-    identifier || '',
-    !!identifier
-  );
-  const likeCount = useLikeCount(identifier || '', !!identifier);
+  const {
+    hasLiked,
+    likeCount,
+    isLoading: isLikeLoading,
+    isPending: isLikePending,
+    toggleLike,
+  } = useArticleLikes(identifier || '', !!identifier);
 
   const articleData = resource?.data as ArticleData | undefined;
   const qortalMetadata = resource?.qortalMetadata;
@@ -558,7 +556,7 @@ export const ArticlePage = () => {
     return renderArticleHtml(content);
   }, [displayArticleData?.content, imageUrls]);
 
-  const handleLike = useCallback(async () => {
+  const handleLike = useCallback(() => {
     if (!auth?.name) {
       showError('You must be logged in to like an article');
       return;
@@ -574,51 +572,9 @@ export const ArticlePage = () => {
       return;
     }
 
-    let loadId: string | undefined;
-
-    try {
-      if (hasLiked) {
-        // Unlike the article
-        loadId = showLoading('Unliking article...');
-        await unlikeArticle(
-          identifier,
-          identifierOperations,
-          auth.name,
-          lists.deleteResource
-        );
-        showSuccess('Article unliked');
-      } else {
-        // Like the article
-        loadId = showLoading('Liking article...');
-        await likeArticle(
-          identifier,
-          identifierOperations,
-          auth.name,
-          lists.addNewResources
-        );
-        showSuccess('Article liked');
-      }
-    } catch (error) {
-      console.error('Error liking/unliking article:', error);
-      showError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to like/unlike article. Please try again.'
-      );
-    } finally {
-      if (loadId) {
-        dismissToast(loadId);
-      }
-    }
-  }, [
-    auth,
-    identifier,
-    hasLiked,
-    cannotLike,
-    identifierOperations,
-    lists.deleteResource,
-    lists.addNewResources,
-  ]);
+    // Flips the heart at once and rolls back if the publish fails
+    toggleLike();
+  }, [auth, identifier, cannotLike, toggleLike]);
 
   const handleBack = () => {
     if (location.state?.from) {
@@ -913,33 +869,14 @@ export const ArticlePage = () => {
                   </Button>
                 </>
               )}
-              <IconButton
+              <LikeButton
+                variant="hero"
+                liked={hasLiked}
+                count={likeCount}
+                loading={isLikeLoading}
+                disabled={cannotLike || isLikePending}
                 onClick={handleLike}
-                disabled={cannotLike || isLikeLoading}
-                sx={{
-                  color: hasLiked ? '#f91880' : 'white',
-                  bgcolor: hasLiked
-                    ? 'rgba(249, 24, 128, 0.2)'
-                    : 'rgba(255, 255, 255, 0.1)',
-                  '&:hover': {
-                    bgcolor: hasLiked
-                      ? 'rgba(249, 24, 128, 0.3)'
-                      : 'rgba(255, 255, 255, 0.2)',
-                  },
-                  '&:disabled': {
-                    opacity: 0.5,
-                    cursor: 'not-allowed',
-                  },
-                }}
-              >
-                {isLikeLoading ? (
-                  <CircularProgress size={24} sx={{ color: 'white' }} />
-                ) : hasLiked ? (
-                  <Favorite />
-                ) : (
-                  <FavoriteBorder />
-                )}
-              </IconButton>
+              />
               <IconButton
                 onClick={handleShare}
                 sx={{
@@ -1173,34 +1110,14 @@ export const ArticlePage = () => {
 
             {/* Action Bar */}
             <ActionBar>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <IconButton
-                  onClick={handleLike}
-                  disabled={cannotLike || isLikeLoading}
-                  size="large"
-                  sx={
-                    hasLiked
-                      ? { color: '#f91880' }
-                      : cannotLike || isLikeLoading
-                        ? { opacity: 0.5, cursor: 'not-allowed' }
-                        : {}
-                  }
-                >
-                  {isLikeLoading ? (
-                    <CircularProgress size={24} />
-                  ) : hasLiked ? (
-                    <Favorite color="error" />
-                  ) : (
-                    <FavoriteBorder />
-                  )}
-                </IconButton>
-                <Typography
-                  variant="body2"
-                  color={hasLiked ? '#f91880' : 'text.secondary'}
-                >
-                  {likeCount}
-                </Typography>
-              </Box>
+              <LikeButton
+                variant="bar"
+                liked={hasLiked}
+                count={likeCount}
+                loading={isLikeLoading}
+                disabled={cannotLike || isLikePending}
+                onClick={handleLike}
+              />
             </ActionBar>
 
             {/* Comments Section */}

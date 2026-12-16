@@ -430,6 +430,7 @@ export const ProfilePage = () => {
     return {
       service: 'DOCUMENT' as any,
       name: name || '',
+      exactMatchNames: true,
       identifier: '',
       limit: 20,
       reverse: true,
@@ -441,6 +442,7 @@ export const ProfilePage = () => {
     return {
       service: 'DOCUMENT' as any,
       name: name || '',
+      exactMatchNames: true,
       identifier: '',
       limit: 20,
       reverse: true,
@@ -459,6 +461,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: episodeSearchPrefix,
           reverse: true,
           prefix: true,
@@ -472,6 +475,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedArticlePrefix,
           reverse: true,
           prefix: true,
@@ -485,6 +489,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedEpisodePrefix,
           reverse: true,
           prefix: true,
@@ -509,6 +514,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedArticlePrefix,
           reverse: true,
           prefix: true,
@@ -526,6 +532,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedEpisodePrefix,
           reverse: true,
           prefix: true,
