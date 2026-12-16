@@ -67,7 +67,11 @@ interface CommentComposerProps {
   initialText?: string;
   submitLabel?: string;
   autoFocus?: boolean;
+  /** The body that the text would be published as, to size the text by. */
+  measureBody?: (text: string) => string;
 }
+
+const newBody = (text: string) => buildBody({ text });
 
 export function CommentComposer({
   onSubmit,
@@ -78,6 +82,7 @@ export function CommentComposer({
   initialText = '',
   submitLabel = 'Comment',
   autoFocus,
+  measureBody = newBody,
 }: CommentComposerProps) {
   const { auth } = useGlobal();
   const myName = auth?.name || '';
@@ -96,7 +101,7 @@ export function CommentComposer({
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const onChain = !text.trim() || bodyGoesOnChain(buildBody({ text }));
+  const onChain = !text.trim() || bodyGoesOnChain(measureBody(text));
   const wasOnChain = useRef(onChain);
   useEffect(() => {
     if (wasOnChain.current && !onChain) {

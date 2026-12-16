@@ -423,6 +423,23 @@ async function cachedRaw(row: {
   return raw;
 }
 
+/** A comment's body as published, from the cache when it is there. */
+export async function readCommentBody(row: {
+  name: string;
+  identifier: string;
+  updated?: number | null;
+  created?: number;
+}): Promise<Tqc1Body | null> {
+  return parseBody(await cachedRaw(row));
+}
+
+/** The body's fields that aren't the standard's: an edit keeps them. */
+export function bodyExtras(body: Tqc1Body): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(body).filter(([key]) => !BODY_KEYS.has(key))
+  );
+}
+
 /** A comment's body; null when it can't be read (yet). */
 export async function fetchCommentBody(
   name: string,
@@ -457,6 +474,11 @@ export async function fetchMissingBodies(
     Array.from({ length: Math.min(BODY_CONCURRENCY, wanted.length) }, worker)
   );
   return bodies;
+}
+
+/** Whether a comment is drawn: it isn't deleted, or one of its replies is drawn. */
+export function commentShows(node: Tqc1Node): boolean {
+  return !node.deleted || node.replies.some(commentShows);
 }
 
 /** Every node of a thread, depth first. */
@@ -620,12 +642,10 @@ export async function editCommentText({
     throw new Error('That comment could not be found.');
   }
   // Its body says where it goes and holds its pictures: never guess them.
-  const body = parseBody(await cachedRaw(row));
+  const body = await readCommentBody(row);
   if (!body) throw new Error('That comment could not be read. Try again.');
   const { parent, media } = body;
-  const extras = Object.fromEntries(
-    Object.entries(body).filter(([key]) => !BODY_KEYS.has(key))
-  );
+  const extras = bodyExtras(body);
   const newKeys = await Promise.all(mentions.map((name) => nameKey(name)));
   const mentionKeys = [...new Set([...old.mentions, ...newKeys])];
   const edited = Date.now();
