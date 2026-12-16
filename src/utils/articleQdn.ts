@@ -108,6 +108,16 @@ export function extractImageReferences(content: string): string[] {
   return matches;
 }
 
+// Tells the writer which inserted images (by file name) could not be read
+function missingImagesMessage(names: string[]): string {
+  if (names.length === 1) {
+    return `The image "${names[0]}" could not be attached. Please remove it from your article and insert it again.`;
+  }
+  return `${names.length} images could not be attached: ${names
+    .map((name) => `"${name}"`)
+    .join(', ')}. Please remove them from your article and insert them again.`;
+}
+
 /**
  * Process images from markdown content
  * Extracts images, compresses them, and replaces blob URLs with permanent references
@@ -145,13 +155,45 @@ export async function processArticleImages(
         images.push(existingImages[oldIndex]);
       });
 
-    // Update subwire-image:// references with new indices
-    oldToNewIndexMap.forEach((newIndex, oldIndex) => {
-      processedContent = processedContent.replace(
-        new RegExp(`subwire-image://${oldIndex}`, 'g'),
-        `subwire-image://${newIndex}`
-      );
-    });
+    // Update subwire-image:// references with new indices in one pass, so
+    // that remapping index 1 never touches index 10, 11 and so on
+    processedContent = processedContent.replace(
+      /subwire-image:\/\/(\d+)/g,
+      (ref, index) =>
+        oldToNewIndexMap.has(Number(index))
+          ? `subwire-image://${oldToNewIndexMap.get(Number(index))}`
+          : ref
+    );
+  }
+
+  // A blob: URL only exists in this browser session. Read every one by its
+  // URL (not by file name, as two inserted images can share a name) before
+  // publishing anything. One that can't be read (for example left over from
+  // a draft saved in an earlier session) would be a broken image for every
+  // reader, so stop and name it instead.
+  const blobNames = new Map<string, string>();
+  for (const [name, url] of uploadedImages) blobNames.set(url, name);
+  const altRegex = /!\[(.*?)\]\((blob:.*?)\)/g;
+  let altMatch;
+  while ((altMatch = altRegex.exec(content)) !== null) {
+    if (!blobNames.has(altMatch[2])) {
+      blobNames.set(altMatch[2], altMatch[1] || 'image');
+    }
+  }
+  const blobs = new Map<string, Blob>();
+  const missingNames: string[] = [];
+  for (const imageRef of new Set(imageReferences)) {
+    if (!imageRef.startsWith('blob:')) continue;
+    try {
+      const response = await fetch(imageRef);
+      blobs.set(imageRef, await response.blob());
+    } catch (error) {
+      console.error('Could not read image', imageRef, error);
+      missingNames.push(blobNames.get(imageRef) || 'image');
+    }
+  }
+  if (missingNames.length > 0) {
+    throw new Error(missingImagesMessage(missingNames));
   }
 
   // Process new images (blob URLs)
@@ -168,15 +210,12 @@ export async function processArticleImages(
 
     // Check if this is a local blob URL (new image)
     if (imageRef.startsWith('blob:')) {
-      // Find the image name from the uploaded images map
-      const imageName = Array.from(uploadedImages.entries()).find(
-        ([_, url]) => url === imageRef
-      )?.[0];
+      const imageName = blobNames.get(imageRef) || 'image';
+      const blob = blobs.get(imageRef);
 
-      if (imageName) {
-        // Fetch the blob and convert to base64
-        const response = await fetch(imageRef);
-        const blob = await response.blob();
+      if (blob) {
+        // Attach each blob once, even if the same image was inserted twice
+        blobs.delete(imageRef);
         const file = new File([blob], imageName, { type: blob.type });
 
         // Compress and convert to base64
@@ -191,10 +230,10 @@ export async function processArticleImages(
 
         // Replace blob URL with permanent reference using image index
         // This allows us to reconstruct the image URLs when rendering
-        processedContent = processedContent.replace(
-          imageRef,
-          `subwire-image://${images.length - 1}`
-        );
+        // (every occurrence, in case the same image was inserted twice)
+        processedContent = processedContent
+          .split(imageRef)
+          .join(`subwire-image://${images.length - 1}`);
       }
     }
   }
@@ -210,20 +249,13 @@ export function restoreImagesForDisplay(
   content: string,
   images: ArticleImage[]
 ): string {
-  let restoredContent = content;
-
-  images.forEach((image, index) => {
-    // Create data URL from base64
-    const dataUrl = `data:image/webp;base64,${image.src}`;
-
-    // Replace subwire-image reference with actual data URL
-    restoredContent = restoredContent.replace(
-      `subwire-image://${index}`,
-      dataUrl
-    );
+  // One pass over every reference: each index is read whole (10 is never
+  // taken for 1), and an image used more than once is restored every time
+  return content.replace(/subwire-image:\/\/(\d+)/g, (ref, index) => {
+    const src = String(images[Number(index)]?.src || '').replace(/\s+/g, '');
+    if (!src) return ref;
+    return src.startsWith('data:') ? src : `data:image/webp;base64,${src}`;
   });
-
-  return restoredContent;
 }
 
 export interface ArticleImage {
@@ -345,6 +377,7 @@ export interface PublishArticleParams {
   existingIdentifier?: string; // For updates
   existingImages?: ArticleImage[]; // Existing images when editing
   existingCoverImage?: string; // Existing cover image base64 when editing
+  existingCoverImageName?: string; // Its original file name, kept on update
   existingTimestamp?: number; // Original creation timestamp when editing
   existingMedia?: ArticleMedia[]; // Existing media when editing
   groupId?: number; // Optional group ID for encrypted articles
@@ -421,6 +454,7 @@ export async function publishArticle({
   existingIdentifier,
   existingImages,
   existingCoverImage,
+  existingCoverImageName,
   existingTimestamp,
   existingMedia,
   groupId,
@@ -456,10 +490,11 @@ export async function publishArticle({
         src: coverBase64,
       };
     } else if (existingCoverImage) {
-      // Use existing cover image (already base64)
+      // Use existing cover image. A WebP cover is stored as raw base64 like a
+      // new one; any other type keeps its data URL so readers can show it.
       coverImageData = {
-        name: 'cover.webp',
-        src: existingCoverImage,
+        name: existingCoverImageName || 'cover.webp',
+        src: existingCoverImage.replace(/^data:image\/webp;base64,/, ''),
       };
     } else {
       throw new Error('Cover image is required');
