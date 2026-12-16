@@ -17,7 +17,6 @@ import {
   Skeleton,
 } from '@mui/material';
 import {
-  Share,
   // Bookmark,
   // BookmarkBorder,
   ArrowBack,
@@ -66,6 +65,8 @@ import { scrollToComments } from '../utils/scrollToComments';
 const CommentsSection = lazy(
   () => import('../components/comments/CommentsSection')
 );
+import { ArticleShareMenu } from '../components/ArticleShareMenu';
+import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
 
 declare const qortalRequest: (params: {
   action: string;
@@ -607,26 +608,22 @@ export const ArticlePage = () => {
     }
   };
 
-  const handleShare = useCallback(async () => {
-    try {
-      if (!identifier) {
-        showError('Failed to copy link. Please try again. Missing article ID.');
-        return;
-      }
-      if (!name) {
-        showError(
-          'Failed to copy link. Please try again. Missing author name.'
-        );
-        return;
-      }
-      const articleUrl = `qortal://APP/${useTestIdentifiers ? 'a-test-2' : 'Subwire'}/article/${encodeURIComponent(name)}/${encodeURIComponent(identifier)}`;
-      await copyToClipboard(articleUrl);
-      showSuccess('Link copied to clipboard!');
-    } catch (error) {
-      console.error('Error copying to clipboard:', error);
-      showError('Failed to copy link. Please try again.');
-    }
-  }, [identifier, name]);
+  // The raw resource, never the decrypted copy, so a group article's
+  // encrypted title or content can't end up in a public post.
+  const shareArticle = useMemo<ShareToTorqArticle | null>(
+    () =>
+      !articleData || !identifier || !name
+        ? null
+        : {
+            authorName: qortalMetadata?.name || name,
+            identifier,
+            title: articleData.title || '',
+            type: articleData.type === 'episode' ? 'episode' : 'essay',
+            hideTitle: Boolean(articleData.groupId) && !articleData.title,
+            carryConversation: !articleData.groupId,
+          },
+    [articleData, identifier, name, qortalMetadata?.name]
+  );
 
   const handleDelete = async () => {
     if (!qortalMetadata || !articleData) return;
@@ -898,16 +895,14 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
-              <IconButton
-                onClick={handleShare}
-                sx={{
+              <ArticleShareMenu
+                article={shareArticle}
+                buttonSx={{
                   color: 'white',
                   bgcolor: 'rgba(255, 255, 255, 0.1)',
                   '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.2)' },
                 }}
-              >
-                <Share />
-              </IconButton>
+              />
               {!articleData.groupId && (
                 <IconButton
                   aria-label="Comments"
@@ -1152,6 +1147,7 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
+              <ArticleShareMenu article={shareArticle} size="large" />
               {!articleData.groupId && (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                   <IconButton
