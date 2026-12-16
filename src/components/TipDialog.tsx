@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   Box,
@@ -25,6 +32,7 @@ import {
   tipRecordErrorMessage,
   UNIT_FEE,
 } from '../utils/tipQdn';
+import { possessive } from '../utils/possessive';
 import {
   articleSubject,
   bodyGoesOnChain,
@@ -35,6 +43,8 @@ import {
   threadKey,
 } from '../utils/tqc1';
 import { fetchOwnerBody, fetchThreadRows } from '../utils/tqc1Qdn';
+import { useMentionSuggestions } from '../hooks/useMentionSuggestions';
+import { MentionSuggestions } from './comments/MentionSuggestions';
 
 const PRESET_AMOUNTS = [1, 5, 10];
 const CUSTOM = 'custom';
@@ -88,6 +98,14 @@ const isDeclined = (error: unknown) =>
 const TIMEOUT_WARNING_MS = 10 * 60 * 1000;
 /** When a tip to each name (lower case) last timed out in Hub. */
 const timedOutAt = new Map<string, number>();
+
+/**
+ * Words typed with a tip that timed out, by name and article, so they are
+ * still there when the reader comes back to tip again.
+ */
+const keptComments = new Map<string, string>();
+const keptKey = (name: string, article?: string) =>
+  `${name.toLowerCase()}|${article ?? ''}`;
 
 const isTimeout = (error: unknown) =>
   (!!error &&
@@ -150,6 +168,8 @@ export interface TipDialogProps {
   initialComment?: string;
   /** The thread as the page already has it, to show at once (checked again). */
   knownThread?: ThreadState | null;
+  /** Names to suggest after '@' (the author is always offered). */
+  knownNames?: string[];
 }
 
 /** Choose an amount, add words if you like, and pay through Hub. */
@@ -161,6 +181,7 @@ export const TipDialog = ({
   allowComment = false,
   initialComment = '',
   knownThread = null,
+  knownNames,
 }: TipDialogProps) => {
   const { auth, identifierOperations } = useGlobal();
   const [owner, setOwner] = useState<string | null>(null);
@@ -175,8 +196,22 @@ export const TipDialog = ({
   const [phase, setPhase] = useState<'idle' | 'checking' | 'paying'>('idle');
   // The last tip to this name may still go through: say so before another.
   const [mayBeSent, setMayBeSent] = useState(false);
+  // The box holds the words kept from that tip.
+  const [commentKept, setCommentKept] = useState(false);
   const amountLabelId = useId();
   const busy = phase !== 'idle';
+  const commentRef = useRef<HTMLTextAreaElement | null>(null);
+  const mentionNames = useMemo(
+    () => (knownNames?.length ? knownNames : [name]),
+    [knownNames, name]
+  );
+  const mentions = useMentionSuggestions({
+    text: comment,
+    setText: setComment,
+    maxLength: MAX_COMMENT,
+    knownNames: mentionNames,
+    inputRef: commentRef,
+  });
 
   // Tips from the profile page, or without a name to publish under, are
   // payments only.
@@ -216,14 +251,20 @@ export const TipDialog = ({
       });
   }, [name]);
 
-  // Each time it opens: the first preset, the words handed in, and fresh
-  // looks at the wallet, the balance and the thread.
+  // Each time it opens: the first preset, the words handed in (or those
+  // kept from a tip that timed out), and fresh looks at the wallet, the
+  // balance and the thread.
   useEffect(() => {
     if (!open) return;
     let alive = true;
     setSelected(String(PRESET_AMOUNTS[0]));
     setCustomAmount('');
-    setComment(initialComment);
+    const kept = initialComment
+      ? undefined
+      : keptComments.get(keptKey(name, articleIdentifier));
+    setComment(initialComment || kept || '');
+    setCommentKept(!!kept);
+    mentions.close();
     setThread(knownThread);
     setThreadFailed(false);
     setBalance(null);
@@ -329,6 +370,7 @@ export const TipDialog = ({
       });
       const refused = sendResultError(result);
       if (refused) throw refused;
+      keptComments.delete(keptKey(name, articleIdentifier));
       showSuccess(`Thank you! You sent ${formatQort(amount)} QORT to ${name}.`);
       onClose(true);
       // Paid. Now tie the payment to the article; a failure here never
@@ -358,8 +400,13 @@ export const TipDialog = ({
     } catch (error) {
       if (isTimeout(error)) {
         timedOutAt.set(name.toLowerCase(), Date.now());
+        if (comment.trim()) {
+          keptComments.set(keptKey(name, articleIdentifier), comment);
+        }
         showError(
-          "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again."
+          comment.trim()
+            ? "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again: your comment will still be here."
+            : "Hub didn't answer in time, so the tip may still go through. Check your wallet before you try again."
         );
         onClose(false);
       } else if (isDeclined(error)) {
@@ -386,6 +433,9 @@ export const TipDialog = ({
           <Alert severity="warning" sx={{ mb: 2 }}>
             Your last tip to {name} may still go through: Hub didn&apos;t answer
             in time. Check your wallet before you send another.
+            {commentKept && allowComment
+              ? ' Your comment from then is in the box below.'
+              : ''}
           </Alert>
         )}
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -469,8 +519,19 @@ export const TipDialog = ({
             value={comment}
             disabled={busy || !commentReady}
             autoFocus={!!initialComment && selected !== CUSTOM}
-            onChange={(e) => setComment(e.target.value.slice(0, MAX_COMMENT))}
+            inputRef={commentRef}
+            onChange={(e) => {
+              const value = e.target.value.slice(0, MAX_COMMENT);
+              setComment(value);
+              mentions.update(value, e.target.selectionStart);
+            }}
+            onSelect={(e) => {
+              const input = e.target as HTMLTextAreaElement;
+              mentions.update(input.value, input.selectionStart);
+            }}
+            onBlur={() => setTimeout(mentions.close, 150)}
             onKeyDown={(e) => {
+              if (mentions.handleKeyDown(e)) return;
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 handleSend();
@@ -492,18 +553,26 @@ export const TipDialog = ({
             }}
           />
         )}
+        {commentOffered && (
+          <MentionSuggestions
+            suggestions={mentions.suggestions}
+            active={mentions.active}
+            onPick={mentions.pick}
+            floating={false}
+          />
+        )}
 
         <Box sx={{ minHeight: 20 }} aria-live="polite">
           {isLoadingOwner ? (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <CircularProgress size={14} />
               <Typography variant="caption" color="text.secondary">
-                Finding {name}&apos;s wallet…
+                Finding {possessive(name)} wallet…
               </Typography>
             </Box>
           ) : ownerError ? (
             <Typography variant="caption" color="error">
-              Couldn&apos;t find {name}&apos;s wallet. {ownerError}
+              Couldn&apos;t find {possessive(name)} wallet. {ownerError}
             </Typography>
           ) : isOwnWallet ? (
             <Typography variant="caption" color="error">
@@ -511,7 +580,7 @@ export const TipDialog = ({
             </Typography>
           ) : owner ? (
             <Typography variant="caption" color="text.secondary">
-              Goes to {name}&apos;s wallet ({shortAddress(owner)}). {steps}
+              Goes to {possessive(name)} wallet ({shortAddress(owner)}). {steps}
             </Typography>
           ) : null}
           {short && needed !== null && balance !== null && (

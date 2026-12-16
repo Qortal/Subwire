@@ -19,7 +19,7 @@ import {
 } from '@mui/material';
 import { ChatBubbleOutline } from '@mui/icons-material';
 import { useGlobal, showError, showSuccess } from 'qapp-core';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNowStrict } from 'date-fns';
 import { LazyAvatar } from './LazyAvatar';
 import { avatarUrl } from '../utils/avatarUrl';
 import { useArticleTips } from '../hooks/useArticleTips';
@@ -31,6 +31,7 @@ import {
   type Tipper,
 } from '../utils/tipQdn';
 import { focusComment } from '../utils/scrollToComments';
+import { possessive } from '../utils/possessive';
 
 const MAX_AVATARS = 7;
 
@@ -54,7 +55,7 @@ const tipperDetail = (
     return 'Just sent · shows to others shortly';
   }
   const when = tipper.latest
-    ? formatDistanceToNow(tipper.latest, { addSuffix: true })
+    ? formatDistanceToNowStrict(tipper.latest, { addSuffix: true })
     : '';
   const tips = tipper.count > 1 ? `${tipper.count} tips` : '';
   return [tips, when].filter(Boolean).join(' · ');
@@ -300,7 +301,7 @@ export const TipSupporters = ({
                       setOpen(false);
                       focusComment(tipper.comment!);
                     }}
-                    aria-label={`View ${tipper.name}'s comment`}
+                    aria-label={`View ${possessive(tipper.name)} comment`}
                     sx={{
                       textTransform: 'none',
                       fontSize: '0.8rem',
