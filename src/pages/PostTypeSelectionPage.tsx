@@ -18,7 +18,8 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useGlobal } from 'qapp-core';
 import { useState, useEffect } from 'react';
-import { loadDrafts, deleteDraft, type ArticleDraft } from '../utils/draftStorage';
+import { loadDrafts, type ArticleDraft } from '../utils/draftStorage';
+import { useDraftDeleteWithUndo } from '../hooks/useDraftDeleteWithUndo';
 import { formatDistanceToNow } from 'date-fns';
 import { MyPublicationsLink } from '../components/MyPublicationsLink';
 
@@ -92,6 +93,7 @@ export const PostTypeSelectionPage = () => {
   const navigate = useNavigate();
   const { auth } = useGlobal();
   const [drafts, setDrafts] = useState<ArticleDraft[]>([]);
+  const { deleteWithUndo, undoSnackbar } = useDraftDeleteWithUndo(setDrafts);
 
   useEffect(() => {
     const fetchDrafts = async () => {
@@ -126,19 +128,10 @@ export const PostTypeSelectionPage = () => {
     }
   };
 
-  const handleDeleteDraft = async (
-    e: React.MouseEvent,
-    draftId: string
-  ) => {
+  const handleDeleteDraft = (e: React.MouseEvent, draft: ArticleDraft) => {
     e.stopPropagation();
     if (!auth?.name) return;
-
-    try {
-      await deleteDraft(auth.name, draftId);
-      setDrafts((prev) => prev.filter((d) => d.id !== draftId));
-    } catch (error) {
-      console.error('Error deleting draft:', error);
-    }
+    deleteWithUndo(auth.name, draft);
   };
 
   return (
@@ -246,8 +239,8 @@ export const PostTypeSelectionPage = () => {
                         </Box>
                         <IconButton
                           edge="end"
-                          aria-label="delete"
-                          onClick={(e) => handleDeleteDraft(e, draft.id)}
+                          aria-label="Delete draft"
+                          onClick={(e) => handleDeleteDraft(e, draft)}
                           sx={{ 
                             '&:hover': { 
                               color: 'error.main',
@@ -267,6 +260,7 @@ export const PostTypeSelectionPage = () => {
           </DraftsSection>
         )}
       </ContentWrapper>
+      {undoSnackbar}
     </PageContainer>
   );
 };

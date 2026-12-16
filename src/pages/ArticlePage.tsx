@@ -7,6 +7,7 @@ import {
   Box,
   Avatar,
   IconButton,
+  type IconButtonProps,
   Button,
   CircularProgress,
   Dialog,
@@ -76,6 +77,7 @@ import { openSearchDialog } from '../state/global/search';
 import { TipAuthorButton } from '../components/TipAuthorButton';
 import { useRecentlyRead } from '../hooks/useRecentlyRead';
 import { ArticlePageSkeleton } from '../components/ArticlePageSkeleton';
+import { keyboardLinkProps } from '../utils/keyboardLink';
 
 const CommentsSection = lazy(
   () => import('../components/comments/CommentsSection')
@@ -98,7 +100,9 @@ const MinimalHeader = styled(Box)(({ theme }) => ({
   gap: theme.spacing(1),
 }));
 
-const BackButton = styled(IconButton)(({ theme }) => ({
+const BackButton = styled((props: IconButtonProps) => (
+  <IconButton aria-label="Go back" {...props} />
+))(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
   boxShadow:
     theme.palette.mode === 'light'
@@ -631,7 +635,10 @@ export const ArticlePage = () => {
   }, [auth, identifier, cannotLike, toggleLike]);
 
   const handleBack = () => {
-    if (location.state?.from) {
+    // Opened from a list in this session: pop back so the list keeps its place
+    if (location.state?.from && window.history.state?.idx > 0) {
+      navigate(-1);
+    } else if (location.state?.from) {
       navigate(location.state.from);
     } else {
       navigate(`/author/${name}`);
@@ -872,8 +879,11 @@ export const ArticlePage = () => {
 
           {/* Author and Actions */}
           <AuthorSection>
-            <AuthorInfo onClick={() => navigate(`/author/${name}`)}>
-              <StyledAvatar src={avatarUrl}>
+            <AuthorInfo
+              onClick={() => navigate(`/author/${name}`)}
+              {...keyboardLinkProps(() => navigate(`/author/${name}`))}
+            >
+              <StyledAvatar src={avatarUrl} alt={name}>
                 {name?.[0]?.toUpperCase()}
               </StyledAvatar>
               <Box>
@@ -1033,13 +1043,9 @@ export const ArticlePage = () => {
                 />
               </VideoPlayerContainer>
             )}
-          {videosWithMetadata[0]?.metadata?.fileSize && (
+          {(videosWithMetadata[0]?.metadata?.fileSize ?? 0) > 0 && (
             <Box sx={{ mt: 1, textAlign: 'center' }}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontSize: '18px' }}
-              >
+              <Typography variant="caption" color="text.secondary">
                 File size:{' '}
                 {formatBytes(videosWithMetadata[0].metadata.fileSize)}
               </Typography>
@@ -1069,13 +1075,9 @@ export const ArticlePage = () => {
                 />
               </Box>
             )}
-          {audiosWithMetadata[0]?.metadata?.fileSize && (
+          {(audiosWithMetadata[0]?.metadata?.fileSize ?? 0) > 0 && (
             <Box sx={{ mt: 1, textAlign: 'center' }}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontSize: '18px' }}
-              >
+              <Typography variant="caption" color="text.secondary">
                 File size:{' '}
                 {formatBytes(audiosWithMetadata[0].metadata.fileSize)}
               </Typography>

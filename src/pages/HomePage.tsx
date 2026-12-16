@@ -163,7 +163,7 @@ const features = [
     icon: <TrendingUp sx={{ fontSize: 40 }} />,
     title: 'Monetize Your Work',
     description:
-      'Earn from subscriptions, tips, and exclusive content for your supporters.',
+      'Earn from subscriptions and share exclusive content with your supporters.',
   },
 ];
 

@@ -116,9 +116,10 @@ const HeroSection = styled(Box)(({ theme }) => ({
     pointerEvents: 'none',
   },
   [theme.breakpoints.down('sm')]: {
-    height: 560,
-    paddingTop: theme.spacing(6),
-    paddingBottom: theme.spacing(6),
+    height: 'auto',
+    minHeight: 360,
+    paddingTop: theme.spacing(8),
+    paddingBottom: theme.spacing(4),
   },
 }));
 
@@ -700,7 +701,11 @@ export const ProfilePage = () => {
     <>
       {/* Minimal header with just home button */}
       <MinimalHeader>
-        <HomeButton onClick={() => navigate('/')} size="large">
+        <HomeButton
+          onClick={() => navigate('/')}
+          aria-label="Home"
+          size="large"
+        >
           <HomeIcon />
         </HomeButton>
         <HomeButton onClick={openSearchDialog} size="large" aria-label="Search">
@@ -882,6 +887,7 @@ export const ProfilePage = () => {
                   </Button>
                   <IconButton
                     onClick={handleShare}
+                    aria-label="Copy profile link"
                     sx={{
                       color: 'white',
                       bgcolor: 'rgba(255, 255, 255, 0.2)',
@@ -988,6 +994,7 @@ export const ProfilePage = () => {
                 <TipAuthorButton name={name} appearance="hero-button" />
                 <IconButton
                   onClick={handleShare}
+                  aria-label="Copy profile link"
                   sx={{
                     color: 'white',
                     bgcolor: 'rgba(255, 255, 255, 0.2)',

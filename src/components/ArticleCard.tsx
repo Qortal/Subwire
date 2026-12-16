@@ -19,6 +19,7 @@ import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { LazyAvatar } from './LazyAvatar';
+import { keyboardLinkProps } from '../utils/keyboardLink';
 import { ownedGroupsMapAtom } from '../state/global/profile';
 import { ArticleCardMeta } from './ArticleCardMeta';
 import { stripInlineMarkdown } from '../utils/cardMeta';
@@ -48,6 +49,10 @@ const StyledCard = styled(Card)(({ theme }) => ({
         ? '0 8px 16px rgba(0, 0, 0, 0.1)'
         : '0 8px 16px rgba(0, 0, 0, 0.5)',
     borderColor: theme.palette.primary.main,
+  },
+  '&:focus-visible': {
+    outline: `2px solid ${theme.palette.primary.main}`,
+    outlineOffset: 2,
   },
   // Mobile: vertical layout (only on true mobile < 600px)
   [theme.breakpoints.down('sm')]: {
@@ -215,14 +220,15 @@ export const ArticleCard = ({
       'ArticleCard: No data provided for',
       qortalMetadata.identifier
     );
+    const openPublication = () =>
+      navigate(
+        `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
+        { state: { from: location.pathname + location.search } }
+      );
     return (
       <StyledCard
-        onClick={() =>
-          navigate(
-            `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
-            { state: { from: location.pathname + location.search } }
-          )
-        }
+        onClick={openPublication}
+        {...keyboardLinkProps(openPublication)}
         elevation={0}
       >
         <CoverImageContainer>
@@ -321,7 +327,11 @@ export const ArticleCard = ({
   const avatarUrl = getAvatarUrl(qortalMetadata.name);
 
   return (
-    <StyledCard onClick={handleClick} elevation={0}>
+    <StyledCard
+      onClick={handleClick}
+      {...keyboardLinkProps(handleClick)}
+      elevation={0}
+    >
       {/* Media/Subscription indicator badges - positioned on card */}
       {!isPreview && (isEncrypted || isOwnedPublication) && (
         <Box
@@ -388,13 +398,15 @@ export const ArticleCard = ({
             <>
               <AudioIcon sx={{ fontSize: 16 }} />
               <Box sx={{ marginLeft: '5px' }}>Audio</Box>
-              {audioFileSize && <span>{formatBytes(audioFileSize)}</span>}
+              {!!audioFileSize && audioFileSize > 0 && (
+                <span>{formatBytes(audioFileSize)}</span>
+              )}
             </>
           ) : (
             <>
               <VideoIcon sx={{ fontSize: 16 }} />
               <span>Video</span>
-              {videoFileSize && (
+              {!!videoFileSize && videoFileSize > 0 && (
                 <Box sx={{ marginLeft: '5px' }}>
                   {formatBytes(videoFileSize)}
                 </Box>

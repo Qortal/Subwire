@@ -23,7 +23,8 @@ import {
 import { ArticleCard } from '../components/ArticleCard';
 import { ArticleFeedList } from '../components/ArticleFeedList';
 import { ScrollToTop } from '../components/ScrollToTop';
-import { LoaderState, LoaderItem } from '../components/LoaderState';
+import { LoaderItem } from '../components/LoaderState';
+import { DiscoverEmptyState } from '../components/DiscoverEmptyState';
 import { useGroupFeedPrefixes } from '../hooks/useGroupFeedPrefixes';
 import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { SearchBox } from '../components/search/SearchBox';
@@ -43,7 +44,7 @@ const PageHeader = styled(Box)(({ theme }) => ({
   padding: theme.spacing(6, 0, 4),
   borderBottom: `1px solid ${theme.palette.divider}`,
   [theme.breakpoints.down('sm')]: {
-    padding: theme.spacing(4, 0, 3),
+    padding: theme.spacing(3, 0, 2),
   },
 }));
 
@@ -143,19 +144,21 @@ export const DiscoverPage = () => {
   const listRetry = useListRetry(listName);
   const listRetryRef = useRef(listRetry); // the same object on every render
 
-  const loaderList = useCallback((status: LoaderListStatus) => {
-    return (
-      <LoaderState
-        status={status}
-        emptyIcon="📝"
-        emptyTitle="No articles yet"
-        emptyMessage="Be the first to publish an article!"
-        onRetry={() => listRetryRef.current.retry()}
-        canRetry={() => listRetryRef.current.canRetry()}
-        checkForFailure={() => listRetryRef.current.checkForFailure()}
-      />
-    );
-  }, []);
+  const loaderList = useCallback(
+    (status: LoaderListStatus) => {
+      return (
+        <DiscoverEmptyState
+          status={status}
+          selectedTab={selectedTab}
+          onShowAll={() => setSelectedTab(0)}
+          onRetry={() => listRetryRef.current.retry()}
+          canRetry={() => listRetryRef.current.canRetry()}
+          checkForFailure={() => listRetryRef.current.checkForFailure()}
+        />
+      );
+    },
+    [selectedTab, setSelectedTab]
+  );
 
   const listItem = useCallback(
     (item: { qortalMetadata: QortalMetadata; data: any }, _index: number) => {
@@ -297,14 +300,21 @@ export const DiscoverPage = () => {
             variant="h3"
             fontWeight={700}
             gutterBottom
-            sx={{ fontSize: { xs: '2rem', sm: '2.5rem', md: '3rem' } }}
+            sx={{
+              fontSize: { xs: '2rem', sm: '2.5rem', md: '3rem' },
+              mb: { xs: 2, sm: '0.35em' },
+            }}
           >
             Discover Publications
           </Typography>
           <Typography
             variant="h6"
             color="text.secondary"
-            sx={{ mb: 4, fontSize: { xs: '1rem', sm: '1.25rem' } }}
+            sx={{
+              mb: 4,
+              fontSize: { xs: '1rem', sm: '1.25rem' },
+              display: { xs: 'none', sm: 'block' },
+            }}
           >
             Find publications and writers that inspire you
           </Typography>

@@ -28,6 +28,8 @@ interface LoaderStateProps {
    * Without it, an empty list always shows the empty message.
    */
   checkForFailure?: () => Promise<boolean>;
+  /** Shown under the empty message, e.g. a button. */
+  emptyAction?: ReactNode;
 }
 
 export function LoaderState({
@@ -39,6 +41,7 @@ export function LoaderState({
   onRetry,
   canRetry,
   checkForFailure,
+  emptyAction,
 }: LoaderStateProps) {
   if (status === 'NO_RESULTS') {
     const emptyState = (
@@ -94,6 +97,7 @@ export function LoaderState({
           >
             {emptyMessage}
           </Box>
+          {emptyAction && <Box sx={{ mt: 2 }}>{emptyAction}</Box>}
         </Box>
       </Box>
     );
