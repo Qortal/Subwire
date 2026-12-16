@@ -12,7 +12,6 @@ import {
   Container,
   Typography,
   Box,
-  TextField,
   Button,
   IconButton,
   Paper,
@@ -71,11 +70,8 @@ import type { ArticleEditorHandle } from '../components/ArticleEditor/ArticleEdi
 import { EditorSkeleton } from '../components/ArticleEditor/EditorSkeleton';
 import { ArticlePreviewDialog } from '../components/ArticleEditor/ArticlePreviewDialog';
 import { createImageStore } from '../components/ArticleEditor/imageStore';
-import {
-  byteLimitProps,
-  SUBTITLE_MAX_BYTES,
-  TITLE_MAX_BYTES,
-} from '../components/ArticleEditor/byteLimit';
+import { ArticleFrame } from '../components/ArticleEditor/ArticleFrame';
+import { DraftStatusButton } from '../components/ArticleEditor/DraftStatusButton';
 import {
   draftChangeKey,
   useDraftAutosave,
@@ -104,79 +100,11 @@ const EditorHeader = styled(Box)(({ theme }) => ({
   alignItems: 'center',
 }));
 
-const TitleField = styled(TextField)(({ theme }) => ({
-  '& .MuiInputBase-root': {
-    fontSize: '2.5rem',
-    fontWeight: 700,
-    border: 'none',
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-  [theme.breakpoints.down('md')]: {
-    '& .MuiInputBase-root': {
-      fontSize: '2rem',
-    },
-  },
-}));
-
-const SubtitleField = styled(TextField)(({ theme }) => ({
-  '& .MuiInputBase-root': {
-    fontSize: '1.25rem',
-    color: theme.palette.text.secondary,
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-}));
-
 const PublishButton = styled(Button)(() => ({
   borderRadius: 10,
   textTransform: 'none',
   fontWeight: 600,
   padding: '8px 24px',
-}));
-
-const CoverImageContainer = styled(Paper)(({ theme }) => ({
-  border: `2px dashed ${theme.palette.divider}`,
-  borderRadius: 16,
-  padding: theme.spacing(4),
-  textAlign: 'center',
-  cursor: 'pointer',
-  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-  backgroundColor: theme.palette.background.default,
-  marginBottom: theme.spacing(3),
-  '&:hover': {
-    borderColor: theme.palette.primary.main,
-    backgroundColor: theme.palette.action.hover,
-    transform: 'translateY(-2px)',
-  },
-}));
-
-const CoverImagePreview = styled(Box)(({ theme }) => ({
-  position: 'relative',
-  borderRadius: 12,
-  overflow: 'hidden',
-  marginBottom: theme.spacing(3),
-  border: `1px solid ${theme.palette.divider}`,
-  '& img': {
-    width: '100%',
-    height: 'auto',
-    maxHeight: 400,
-    objectFit: 'cover',
-    display: 'block',
-  },
-}));
-
-const RemoveCoverButton = styled(IconButton)(({ theme }) => ({
-  position: 'absolute',
-  top: theme.spacing(1),
-  right: theme.spacing(1),
-  backgroundColor: theme.palette.background.paper,
-  '&:hover': {
-    backgroundColor: theme.palette.error.main,
-    color: 'white',
-  },
 }));
 
 const VideoPreviewStyled = styled('video')(({ theme }) => ({
@@ -241,12 +169,13 @@ export const EditArticlePage = () => {
   const [content, setContent] = useState('');
   // The latest body, also once the editor has gone (saving on leaving).
   const contentRef = useRef('');
-  const handleContentChange = useCallback((markdown: string) => {
-    contentRef.current = markdown;
-    setContent(markdown);
-  }, []);
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [coverImagePreview, setCoverImagePreview] = useState<string>('');
+  // The preview shown now, so a replaced blob URL is revoked exactly once.
+  const coverPreviewRef = useRef('');
+  useEffect(() => {
+    coverPreviewRef.current = coverImagePreview;
+  }, [coverImagePreview]);
   const [existingCoverImage, setExistingCoverImage] = useState<string>('');
   // A new cover is compressed once, when chosen.
   const [coverImageCompressed, setCoverImageCompressed] = useState(false);
@@ -254,7 +183,6 @@ export const EditArticlePage = () => {
   const [initialMarkdown, setInitialMarkdown] = useState<string | null>(null);
   const editorRef = useRef<ArticleEditorHandle>(null);
   const imageStore = useMemo(() => createImageStore(), []);
-  const coverImageInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [articleType, setArticleType] = useState<'essay' | 'episode'>('essay');
@@ -367,32 +295,14 @@ export const EditArticlePage = () => {
     const cover = compressed
       ? new File([blob], file.name, { type: blob.type || 'image/webp' })
       : file;
+    const url = URL.createObjectURL(cover);
+    const previous = coverPreviewRef.current;
+    if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+    coverPreviewRef.current = url;
     setCoverImage(cover);
-    setCoverImagePreview(URL.createObjectURL(cover));
+    setCoverImagePreview(url);
     setCoverImageCompressed(compressed);
   };
-
-  // Handler functions that need to be defined before hooks that use them
-  const handleCoverImageDrop = (files: File[]) => {
-    const file = files[0];
-    if (file && file.type.startsWith('image/')) {
-      void setCover(file);
-    }
-  };
-
-  // Dropzone for cover image - MUST be before any conditional returns
-  const {
-    getRootProps: getCoverImageRootProps,
-    getInputProps: getCoverImageInputProps,
-    isDragActive: isCoverImageDragActive,
-  } = useDropzone({
-    onDrop: handleCoverImageDrop,
-    accept: {
-      'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.webp'],
-    },
-    multiple: false,
-    noClick: false,
-  });
 
   // Process media file (same pattern as WritePage) - used by drop and could be used by file input
   const processMediaFile = async (file: File) => {
@@ -484,7 +394,22 @@ export const EditArticlePage = () => {
       };
     },
   });
-  const { setBaseline } = autosave;
+  const { setBaseline, markEditorSettled } = autosave;
+  const handleContentChange = useCallback(
+    (markdown: string) => {
+      contentRef.current = markdown;
+      setContent(markdown);
+      markEditorSettled();
+    },
+    [markEditorSettled]
+  );
+
+  // Saves at once: the status button and Ctrl+S / Cmd+S in the editor.
+  const handleSaveDraft = async () => {
+    if (!(await autosave.saveNow(true))) {
+      showError('Your draft could not be saved. Please try again.');
+    }
+  };
 
   // Populate form with existing article data
   useEffect(() => {
@@ -604,7 +529,8 @@ export const EditArticlePage = () => {
     setEditorKey(`${identifier}:${draft.updatedAt}`);
     draftCreatedAtRef.current = draft.createdAt;
     setBaseline(
-      draftChangeKey(draft.content, draft.title, draft.subtitle, restoredCover)
+      draftChangeKey(draft.content, draft.title, draft.subtitle, restoredCover),
+      draft.updatedAt
     );
     setDraftOffer(null);
   };
@@ -744,16 +670,6 @@ export const EditArticlePage = () => {
     }
   };
 
-  const handleCoverImageUpload = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      void setCover(file);
-      event.target.value = '';
-    }
-  };
-
   const handleRemoveCoverImage = () => {
     if (coverImagePreview && coverImagePreview.startsWith('blob:')) {
       URL.revokeObjectURL(coverImagePreview);
@@ -879,18 +795,49 @@ export const EditArticlePage = () => {
             }}
           >
             <Box />
-            <Box sx={{ display: 'flex', gap: 2 }}>
+            <Box
+              sx={{
+                display: 'flex',
+                gap: { xs: 1, sm: 2 },
+                flex: { xs: 1, sm: 'none' },
+              }}
+            >
               <PublishButton
                 variant="outlined"
+                aria-label="Preview"
                 startIcon={<PreviewIcon />}
                 onClick={() => {
                   editorRef.current?.getMarkdown(); // hands over pending typing
                   setPreviewOpen(true);
                 }}
-                sx={{ my: 1 }}
+                sx={{
+                  my: 1,
+                  minWidth: { xs: 48, sm: 64 },
+                  px: { xs: 1.5, sm: 3 },
+                  '& .MuiButton-startIcon': {
+                    ml: { xs: 0, sm: -0.5 },
+                    mr: { xs: 0, sm: 1 },
+                  },
+                }}
               >
-                Preview
+                {/* Icon only on phones, so three buttons fit one row */}
+                <Box
+                  component="span"
+                  sx={{ display: { xs: 'none', sm: 'inline' } }}
+                >
+                  Preview
+                </Box>
               </PublishButton>
+              <DraftStatusButton
+                store={autosave.store}
+                onSave={() => void handleSaveDraft()}
+                disabled={!!draftOffer}
+                sx={{
+                  my: 1,
+                  flex: { xs: 1, sm: 'none' },
+                  px: { xs: 1.5, sm: 3 },
+                }}
+              />
               <PublishButton
                 variant="contained"
                 startIcon={
@@ -898,260 +845,210 @@ export const EditArticlePage = () => {
                 }
                 onClick={handleUpdate}
                 disabled={isPublishing}
-                sx={{ my: 1 }}
+                sx={{
+                  my: 1,
+                  flex: { xs: 1, sm: 'none' },
+                  px: { xs: 1.5, sm: 3 },
+                  whiteSpace: 'nowrap',
+                }}
               >
-                {isPublishing ? 'Updating...' : 'Update Article'}
+                {isPublishing ? (
+                  'Updating...'
+                ) : (
+                  <>
+                    Update
+                    {/* "Update" only on phones, so three buttons fit */}
+                    <Box
+                      component="span"
+                      sx={{ display: { xs: 'none', sm: 'inline' } }}
+                    >
+                      &nbsp;Article
+                    </Box>
+                  </>
+                )}
               </PublishButton>
             </Box>
           </Box>
         </Container>
       </Box>
 
-      <>
-        <Container maxWidth="lg" sx={{ py: 4, pb: 12 }}>
-          {draftOffer && (
-            <Box sx={{ maxWidth: 800, margin: '0 auto' }}>
-              <EditDraftOffer
-                updatedAt={draftOffer.updatedAt}
-                onRestore={restoreDraft}
-                onDiscard={discardDraft}
-              />
-            </Box>
-          )}
-          {/* Locked until the saved changes are restored or discarded */}
-          <Box
-            inert={!!draftOffer}
-            sx={{
-              maxWidth: 800,
-              margin: '0 auto',
-              opacity: draftOffer ? 0.6 : 1,
-            }}
-          >
-            {/* Cover Image */}
+      {draftOffer && (
+        <Container maxWidth="md" sx={{ pt: 3 }}>
+          <EditDraftOffer
+            updatedAt={draftOffer.updatedAt}
+            onRestore={restoreDraft}
+            onDiscard={discardDraft}
+          />
+        </Container>
+      )}
+      {/* Locked until the saved changes are restored or discarded */}
+      <Box
+        inert={!!draftOffer}
+        sx={{ opacity: draftOffer ? 0.6 : 1, transition: 'opacity 0.2s ease' }}
+      >
+        <ArticleFrame
+          title={title}
+          subtitle={subtitle}
+          onTitleChange={setTitle}
+          onSubtitleChange={setSubtitle}
+          onSubtitleEnter={() => editorRef.current?.focus()}
+          coverUrl={coverImagePreview}
+          onCoverFile={(file) => void setCover(file)}
+          onRemoveCover={handleRemoveCoverImage}
+          authorName={name}
+          authorNote="Editing"
+        >
+          {/* Video/Audio for Episodes */}
+          {articleType === 'episode' && (
             <Box sx={{ mb: 3 }}>
               <Typography variant="subtitle2" gutterBottom fontWeight={600}>
-                Cover Image *
+                Media{' '}
+                {existingMedia.length > 0 ? '' : '(optional - keep existing)'}
               </Typography>
-              {coverImagePreview ? (
-                <CoverImagePreview>
-                  <img src={coverImagePreview} alt="Cover" />
-                  <RemoveCoverButton
-                    onClick={handleRemoveCoverImage}
-                    size="small"
-                  >
-                    <CloseIcon />
-                  </RemoveCoverButton>
-                </CoverImagePreview>
-              ) : (
-                <CoverImageContainer
-                  elevation={0}
-                  {...getCoverImageRootProps()}
-                  sx={{
-                    borderColor: isCoverImageDragActive
-                      ? 'primary.main'
-                      : undefined,
-                    backgroundColor: isCoverImageDragActive
-                      ? 'action.hover'
-                      : undefined,
-                  }}
-                >
-                  <input
-                    ref={coverImageInputRef}
-                    {...getCoverImageInputProps()}
-                    onChange={handleCoverImageUpload}
-                  />
-                  <UploadIcon
-                    sx={{ fontSize: 48, color: 'primary.main', mb: 2 }}
-                  />
-                  <Typography variant="h6" fontWeight={600} gutterBottom>
-                    Upload Cover Image
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {isCoverImageDragActive
-                      ? 'Drop your image here...'
-                      : 'Click to browse or drag and drop your image here'}
-                  </Typography>
-                </CoverImageContainer>
+
+              {/* Show existing video */}
+              {existingMedia.length > 0 && !mediaFile && (
+                <Paper sx={{ p: 2, mb: 2, border: 1, borderColor: 'divider' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    {existingMedia[0].mimeType?.startsWith('audio/') ? (
+                      <AudioFileIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
+                      />
+                    ) : (
+                      <VideocamIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
+                      />
+                    )}
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="body1" fontWeight={600}>
+                        Existing Media File
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {existingMedia[0].identifier}
+                      </Typography>
+                    </Box>
+                    <Chip label="Saved" color="success" size="small" />
+                  </Box>
+                </Paper>
               )}
-            </Box>
 
-            {/* Video/Audio for Episodes */}
-            {articleType === 'episode' && (
-              <Box sx={{ mb: 3 }}>
-                <Typography variant="subtitle2" gutterBottom fontWeight={600}>
-                  Media{' '}
-                  {existingMedia.length > 0 ? '' : '(optional - keep existing)'}
-                </Typography>
-
-                {/* Show existing video */}
-                {existingMedia.length > 0 && !mediaFile && (
-                  <Paper
-                    sx={{ p: 2, mb: 2, border: 1, borderColor: 'divider' }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                      {existingMedia[0].mimeType?.startsWith('audio/') ? (
-                        <AudioFileIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      ) : (
-                        <VideocamIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      )}
-                      <Box sx={{ flex: 1 }}>
-                        <Typography variant="body1" fontWeight={600}>
-                          Existing Media File
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {existingMedia[0].identifier}
-                        </Typography>
-                      </Box>
-                      <Chip label="Saved" color="success" size="small" />
-                    </Box>
-                  </Paper>
-                )}
-
-                {/* Show new media file */}
-                {mediaFile && (
-                  <Paper
-                    sx={{ p: 2, mb: 2, border: 1, borderColor: 'primary.main' }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                      {mediaFile.type === 'video' ? (
-                        <VideocamIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      ) : (
-                        <AudioFileIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      )}
-                      <Box sx={{ flex: 1 }}>
-                        <Typography variant="body1" fontWeight={600}>
-                          New {mediaFile.type === 'video' ? 'Video' : 'Audio'}{' '}
-                          File
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {mediaFile.file.name}
-                        </Typography>
-                        {mediaFile.type === 'video' && !videoMetadata && (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={() => setShowMetadataDialog(true)}
-                            sx={{ mt: 1 }}
-                          >
-                            Add Metadata
-                          </Button>
-                        )}
-                        {videoMetadata && (
-                          <Chip
-                            label="Metadata Added"
-                            color="success"
-                            size="small"
-                            sx={{ mt: 1 }}
-                          />
-                        )}
-                      </Box>
-                      <IconButton
-                        onClick={handleRemoveMedia}
-                        size="small"
-                        color="error"
-                      >
-                        <CloseIcon />
-                      </IconButton>
-                    </Box>
-                  </Paper>
-                )}
-
-                {/* Upload button with drag and drop */}
-                <Box
-                  {...getMediaRootProps()}
-                  sx={{
-                    mb: 2,
-                    p: 3,
-                    border: 2,
-                    borderStyle: 'dashed',
-                    borderRadius: 2,
-                    borderColor: isMediaDragActive ? 'primary.main' : 'divider',
-                    backgroundColor: isMediaDragActive
-                      ? 'action.hover'
-                      : 'background.paper',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                    textAlign: 'center',
-                    '&:hover': {
-                      borderColor: 'primary.main',
-                      backgroundColor: 'action.hover',
-                    },
-                  }}
+              {/* Show new media file */}
+              {mediaFile && (
+                <Paper
+                  sx={{ p: 2, mb: 2, border: 1, borderColor: 'primary.main' }}
                 >
-                  <input {...getMediaInputProps()} />
-                  <UploadIcon
-                    sx={{ fontSize: 40, color: 'primary.main', mb: 1 }}
-                  />
-                  <Typography variant="body1" fontWeight={600}>
-                    {isMediaDragActive
-                      ? 'Drop media file here'
-                      : mediaFile
-                        ? 'Replace Media File'
-                        : existingMedia.length > 0
-                          ? 'Replace Media File'
-                          : 'Upload Media File'}
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ mt: 0.5 }}
-                  >
-                    {isMediaDragActive
-                      ? ''
-                      : 'Click to browse or drag and drop your video/audio file here'}
-                  </Typography>
-                </Box>
-              </Box>
-            )}
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    {mediaFile.type === 'video' ? (
+                      <VideocamIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
+                      />
+                    ) : (
+                      <AudioFileIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
+                      />
+                    )}
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="body1" fontWeight={600}>
+                        New {mediaFile.type === 'video' ? 'Video' : 'Audio'}{' '}
+                        File
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {mediaFile.file.name}
+                      </Typography>
+                      {mediaFile.type === 'video' && !videoMetadata && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => setShowMetadataDialog(true)}
+                          sx={{ mt: 1 }}
+                        >
+                          Add Metadata
+                        </Button>
+                      )}
+                      {videoMetadata && (
+                        <Chip
+                          label="Metadata Added"
+                          color="success"
+                          size="small"
+                          sx={{ mt: 1 }}
+                        />
+                      )}
+                    </Box>
+                    <IconButton
+                      onClick={handleRemoveMedia}
+                      size="small"
+                      color="error"
+                    >
+                      <CloseIcon />
+                    </IconButton>
+                  </Box>
+                </Paper>
+              )}
 
-            {/* Title */}
-            <TitleField
-              fullWidth
-              placeholder="Title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              variant="outlined"
-              sx={{ mb: 2 }}
-              {...byteLimitProps(title, TITLE_MAX_BYTES, 'title')}
-            />
-
-            {/* Subtitle */}
-            <SubtitleField
-              fullWidth
-              placeholder="Subtitle (optional)"
-              value={subtitle}
-              onChange={(e) => setSubtitle(e.target.value)}
-              variant="outlined"
-              sx={{ mb: 3 }}
-              {...byteLimitProps(subtitle, SUBTITLE_MAX_BYTES, 'subtitle')}
-            />
-
-            {/* Content */}
-            <Suspense fallback={<EditorSkeleton />}>
-              {initialMarkdown !== null && (
-                <ArticleEditor
-                  key={editorKey}
-                  ref={editorRef}
-                  initialMarkdown={initialMarkdown}
-                  resolveImage={resolveImage}
-                  imageStore={imageStore}
-                  onChange={handleContentChange}
-                  onSaveShortcut={() => void autosave.saveNow(true)}
-                  saveStatus={autosave.statusText}
+              {/* Upload button with drag and drop */}
+              <Box
+                {...getMediaRootProps()}
+                sx={{
+                  mb: 2,
+                  p: 3,
+                  border: 2,
+                  borderStyle: 'dashed',
+                  borderRadius: 2,
+                  borderColor: isMediaDragActive ? 'primary.main' : 'divider',
+                  backgroundColor: isMediaDragActive
+                    ? 'action.hover'
+                    : 'background.paper',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  textAlign: 'center',
+                  '&:hover': {
+                    borderColor: 'primary.main',
+                    backgroundColor: 'action.hover',
+                  },
+                }}
+              >
+                <input {...getMediaInputProps()} />
+                <UploadIcon
+                  sx={{ fontSize: 40, color: 'primary.main', mb: 1 }}
                 />
-              )}
-            </Suspense>
-          </Box>
-        </Container>
-      </>
+                <Typography variant="body1" fontWeight={600}>
+                  {isMediaDragActive
+                    ? 'Drop media file here'
+                    : mediaFile
+                      ? 'Replace Media File'
+                      : existingMedia.length > 0
+                        ? 'Replace Media File'
+                        : 'Upload Media File'}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mt: 0.5 }}
+                >
+                  {isMediaDragActive
+                    ? ''
+                    : 'Click to browse or drag and drop your video/audio file here'}
+                </Typography>
+              </Box>
+            </Box>
+          )}
+
+          <Suspense fallback={<EditorSkeleton />}>
+            {initialMarkdown !== null && (
+              <ArticleEditor
+                key={editorKey}
+                ref={editorRef}
+                initialMarkdown={initialMarkdown}
+                resolveImage={resolveImage}
+                imageStore={imageStore}
+                onChange={handleContentChange}
+                onEdit={autosave.markEditing}
+                onSaveShortcut={() => void handleSaveDraft()}
+              />
+            )}
+          </Suspense>
+        </ArticleFrame>
+      </Box>
 
       <UnsavedChangesDialog autosave={autosave} />
 
@@ -1163,6 +1060,7 @@ export const EditArticlePage = () => {
         coverUrl={coverImagePreview}
         markdown={content}
         resolveImage={resolveImage}
+        authorName={auth?.name}
         media={
           previewOpen && (
             <>

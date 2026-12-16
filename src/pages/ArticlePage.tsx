@@ -2,10 +2,20 @@ import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { lazy, Suspense } from 'react';
 import { styled } from '@mui/material/styles';
 import {
+  ArticleSubtitle,
+  ArticleTitle,
+  ContentContainer,
+  ContentSection,
+  HeroAvatar as StyledAvatar,
+  HeroContent,
+  HeroSection,
+  heroCoverStyle,
+  heroCoverSx,
+} from '../styles/articleHero';
+import {
   Container,
   Typography,
   Box,
-  Avatar,
   IconButton,
   type IconButtonProps,
   Button,
@@ -163,84 +173,6 @@ const ErrorIcon = styled(Box)(({ theme }) => ({
   }`,
 }));
 
-// Hero section with article info
-const HeroSection = styled(Box)(({ theme }) => ({
-  minHeight: 400,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  background:
-    theme.palette.mode === 'light'
-      ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
-      : 'linear-gradient(135deg, #4c5fd7 0%, #5a3a7e 100%)',
-  position: 'relative',
-  overflow: 'hidden',
-  paddingTop: theme.spacing(8),
-  paddingBottom: theme.spacing(8),
-  '&::before': {
-    content: '""',
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    background:
-      'radial-gradient(circle at 30% 50%, rgba(255, 255, 255, 0.1) 0%, transparent 60%)',
-    pointerEvents: 'none',
-  },
-}));
-
-const HeroContent = styled(Box)({
-  position: 'relative',
-  zIndex: 1,
-  maxWidth: 800,
-  margin: '0 auto',
-  padding: '0 24px',
-});
-
-const ContentSection = styled(Box)(({ theme }) => ({
-  marginTop: theme.spacing(-6),
-  position: 'relative',
-  zIndex: 2,
-}));
-
-const ContentContainer = styled(Container)(({ theme }) => ({
-  backgroundColor: theme.palette.background.paper,
-  borderRadius: '24px 24px 0 0',
-  minHeight: '60vh',
-  paddingTop: theme.spacing(4),
-  paddingBottom: theme.spacing(8),
-  boxShadow:
-    theme.palette.mode === 'light'
-      ? '0 -4px 24px rgba(0, 0, 0, 0.08)'
-      : '0 -4px 24px rgba(0, 0, 0, 0.4)',
-}));
-
-const ArticleTitle = styled(Typography)(({ theme }) => ({
-  fontWeight: 700,
-  marginBottom: theme.spacing(3),
-  fontSize: '2.5rem',
-  lineHeight: 1.3,
-  color: 'white',
-  textShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
-  [theme.breakpoints.down('md')]: {
-    fontSize: '2rem',
-  },
-  [theme.breakpoints.down('sm')]: {
-    fontSize: '1.75rem',
-  },
-}));
-
-const ArticleSubtitle = styled(Typography)(({ theme }) => ({
-  fontSize: '1.25rem',
-  color: 'rgba(255, 255, 255, 0.9)',
-  marginBottom: theme.spacing(4),
-  lineHeight: 1.6,
-  [theme.breakpoints.down('sm')]: {
-    fontSize: '1.1rem',
-  },
-}));
-
 const AuthorSection = styled(Box)(({ theme }) => ({
   display: 'flex',
   alignItems: 'center',
@@ -260,13 +192,6 @@ const AuthorInfo = styled(Box)({
     opacity: 0.7,
   },
 });
-
-const StyledAvatar = styled(Avatar)(() => ({
-  width: 56,
-  height: 56,
-  border: '3px solid rgba(255, 255, 255, 0.3)',
-  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)',
-}));
 
 const ArticleContent = styled(Box)(({ theme }) => ({
   width: '100%',
@@ -860,16 +785,7 @@ export const ArticlePage = () => {
       </MinimalHeader>
 
       {/* Hero section with article header info */}
-      <HeroSection
-        sx={{
-          backgroundImage: coverImageUrl
-            ? `linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.65)), url(${coverImageUrl})`
-            : undefined,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-        }}
-      >
+      <HeroSection sx={heroCoverSx} style={heroCoverStyle(coverImageUrl)}>
         <HeroContent>
           {/* Title */}
           <ArticleTitle variant="h1">{displayArticleData.title}</ArticleTitle>

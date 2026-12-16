@@ -1,10 +1,82 @@
 // Saves the article being written as a local draft while the writer works:
 // a short pause after each change, when the page is hidden, and when the
-// page closes. Also keeps the writer from leaving with unsaved changes.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// page closes. The save state lives in a small store, so only the status
+// button re-renders when it changes, never the page.
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { useBlocker, type Blocker } from 'react-router-dom';
 
-export type DraftSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export interface DraftSaveState {
+  saving: boolean;
+  /** The last save failed (cleared by the next one that works). */
+  failed: boolean;
+  /** When the draft was last saved, or loaded as saved. */
+  savedAt: number | null;
+  /** Typing the editor has not handed over yet. */
+  editing: boolean;
+  /** The page holds changes the stored draft does not have. */
+  changed: boolean;
+}
+
+export type DraftSaveView = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+
+export const draftSaveView = (s: DraftSaveState): DraftSaveView =>
+  s.saving
+    ? 'saving'
+    : s.failed
+      ? 'error'
+      : s.editing || s.changed
+        ? 'pending'
+        : s.savedAt
+          ? 'saved'
+          : 'idle';
+
+export interface DraftSaveStore {
+  get: () => DraftSaveState;
+  subscribe: (listener: () => void) => () => void;
+}
+
+function createStore(): DraftSaveStore & {
+  set: (patch: Partial<DraftSaveState>) => void;
+} {
+  let state: DraftSaveState = {
+    saving: false,
+    failed: false,
+    savedAt: null,
+    editing: false,
+    changed: false,
+  };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    set: (patch) => {
+      const next = { ...state, ...patch };
+      if (
+        (Object.keys(patch) as (keyof DraftSaveState)[]).every(
+          (k) => next[k] === state[k]
+        )
+      ) {
+        return;
+      }
+      state = next;
+      listeners.forEach((l) => l());
+    },
+  };
+}
+
+/** The save state, for the components that show it. */
+export const useDraftSaveState = (store: DraftSaveStore) =>
+  useSyncExternalStore(store.subscribe, store.get);
 
 interface DraftAutosaveOptions {
   /** False until there is somewhere to save (a name and a draft id). */
@@ -17,21 +89,22 @@ interface DraftAutosaveOptions {
   save: () => Promise<void>;
   /**
    * The state right now, including typing the editor has not handed over
-   * yet. Used when leaving, where waiting for the next render is too late.
+   * yet. Used when saving, where waiting for the next render is too late.
    */
   snapshot?: () => { changeKey: string; isEmpty: boolean };
   delay?: number;
 }
 
 export interface DraftAutosave {
-  status: DraftSaveStatus;
-  savedAt: number | null;
-  /** "Saving…", "Saved 12:04" or "Save failed". */
-  statusText: string;
+  store: DraftSaveStore;
   /** Saves now if anything changed (or always, with force). */
   saveNow: (force?: boolean) => Promise<boolean>;
   /** The given state is what is already stored (a loaded article or draft). */
-  setBaseline: (key: string) => void;
+  setBaseline: (key: string, savedAt?: number) => void;
+  /** The editor has started a change it will hand over shortly. */
+  markEditing: () => void;
+  /** The editor has handed its change over (it may be no change at all). */
+  markEditorSettled: () => void;
   /** No more saving, e.g. once the article is published. */
   stop: () => void;
   blocker: Blocker;
@@ -48,9 +121,6 @@ export const draftChangeKey = (
     '\u0000'
   );
 
-const timeOf = (ms: number) =>
-  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
 export function useDraftAutosave({
   enabled,
   changeKey,
@@ -59,8 +129,7 @@ export function useDraftAutosave({
   snapshot,
   delay = 2000,
 }: DraftAutosaveOptions): DraftAutosave {
-  const [status, setStatus] = useState<DraftSaveStatus>('idle');
-  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const store = useMemo(() => createStore(), []);
 
   const saveRef = useRef(save);
   saveRef.current = save;
@@ -100,16 +169,21 @@ export function useDraftAutosave({
         return true;
       }
       const run = (async () => {
-        setStatus('saving');
+        store.set({ saving: true });
         try {
           await saveRef.current();
           savedKeyRef.current = key;
-          setSavedAt(Date.now());
-          setStatus('saved');
+          store.set({
+            saving: false,
+            failed: false,
+            savedAt: Date.now(),
+            // Typing during the save is still to be saved.
+            changed: keyRef.current !== key,
+          });
           return true;
         } catch (error) {
           console.error('Error saving draft:', error);
-          setStatus('error');
+          store.set({ saving: false, failed: true });
           return false;
         }
       })();
@@ -120,8 +194,20 @@ export function useDraftAutosave({
         if (runningRef.current === run) runningRef.current = null;
       }
     },
-    [current]
+    [current, store]
   );
+
+  // Before paint, so the status never shows "saved" for a frame while a
+  // change is on its way.
+  useLayoutEffect(() => {
+    store.set({
+      changed:
+        enabled &&
+        !stoppedRef.current &&
+        !isEmpty &&
+        changeKey !== savedKeyRef.current,
+    });
+  }, [enabled, isEmpty, changeKey, store]);
 
   // A pause after the last change.
   useEffect(() => {
@@ -159,35 +245,49 @@ export function useDraftAutosave({
     [isDirty, saveNow]
   );
 
+  // In-app navigation waits for the save (see UnsavedChangesDialog).
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
       currentLocation.pathname !== nextLocation.pathname && isDirty()
   );
 
-  const setBaseline = useCallback((key: string) => {
-    savedKeyRef.current = key;
-  }, []);
+  const setBaseline = useCallback(
+    (key: string, savedAt?: number) => {
+      savedKeyRef.current = key;
+      store.set({
+        changed: false,
+        ...(savedAt ? { savedAt, failed: false } : {}),
+      });
+    },
+    [store]
+  );
+
+  const markEditing = useCallback(() => {
+    if (enabledRef.current && !stoppedRef.current) {
+      store.set({ editing: true });
+    }
+  }, [store]);
+
+  const markEditorSettled = useCallback(
+    () => store.set({ editing: false }),
+    [store]
+  );
 
   const stop = useCallback(() => {
     stoppedRef.current = true;
-  }, []);
+    store.set({ editing: false, changed: false });
+  }, [store]);
 
-  const statusText =
-    status === 'saving'
-      ? 'Saving…'
-      : status === 'error'
-        ? 'Save failed'
-        : status === 'saved' && savedAt
-          ? `Saved ${timeOf(savedAt)}`
-          : '';
-
-  return {
-    status,
-    savedAt,
-    statusText,
-    saveNow,
-    setBaseline,
-    stop,
-    blocker,
-  };
+  return useMemo(
+    () => ({
+      store,
+      saveNow,
+      setBaseline,
+      markEditing,
+      markEditorSettled,
+      stop,
+      blocker,
+    }),
+    [store, saveNow, setBaseline, markEditing, markEditorSettled, stop, blocker]
+  );
 }

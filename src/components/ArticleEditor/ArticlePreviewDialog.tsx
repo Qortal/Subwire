@@ -11,6 +11,17 @@ import { Close as CloseIcon } from '@mui/icons-material';
 import { renderArticleHtml } from '../../utils/renderArticleHtml';
 import { handleArticleLinkClick } from '../../utils/articleLinkClick';
 import { articleBodyStyles } from '../../styles/articleBody';
+import {
+  ArticleSubtitle,
+  ArticleTitle,
+  ContentContainer,
+  ContentSection,
+  HeroAvatar,
+  HeroContent,
+  HeroSection,
+  heroCoverStyle,
+  heroCoverSx,
+} from '../../styles/articleHero';
 
 // A transparent 1×1 GIF, shown instead of remote images (no web2 loads).
 const BLANK_IMAGE =
@@ -27,6 +38,7 @@ interface ArticlePreviewDialogProps {
   resolveImage: (ref: string) => string | null;
   /** Shown above the body, e.g. the episode's player. */
   media?: ReactNode;
+  authorName?: string | null;
 }
 
 /** Full-screen preview of the article as readers will see it. */
@@ -39,6 +51,7 @@ export function ArticlePreviewDialog({
   markdown,
   resolveImage,
   media,
+  authorName,
 }: ArticlePreviewDialogProps) {
   const html = useMemo(() => {
     if (!open || !markdown) return '';
@@ -82,72 +95,29 @@ export function ArticlePreviewDialog({
         </Button>
       </Toolbar>
 
-      <Box
-        sx={{
-          minHeight: { xs: 220, sm: 280 },
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: coverUrl
-            ? `linear-gradient(rgba(0,0,0,0.65), rgba(0,0,0,0.65)), url(${coverUrl})`
-            : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-          pt: { xs: 6, sm: 8 },
-          pb: { xs: 6, sm: 8 },
-        }}
-      >
-        <Box sx={{ width: '100%', maxWidth: 800, px: 3 }}>
-          {title && (
-            <Typography
-              variant="h3"
-              sx={{
-                color: 'white',
-                fontWeight: 800,
-                lineHeight: 1.2,
-                textShadow: '0 2px 8px rgba(0,0,0,0.25)',
-                mb: subtitle ? 2 : 0,
-                fontSize: { xs: '2rem', sm: '3rem' },
-                overflowWrap: 'break-word',
-              }}
-            >
-              {title}
-            </Typography>
+      <HeroSection sx={heroCoverSx} style={heroCoverStyle(coverUrl)}>
+        <HeroContent>
+          {title && <ArticleTitle variant="h1">{title}</ArticleTitle>}
+          {subtitle && <ArticleSubtitle>{subtitle}</ArticleSubtitle>}
+          {authorName && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <HeroAvatar
+                src={`/arbitrary/THUMBNAIL/${authorName}/qortal_avatar?apiVersion=2`}
+                alt=""
+              >
+                {authorName[0]?.toUpperCase()}
+              </HeroAvatar>
+              <Typography variant="body1" fontWeight={600} color="white">
+                {authorName}
+              </Typography>
+            </Box>
           )}
-          {subtitle && (
-            <Typography
-              variant="h6"
-              sx={{
-                color: 'rgba(255,255,255,0.92)',
-                lineHeight: 1.6,
-                textShadow: '0 2px 8px rgba(0,0,0,0.18)',
-              }}
-            >
-              {subtitle}
-            </Typography>
-          )}
-        </Box>
-      </Box>
+        </HeroContent>
+      </HeroSection>
 
-      <Container
-        maxWidth="lg"
-        sx={{ mt: { xs: -4, sm: -6 }, position: 'relative', zIndex: 2 }}
-      >
-        <Box
-          sx={(theme) => ({
-            backgroundColor: theme.palette.background.paper,
-            borderRadius: '24px 24px 0 0',
-            minHeight: '50vh',
-            pt: 4,
-            pb: 8,
-            boxShadow:
-              theme.palette.mode === 'light'
-                ? '0 -4px 24px rgba(0, 0, 0, 0.08)'
-                : '0 -4px 24px rgba(0, 0, 0, 0.4)',
-          })}
-        >
-          <Container maxWidth="md" sx={{ py: { xs: 2, sm: 4 } }}>
+      <ContentSection>
+        <ContentContainer maxWidth="lg">
+          <Container maxWidth="md" sx={{ py: 4 }}>
             {media}
             {html && (
               <Box
@@ -165,8 +135,8 @@ export function ArticlePreviewDialog({
               </Box>
             )}
           </Container>
-        </Box>
-      </Container>
+        </ContentContainer>
+      </ContentSection>
     </Dialog>
   );
 }
