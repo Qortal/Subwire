@@ -6,12 +6,15 @@ import {
   Skeleton,
   Typography,
 } from '@mui/material';
+import { alpha, Theme } from '@mui/material/styles';
+import { useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
 import {
   AuthorPublication,
   useMoreFromAuthor,
 } from '../../hooks/useMoreFromAuthor';
+import { useArticleCover } from '../../hooks/useArticleCover';
 
 interface MoreFromAuthorProps {
   name: string;
@@ -34,11 +37,70 @@ const gridSx = {
 const PublicationCard = ({ item }: { item: AuthorPublication }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const cover = useArticleCover(item.name, item.identifier, cardRef);
   const title = item.metadata?.title?.trim() || 'Untitled';
   const subtitle = item.metadata?.description?.trim();
+  // Over a cover, text.secondary can fall below 4.5:1, so the quiet text
+  // uses a softened text.primary instead
+  const quietColor = cover
+    ? (theme: Theme) => alpha(theme.palette.text.primary, 0.75)
+    : 'text.secondary';
 
   return (
-    <Card variant="outlined" sx={{ borderRadius: 3, height: '100%' }}>
+    <Card
+      ref={cardRef}
+      variant="outlined"
+      sx={{ borderRadius: 3, height: '100%', position: 'relative' }}
+    >
+      {cover && (
+        <Box
+          aria-hidden
+          sx={({ palette }) => {
+            const paper = palette.background.paper;
+            const wash = palette.mode === 'dark' ? 0.85 : 0.9;
+            return {
+              position: 'absolute',
+              inset: 0,
+              overflow: 'hidden',
+              pointerEvents: 'none',
+              // The cover as soft colour under a wash of the card colour. The
+              // wash stays strong wherever there is text and eases only in the
+              // bottom padding
+              '&::after': {
+                content: '""',
+                position: 'absolute',
+                inset: 0,
+                background: `linear-gradient(180deg, ${alpha(paper, wash)} 0%, ${alpha(
+                  paper,
+                  wash - 0.03
+                )} calc(100% - 16px), ${alpha(paper, wash - 0.2)} 100%)`,
+              },
+              '@keyframes moreFromCoverIn': {
+                from: { opacity: 0 },
+                to: { opacity: 1 },
+              },
+              animation: 'moreFromCoverIn 0.4s ease',
+              '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+            };
+          }}
+        >
+          <Box
+            component="img"
+            src={cover}
+            alt=""
+            decoding="async"
+            sx={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              filter: 'blur(8px) saturate(1.2)',
+              // Hides the blurred edge
+              transform: 'scale(1.15)',
+            }}
+          />
+        </Box>
+      )}
       <CardActionArea
         onClick={() =>
           navigate(`/publication/${item.name}/${item.identifier}`, {
@@ -46,6 +108,7 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
           })
         }
         sx={{
+          position: 'relative',
           height: '100%',
           p: 2,
           display: 'flex',
@@ -55,7 +118,7 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
           gap: 0.75,
         }}
       >
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" sx={{ color: quietColor }}>
           {item.type === 'episode' ? 'Episode' : 'Essay'} ·{' '}
           {formatDistanceToNow(item.created, { addSuffix: true })}
         </Typography>
@@ -69,8 +132,7 @@ const PublicationCard = ({ item }: { item: AuthorPublication }) => {
         {subtitle && (
           <Typography
             variant="body2"
-            color="text.secondary"
-            sx={{ lineHeight: 1.5, ...clampLines(3) }}
+            sx={{ color: quietColor, lineHeight: 1.5, ...clampLines(3) }}
           >
             {subtitle}
           </Typography>

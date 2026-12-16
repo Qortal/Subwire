@@ -1,5 +1,20 @@
+import { MouseEvent, useEffect, useId, useRef } from 'react';
+import { useAtom } from 'jotai';
+import { atomWithStorage } from 'jotai/utils';
 import { alpha, styled } from '@mui/material/styles';
-import { Box, ButtonBase, Paper, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  ButtonBase,
+  IconButton,
+  Paper,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import {
+  FormatListBulleted as ContentsIcon,
+  LastPage as MinimizeIcon,
+} from '@mui/icons-material';
 import {
   ArticleHeading,
   scrollToHeading,
@@ -65,39 +80,228 @@ interface TocRailProps {
   visible: boolean;
 }
 
-/** The contents as a fixed side rail on wide screens, shown while reading. */
-export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => (
-  <Paper
-    variant="outlined"
-    data-reader-no-print
-    aria-hidden={!visible}
-    sx={{
-      display: 'none',
-      [TOC_RAIL_MEDIA]: { display: 'block' },
-      position: 'fixed',
-      top: 88,
-      right: 16,
-      width: 'clamp(180px, calc(50vw - 474px), 280px)',
-      maxHeight: 'calc(100vh - 176px)',
-      overflowY: 'auto',
-      zIndex: 90,
-      py: 1.5,
-      pr: 1,
-      borderRadius: 3,
-      opacity: visible ? 1 : 0,
-      visibility: visible ? 'visible' : 'hidden',
-      transform: visible ? 'none' : 'translateY(8px)',
-      transition:
-        'opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease',
-    }}
-  >
-    <Typography
-      variant="overline"
-      color="text.secondary"
-      sx={{ display: 'block', px: 1.5, mb: 0.5, lineHeight: 2 }}
-    >
-      Contents
-    </Typography>
-    <TocList headings={headings} activeIndex={activeIndex} />
-  </Paper>
+// Whether the reader has minimized the side rail. Kept on this device only,
+// like the text size, and read once.
+const tocCollapsedAtom = atomWithStorage<boolean>(
+  'subwire_toc_collapsed',
+  false,
+  undefined,
+  { getOnInit: true }
 );
+
+const RAIL_TOP = 88;
+const RAIL_RIGHT = 16;
+
+/** Fades an element in or out without leaving it in the tab order. */
+const fade = (shown: boolean) => ({
+  opacity: shown ? 1 : 0,
+  visibility: shown ? ('visible' as const) : ('hidden' as const),
+  transform: shown ? 'none' : 'translateY(8px)',
+  // Clicks pass through while it fades out, so the second click of a
+  // double-click can't land on (and focus) a control that is going away
+  pointerEvents: shown ? ('auto' as const) : ('none' as const),
+  // Visible at once when shown, so it can take focus straight away, and
+  // hidden only once it has faded out
+  transition: `opacity 0.25s ease, transform 0.25s ease, visibility 0s linear ${
+    shown ? '0s' : '0.25s'
+  }`,
+});
+
+/**
+ * Scrolls the rail just enough to show its current item below the sticky
+ * header. Done by hand, as scrollIntoView could also move the page.
+ */
+const revealCurrent = (
+  rail: HTMLElement,
+  header: HTMLElement | null,
+  behavior: ScrollBehavior
+) => {
+  const item = rail.querySelector<HTMLElement>('[aria-current="location"]');
+  if (!item) return;
+  const railBox = rail.getBoundingClientRect();
+  const itemBox = item.getBoundingClientRect();
+  // Clear of the header above and the rail's padding below
+  const top = railBox.top + (header?.offsetHeight ?? 0) + 4;
+  const bottom = railBox.bottom - 16;
+  const delta =
+    itemBox.top < top
+      ? itemBox.top - top
+      : itemBox.bottom > bottom
+        ? itemBox.bottom - bottom
+        : 0;
+  if (delta) rail.scrollBy({ top: delta, behavior });
+};
+
+/**
+ * The contents as a fixed side rail on wide screens, shown while reading.
+ * The reader can minimize it to a small Contents tab at the same edge.
+ */
+export const TocRail = ({ headings, activeIndex, visible }: TocRailProps) => {
+  const [storedCollapsed, setCollapsed] = useAtom(tocCollapsedAtom);
+  const collapsed = storedCollapsed === true;
+  const railId = useId();
+  const hideRef = useRef<HTMLButtonElement>(null);
+  const showRef = useRef<HTMLButtonElement>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  // Set when the reader toggles, so focus follows to the other control
+  const moveFocus = useRef(false);
+
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    (collapsed ? showRef : hideRef).current?.focus();
+  }, [collapsed]);
+
+  const toggle = (event: MouseEvent, next: boolean) => {
+    // The other control appears under the pointer at once, so the second
+    // click of a double-click would undo the first. Keys give detail 0.
+    if (event.detail > 1) return;
+    moveFocus.current = true;
+    setCollapsed(next);
+  };
+  const railShown = visible && !collapsed;
+  const tabShown = visible && collapsed;
+
+  // Keeps the current section in view in the list: at once when the rail
+  // opens, smoothly while reading
+  const wasShown = useRef(false);
+  useEffect(() => {
+    const opening = !wasShown.current;
+    wasShown.current = railShown;
+    if (!railShown || !railRef.current) return;
+    const smooth =
+      !opening &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    revealCurrent(
+      railRef.current,
+      headerRef.current,
+      smooth ? 'smooth' : 'auto'
+    );
+  }, [railShown, activeIndex]);
+  const current = headings[activeIndex];
+
+  return (
+    <>
+      <Paper
+        ref={railRef}
+        id={railId}
+        variant="outlined"
+        data-reader-no-print
+        aria-hidden={!railShown}
+        onScroll={(event) => {
+          // A dataset flag rather than state, so scrolling doesn't re-render
+          const rail = event.currentTarget;
+          const scrolled = rail.scrollTop > 0 ? 'true' : 'false';
+          if (rail.dataset.scrolled !== scrolled) {
+            rail.dataset.scrolled = scrolled;
+          }
+        }}
+        sx={{
+          display: 'none',
+          [TOC_RAIL_MEDIA]: { display: 'block' },
+          position: 'fixed',
+          top: RAIL_TOP,
+          right: RAIL_RIGHT,
+          width: 'clamp(180px, calc(50vw - 474px), 280px)',
+          maxHeight: `calc(100vh - ${RAIL_TOP * 2}px)`,
+          overflowY: 'auto',
+          zIndex: 90,
+          pb: 1.5,
+          pr: 1,
+          borderRadius: 3,
+          ...fade(railShown),
+          // An edge under the header once the list has scrolled beneath it
+          '&[data-scrolled="true"] > [data-rail-header]': {
+            borderBottomColor: 'divider',
+          },
+        }}
+      >
+        <Box
+          ref={headerRef}
+          data-rail-header
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            // Stays in reach while a long list scrolls
+            position: 'sticky',
+            top: 0,
+            zIndex: 1,
+            bgcolor: 'background.paper',
+            pt: 1,
+            pl: 1.5,
+            pb: 0.5,
+            mb: 0.5,
+            borderBottom: '1px solid transparent',
+            transition: 'border-color 0.2s ease',
+          }}
+        >
+          <Typography
+            variant="overline"
+            color="text.secondary"
+            sx={{ lineHeight: 2 }}
+          >
+            Contents
+          </Typography>
+          <Tooltip title="Minimize contents" placement="left">
+            <IconButton
+              ref={hideRef}
+              size="small"
+              aria-label="Minimize contents"
+              aria-expanded
+              aria-controls={railId}
+              onClick={(event) => toggle(event, true)}
+              sx={{ color: 'text.secondary', mr: -0.5 }}
+            >
+              <MinimizeIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Box>
+        <TocList headings={headings} activeIndex={activeIndex} />
+      </Paper>
+      <Button
+        ref={showRef}
+        data-reader-no-print
+        aria-hidden={!tabShown}
+        aria-expanded={false}
+        aria-controls={railId}
+        aria-label={
+          current
+            ? `Show contents, now reading ${current.text}`
+            : 'Show contents'
+        }
+        onClick={(event) => toggle(event, false)}
+        startIcon={<ContentsIcon />}
+        sx={(theme) => ({
+          display: 'none',
+          [TOC_RAIL_MEDIA]: { display: 'inline-flex' },
+          position: 'fixed',
+          top: RAIL_TOP,
+          right: RAIL_RIGHT,
+          zIndex: 90,
+          px: 1.75,
+          borderRadius: 5,
+          border: `1px solid ${theme.palette.divider}`,
+          bgcolor: 'background.paper',
+          boxShadow: theme.shadows[2],
+          color: 'text.secondary',
+          textTransform: 'none',
+          fontWeight: 600,
+          '&:hover': {
+            bgcolor: 'background.paper',
+            color: 'text.primary',
+            borderColor: alpha(theme.palette.primary.main, 0.5),
+          },
+          '&.Mui-focusVisible': {
+            outline: `2px solid ${theme.palette.primary.main}`,
+            outlineOffset: 2,
+          },
+          ...fade(tabShown),
+        })}
+      >
+        Contents
+      </Button>
+    </>
+  );
+};
