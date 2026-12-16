@@ -10,6 +10,7 @@ import {
   mergeTips,
   peekArticleTips,
   settleOwnTips,
+  settleTipSubjects,
   subscribeOwnTips,
   tipHashFn,
   type CommentTip,
@@ -76,7 +77,7 @@ export function useArticleTips(
     if (cached) show(cached);
     loadArticleTips(article, author, tipHashFn(identifierOperations))
       .then((records) => {
-        settleOwnTips(article, records);
+        settleOwnTips(article, records).catch(() => {});
         if (!cancelled) show(records);
       })
       .catch((error) => {
@@ -102,7 +103,9 @@ export function useArticleTips(
         .then((tips) => {
           if (!alive) return;
           setCommentTips({ key, tips });
-          settleOwnTips(article, peekArticleTips(article, author) ?? [], tips);
+          settleOwnTips(article, peekArticleTips(article, author) ?? [], tips)
+            .then(() => settleTipSubjects(article, author))
+            .catch(() => {});
           if (tips.some((tip) => tip.state === 'checking')) {
             timer = setTimeout(load, RECHECK_MS);
           }

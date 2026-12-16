@@ -25,6 +25,7 @@ import {
   parseDescription,
   parseOwnerBody,
   readBodyTip,
+  subjectFromRows,
   threadKey,
   tipAmountText,
   threadSearch,
@@ -58,7 +59,16 @@ interface PendingEntry {
   row: Tqc1Row;
   state: PendingState;
   expires: number;
+  /**
+   * Brought back by a reload before Hub answered: it may never have gone
+   * out. It shows as before, but doesn't count as published.
+   */
+  unsure?: boolean;
 }
+
+/** A pending row seen published by Hub: not one still sending or unsure. */
+const isPublished = (entry: PendingEntry) =>
+  entry.state === 'syncing' && !entry.unsure;
 
 const threadCache = new Map<
   string,
@@ -66,6 +76,8 @@ const threadCache = new Map<
 >();
 const threadInflight = new Map<string, Promise<Tqc1Row[]>>();
 let pendingRows: Map<string, PendingEntry[]> | null = null;
+/** A pending copy in a thread's rows: the row it covers (null: none listed). */
+const laidOver = new WeakMap<Tqc1Row, Tqc1Row | null>();
 const bodyCache = new Map<string, unknown>();
 /** Body fetches still running, so two readers of one body share a request. */
 const bodyInflight = new Map<string, Promise<unknown>>();
@@ -141,20 +153,31 @@ function pendingStore(): Map<string, PendingEntry[]> {
       if (!Array.isArray(list)) continue;
       const entries = list
         .filter(
-          (e): e is { row: Tqc1Row; expires: number; body?: unknown } =>
+          (
+            e
+          ): e is {
+            row: Tqc1Row;
+            expires: number;
+            state?: unknown;
+            unsure?: unknown;
+            body?: unknown;
+          } =>
             !!e &&
             typeof e.expires === 'number' &&
             e.expires > now &&
             typeof e.row?.name === 'string' &&
             typeof e.row?.identifier === 'string'
         )
-        .map((e) => {
+        .map((e): PendingEntry => {
           // Its body as published here: Core may not serve it yet.
           if (parseBody(e.body)) bodyCache.set(versionKey(e.row), e.body);
+          // Saved before Hub answered (or by an older version): unsure.
+          const published = e.state === 'syncing' && e.unsure !== true;
           return {
             row: e.row,
             expires: e.expires,
-            state: 'syncing' as const,
+            state: 'syncing',
+            ...(published ? {} : { unsure: true }),
           };
         });
       if (entries.length) pendingRows.set(S, entries);
@@ -169,15 +192,28 @@ function savePending() {
   try {
     const out: Record<
       string,
-      { row: Tqc1Row; expires: number; body?: unknown }[]
+      {
+        row: Tqc1Row;
+        expires: number;
+        state: PendingState;
+        unsure?: boolean;
+        body?: unknown;
+      }[]
     > = {};
     for (const [S, list] of pendingStore()) {
       if (list.length) {
-        out[S] = list.map(({ row, expires }) => {
+        out[S] = list.map(({ row, expires, state, unsure }) => {
           // The body too, so a reload shows the whole text (and your tip)
           // without asking Core for a body it may not have yet.
           const body = bodyCache.get(versionKey(row));
-          return body ? { row, expires, body } : { row, expires };
+          return {
+            row,
+            expires,
+            // Whether Hub had published it, for after a reload.
+            state,
+            ...(unsure ? { unsure } : {}),
+            ...(body ? { body } : {}),
+          };
         });
       }
     }
@@ -229,8 +265,14 @@ export function withPending(S: string, rows: Tqc1Row[]): Tqc1Row[] {
     // Search lists it with the change: the pending copy has done its job.
     if (row && listsPending(row, entry.row)) continue;
     keep.push(entry);
-    if (row) merged[merged.indexOf(row)] = { ...row, ...entry.row };
-    else merged.push(entry.row);
+    if (row) {
+      const copy = { ...row, ...entry.row };
+      laidOver.set(copy, row);
+      merged[merged.indexOf(row)] = copy;
+    } else {
+      laidOver.set(entry.row, null);
+      merged.push(entry.row);
+    }
   }
   if (keep.length !== before.length) {
     if (keep.length) store.set(S, keep);
@@ -250,23 +292,68 @@ export function pendingStates(S: string): Map<string, PendingState> {
   );
 }
 
+/**
+ * A thread's rows without the pending copies Hub hasn't been seen to
+ * publish (still sending, or brought back unsure by a reload): such a copy
+ * gives way to the row Core lists, if it lists one.
+ */
+export function sentRows(S: string, rows: Tqc1Row[]): Tqc1Row[] {
+  const now = Date.now();
+  const published = new Set(
+    (pendingStore().get(S) || [])
+      .filter((p) => p.expires > now && isPublished(p))
+      .map((p) => rowKey(p.row))
+  );
+  return rows.flatMap((row) => {
+    if (!laidOver.has(row) || published.has(rowKey(row))) return [row];
+    const listed = laidOver.get(row);
+    return listed ? [listed] : [];
+  });
+}
+
+/**
+ * Whether a thread has its subject record: a valid one (anyone's, its text
+ * checked against S) that Core lists or Hub published here. One still with
+ * Hub, or brought back unsure by a reload, doesn't count: when in doubt a
+ * comment sends its own, and a second copy does no harm.
+ */
+export async function listsSubjectRecord(
+  S: string,
+  rows: Tqc1Row[]
+): Promise<boolean> {
+  return !!(await subjectFromRows(sentRows(S, rows), S));
+}
+
 /** The pending copy of one comment, if there is one. */
 export function pendingEntry(
   S: string,
   identifier: string
-): { row: Tqc1Row; state: PendingState } | null {
+): { row: Tqc1Row; state: PendingState; unsure: boolean } | null {
   const entry = (pendingStore().get(S) || []).find(
     (p) => p.row.identifier === identifier && p.expires > Date.now()
   );
-  return entry ? { row: entry.row, state: entry.state } : null;
+  return entry
+    ? { row: entry.row, state: entry.state, unsure: !!entry.unsure }
+    : null;
 }
 
-export function addPending(S: string, row: Tqc1Row, state: PendingState) {
+/** unsure: put back as a reload left it, when a change to it failed. */
+export function addPending(
+  S: string,
+  row: Tqc1Row,
+  state: PendingState,
+  unsure = false
+) {
   const store = pendingStore();
   const list = (store.get(S) || []).filter(
     (p) => rowKey(p.row) !== rowKey(row)
   );
-  list.push({ row, state, expires: Date.now() + PENDING_TTL_MS });
+  list.push({
+    row,
+    state,
+    expires: Date.now() + PENDING_TTL_MS,
+    ...(unsure ? { unsure } : {}),
+  });
   store.set(S, list);
   savePending();
   staleThread(S);
@@ -279,7 +366,11 @@ export function markPending(
   state: PendingState
 ) {
   for (const entry of pendingStore().get(S) || []) {
-    if (entry.row.identifier === identifier) entry.state = state;
+    if (entry.row.identifier === identifier) {
+      entry.state = state;
+      // Hub's answer for it: no longer unsure.
+      delete entry.unsure;
+    }
   }
   savePending();
   staleThread(S);
@@ -639,26 +730,140 @@ export async function prepareComment({
   const resources = [commentResource(myName, identifier, body, description)];
   const rows = [row];
   if (!hasSubjectRecord) {
-    const record = buildSubjectRecord(subject, S);
-    resources.push(
+    const record = subjectRecordPublish(subject, S, myName, now);
+    resources.push(...record.resources);
+    rows.push(...record.rows);
+  }
+  return { S, C, identifier, description, body, resources, rows, row };
+}
+
+function subjectRecordPublish(
+  subject: string,
+  S: string,
+  myName: string,
+  now: number
+): PreparedPublish {
+  const record = buildSubjectRecord(subject, S);
+  return {
+    S,
+    resources: [
       commentResource(
         myName,
         record.identifier,
         record.body,
         record.description
-      )
-    );
-    rows.push({
-      name: myName,
-      identifier: record.identifier,
-      service: TQC1_SERVICE,
-      size: listedSize(encoder.encode(record.body).length),
-      created: now,
-      updated: null,
-      metadata: { description: record.description },
-    });
+      ),
+    ],
+    rows: [
+      {
+        name: myName,
+        identifier: record.identifier,
+        service: TQC1_SERVICE,
+        size: listedSize(encoder.encode(record.body).length),
+        created: now,
+        updated: null,
+        metadata: { description: record.description },
+      },
+    ],
+  };
+}
+
+/**
+ * The thread's subject record on its own, ready to send: for a thread whose
+ * first comment went out without it. The same as prepareComment's.
+ */
+export async function prepareSubjectRecord({
+  subject,
+  myName,
+}: {
+  subject: string;
+  myName: string;
+}): Promise<PreparedPublish> {
+  return subjectRecordPublish(
+    subject,
+    await threadKey(subject),
+    myName,
+    Date.now()
+  );
+}
+
+/** How long a comment's missing subject record is offered: a day. */
+const OWED_TTL_MS = 24 * 60 * 60_000;
+const OWED_KEY = 'subwire_tqc1_subject_owed';
+
+/** A comment published here without its thread's subject record. */
+export interface OwedSubjectRecord {
+  /** The name that published the comment. */
+  name: string;
+  subject: string;
+  C: string;
+  since: number;
+}
+
+let owedRecords: Map<string, OwedSubjectRecord> | null = null;
+
+// Kept in localStorage too, so the offer survives Hub reloading the app.
+function owedStore(): Map<string, OwedSubjectRecord> {
+  if (owedRecords) return owedRecords;
+  owedRecords = new Map();
+  try {
+    const raw = localStorage.getItem(OWED_KEY);
+    const saved = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    for (const [S, value] of Object.entries(saved || {})) {
+      const entry = value as Partial<OwedSubjectRecord> | null;
+      if (
+        entry &&
+        typeof entry.name === 'string' &&
+        typeof entry.subject === 'string' &&
+        typeof entry.C === 'string' &&
+        typeof entry.since === 'number'
+      ) {
+        const { name, subject, C, since } = entry;
+        owedRecords.set(S, { name, subject, C, since });
+      }
+    }
+  } catch {
+    // Storage can be off or full: the offer then lasts for this visit only.
   }
-  return { S, C, identifier, description, body, resources, rows, row };
+  return owedRecords;
+}
+
+function saveOwed() {
+  const store = owedStore();
+  const now = Date.now();
+  for (const [S, entry] of store) {
+    if (now - entry.since >= OWED_TTL_MS) store.delete(S);
+  }
+  try {
+    if (store.size) {
+      localStorage.setItem(OWED_KEY, JSON.stringify(Object.fromEntries(store)));
+    } else {
+      localStorage.removeItem(OWED_KEY);
+    }
+  } catch {
+    // See owedStore.
+  }
+}
+
+/** The subject record a comment published here still owes its thread. */
+export function owedSubjectRecord(S: string): OwedSubjectRecord | null {
+  const entry = owedStore().get(S);
+  if (!entry) return null;
+  if (Date.now() - entry.since >= OWED_TTL_MS) {
+    saveOwed();
+    return null;
+  }
+  return entry;
+}
+
+export function oweSubjectRecord(S: string, entry: OwedSubjectRecord) {
+  owedStore().set(S, entry);
+  saveOwed();
+}
+
+/** Any valid subject record is out, or the comment is gone. */
+export function forgetOwedSubjectRecord(S: string) {
+  if (owedStore().delete(S)) saveOwed();
 }
 
 /** A resource's key in Hub's answer: service, name and identifier. */

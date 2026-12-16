@@ -25,9 +25,12 @@ import { avatarUrl } from '../utils/avatarUrl';
 import { useArticleTips } from '../hooks/useArticleTips';
 import {
   formatQort,
+  getOwnTips,
+  onlySubjectWaits,
   retryTipRecord,
   tipHashFn,
   tipRecordErrorMessage,
+  type OwnTip,
   type Tipper,
 } from '../utils/tipQdn';
 import { focusComment } from '../utils/scrollToComments';
@@ -40,6 +43,28 @@ const pendingAvatarSx = {
   outline: '2px dashed',
   outlineColor: 'primary.main',
   outlineOffset: '-2px',
+};
+
+/** What a retry publishes: a comment, a record, or only subject records. */
+type RetryKind = 'comment' | 'record' | 'subject';
+
+const retryKind = (tips: OwnTip[]): RetryKind =>
+  tips.some((tip) => tip.tipComment && !tip.tipComment.published)
+    ? 'comment'
+    : tips.every(onlySubjectWaits)
+      ? 'subject'
+      : 'record';
+
+const RETRY_LABEL: Record<RetryKind, string> = {
+  comment: 'Publish my comment',
+  record: 'Show my tip on this article',
+  subject: 'Finish publishing my comment',
+};
+
+const RETRY_DONE: Record<RetryKind, string> = {
+  comment: 'Your comment is published with your tip.',
+  record: 'Thanks! Your tip now shows on this article.',
+  subject: 'Your comment is fully published.',
 };
 
 const supporterLabel = (count: number) =>
@@ -85,7 +110,7 @@ export const TipSupporters = ({
   const [open, setOpen] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   // What the retry under way publishes, so its label holds while it runs.
-  const [retryingComment, setRetryingComment] = useState(false);
+  const [retrying, setRetrying] = useState<RetryKind>('record');
   const summaryRef = useRef<HTMLButtonElement>(null);
   // Closed by "View comment": focus moves to the comment instead.
   const [viewing, setViewing] = useState(false);
@@ -98,35 +123,58 @@ export const TipSupporters = ({
   // Kept while its retry runs (the tips are then "recording"), so the
   // button keeps focus and shows its spinner.
   const canRetry = (unrecorded.length > 0 && !recording) || isRetrying;
-  const commentWaiting = isRetrying
-    ? retryingComment
-    : unrecorded.some((tip) => tip.tipComment && !tip.tipComment.published);
+  const kind = isRetrying ? retrying : retryKind(unrecorded);
+  // Names with a tip others can't see yet: neither its record nor its
+  // comment is out (one of them is enough to show it).
+  const unseen = new Set(
+    unrecorded
+      .filter((tip) => !tip.recordPublished && !tip.tipComment?.published)
+      .map((tip) => tip.name.toLowerCase())
+  );
 
   const handleRetry = async () => {
     if (!identifierOperations || isRetrying) return;
-    const waiting = unrecorded.filter(
+    const retryingKind = retryKind(unrecorded);
+    // What the label says, nothing more: a tip that lacks only its subject
+    // record waits for its own "Finish publishing my comment".
+    const tips =
+      retryingKind === 'subject'
+        ? unrecorded
+        : unrecorded.filter((tip) => !onlySubjectWaits(tip));
+    const waiting = tips.filter(
       (tip) => tip.tipComment && !tip.tipComment.published
     );
-    setRetryingComment(waiting.length > 0);
+    setRetrying(retryingKind);
     setIsRetrying(true);
     let done = false;
     try {
       const hash = tipHashFn(identifierOperations);
-      for (const tip of unrecorded) {
-        await retryTipRecord(tip, hash);
+      let subjectError: unknown = null;
+      for (const tip of tips) {
+        try {
+          await retryTipRecord(tip, hash);
+        } catch (error) {
+          // Its record and comment went out and only the subject record
+          // failed: that doesn't hold up the other tips.
+          const now = getOwnTips(tip.article).find(
+            (item) => item.key === tip.key
+          );
+          if (retryingKind === 'subject' || !now || !onlySubjectWaits(now)) {
+            throw error;
+          }
+          subjectError ??= error;
+        }
       }
+      if (subjectError) throw subjectError;
       done = true;
-      showSuccess(
-        waiting.length
-          ? 'Your comment is published with your tip.'
-          : 'Thanks! Your tip now shows on this article.'
-      );
+      showSuccess(RETRY_DONE[retryingKind]);
     } catch (error) {
       showError(tipRecordErrorMessage(error));
     } finally {
       setIsRetrying(false);
     }
-    // The button goes once it is done: focus moves on, not to the page.
+    // The button goes once it is done (or soon after, when the tips left
+    // out are settled by the thread): focus moves on, not to the page.
     if (done && !open) {
       const C = waiting[0]?.tipComment?.C;
       if (C) focusComment(C);
@@ -145,7 +193,7 @@ export const TipSupporters = ({
       }
       sx={{ textTransform: 'none' }}
     >
-      {commentWaiting ? 'Publish my comment' : 'Show my tip on this article'}
+      {RETRY_LABEL[kind]}
     </Button>
   ) : null;
 
@@ -276,7 +324,7 @@ export const TipSupporters = ({
                       tipper,
                       recording
                         ? 'recording'
-                        : unrecorded.length
+                        : unseen.has(tipper.name.toLowerCase())
                           ? 'unrecorded'
                           : null
                     )}

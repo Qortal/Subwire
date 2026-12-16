@@ -9,6 +9,7 @@ import {
 import {
   Box,
   Button,
+  CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
@@ -20,7 +21,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Lock as LockIcon } from '@mui/icons-material';
-import { showError, useGlobal } from 'qapp-core';
+import { showError, showSuccess, useGlobal } from 'qapp-core';
 import {
   articleSubject,
   commentIdentifier,
@@ -109,6 +110,7 @@ export default function CommentsSection({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [glowC, setGlowC] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<Tqc1Node | null>(null);
+  const [finishing, setFinishing] = useState(false);
   // The comment to bring into view: from a `?comment=` link or from the
   // page (a supporter's "View comment"). seq tells two asks for one apart.
   const [focus, setFocus] = useState<{ C: string; seq: number } | null>(() => {
@@ -200,6 +202,24 @@ export default function CommentsSection({
     if (index >= limit) setLimit(index + 1);
     glow(highlightC);
   }, [tree, focus, rest, limit, glow]);
+
+  // Your comment went out without the thread's subject record: send it.
+  const finishComment = async () => {
+    const owed = thread.owedSubject;
+    if (!owed || finishing) return;
+    setFinishing(true);
+    let done = false;
+    try {
+      done = await thread.finishSubjectRecord();
+    } finally {
+      setFinishing(false);
+    }
+    if (done) {
+      showSuccess('Your comment is fully published.');
+      // The button goes: focus follows the comment.
+      setFocus({ C: owed.C, seq: ++focusSeq.current });
+    }
+  };
 
   const moderate = async (change: (now: OwnerSettings) => OwnerSettings) => {
     if (!tree) return;
@@ -445,6 +465,20 @@ export default function CommentsSection({
             onClick={() => moderate((now) => ({ ...now, locked: true }))}
           >
             Close comments
+          </Button>
+        )}
+        {(thread.owedSubject || finishing) && (
+          <Button
+            size="small"
+            onClick={finishComment}
+            // Not disabled: a disabled button would drop keyboard focus.
+            aria-disabled={finishing}
+            startIcon={
+              finishing ? <CircularProgress size={14} color="inherit" /> : null
+            }
+            sx={{ textTransform: 'none', mt: 1 }}
+          >
+            Finish publishing my comment
           </Button>
         )}
       </Box>

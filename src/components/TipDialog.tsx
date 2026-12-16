@@ -42,7 +42,11 @@ import {
   newCommentId,
   threadKey,
 } from '../utils/tqc1';
-import { fetchOwnerBody, fetchThreadRows } from '../utils/tqc1Qdn';
+import {
+  fetchOwnerBody,
+  fetchThreadRows,
+  listsSubjectRecord,
+} from '../utils/tqc1Qdn';
 import { useMentionSuggestions } from '../hooks/useMentionSuggestions';
 import { MentionSuggestions } from './comments/MentionSuggestions';
 
@@ -139,16 +143,17 @@ async function fetchThreadState(
   article: string
 ): Promise<ThreadState> {
   const S = await threadKey(articleSubject(author, article));
-  const tree = buildTree(await fetchThreadRows(S, { fresh: true }), S, {
-    owner: author,
-  });
+  const rows = await fetchThreadRows(S, { fresh: true });
+  const tree = buildTree(rows, S, { owner: author });
   let { locked } = tree;
   // The author's record may keep its lists in its body only.
   if (tree.ownerRowNeedingBody) {
     const full = await fetchOwnerBody(tree.ownerRowNeedingBody);
     if (full) locked = full.locked;
   }
-  return { hasSubjectRecord: tree.hasSubjectRecord, locked };
+  // The same check as the tip's retry: a subject record still with Hub, or
+  // a made-up one, isn't the thread's.
+  return { hasSubjectRecord: await listsSubjectRecord(S, rows), locked };
 }
 
 export interface TipDialogProps {
