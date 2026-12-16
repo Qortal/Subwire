@@ -49,10 +49,7 @@ import {
   VideoPlayer,
   Service,
 } from 'qapp-core';
-import {
-  deleteArticle,
-  ArticleMedia,
-} from '../utils/articleQdn';
+import { deleteArticle, ArticleMedia } from '../utils/articleQdn';
 import { formatDistanceToNow } from 'date-fns';
 import { SERVICE_DOCUMENT, useTestIdentifiers } from '../constants/qdn';
 import { renderArticleHtml } from '../utils/renderArticleHtml';
