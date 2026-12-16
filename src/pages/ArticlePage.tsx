@@ -73,6 +73,7 @@ import { ArticleShareMenu } from '../components/ArticleShareMenu';
 import { buildArticleLink } from '../utils/torqShare';
 import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
 import { openSearchDialog } from '../state/global/search';
+import { TipAuthorButton } from '../components/TipAuthorButton';
 
 const CommentsSection = lazy(
   () => import('../components/comments/CommentsSection')
@@ -942,6 +943,7 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
+              <TipAuthorButton name={name} appearance="hero-icon" />
               <ArticleShareMenu
                 article={shareArticle}
                 buttonSx={{
@@ -1200,6 +1202,7 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
+              <TipAuthorButton name={name} />
               <ArticleShareMenu article={shareArticle} size="large" />
               {!articleData.groupId && (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

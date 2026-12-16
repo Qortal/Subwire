@@ -50,6 +50,7 @@ import { useAtom } from 'jotai';
 import { profileDataAtom, profileNameAtom } from '../state/global/profile';
 import { useTestIdentifiers } from '../constants/qdn';
 import { openSearchDialog } from '../state/global/search';
+import { TipAuthorButton } from '../components/TipAuthorButton';
 
 // Minimal header with just a home button
 const MinimalHeader = styled(Box)(({ theme }) => ({
@@ -984,6 +985,7 @@ export const ProfilePage = () => {
                     )}
                   </>
                 )}
+                <TipAuthorButton name={name} appearance="hero-button" />
                 <IconButton
                   onClick={handleShare}
                   sx={{
