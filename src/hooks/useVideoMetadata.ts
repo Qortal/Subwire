@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { base64ToObject, usePublish } from 'qapp-core';
+import { rememberMediaDuration } from '../utils/mediaDurations';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -148,6 +149,12 @@ export function useVideoMetadata(
 
               // Construct the video URL from the videoReference
               const videoUrl = `/arbitrary/${metadata.videoReference.service}/${metadata.videoReference.name}/${metadata.videoReference.identifier}`;
+
+              rememberMediaDuration(
+                video.name,
+                video.identifier,
+                metadata.duration
+              );
 
               results.push({
                 videoUrl,
