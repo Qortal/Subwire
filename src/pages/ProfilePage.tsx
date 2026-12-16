@@ -44,6 +44,7 @@ import { floatingMenuButtonSx } from '../components/publisherMenuSx';
 import { ArticleFeedList } from '../components/ArticleFeedList';
 import { ScrollToTop } from '../components/ScrollToTop';
 import { copyToClipboard } from '../utils/clipboard';
+import { authorLink } from '../utils/appLinks';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useGroupDetails } from '../hooks/useGroupDetails';
@@ -282,8 +283,7 @@ export const ProfilePage = () => {
         showError('Failed to copy link. Please try again. Missing user name.');
         return;
       }
-      const profileUrl = `qortal://APP/${useTestIdentifiers ? 'a-test-2' : 'Subwire'}/author/${encodeURIComponent(name)}`;
-      await copyToClipboard(profileUrl);
+      await copyToClipboard(authorLink(name));
       showSuccess('Profile link copied to clipboard!');
     } catch (error) {
       console.error('Error copying to clipboard:', error);
