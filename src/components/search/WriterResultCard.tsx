@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import { styled } from '@mui/material/styles';
+import { styled, SxProps, Theme } from '@mui/material/styles';
 import { Avatar, Box, Chip, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { useFetchProfile } from '../../hooks/useFetchProfile';
@@ -118,7 +118,14 @@ export const WriterResultCard = memo(function WriterResultCard({
 });
 
 /** Avatar chips linking to writers' profiles. */
-export function WriterChips({ authors }: { authors: AuthorStats[] }) {
+export function WriterChips({
+  authors,
+  rowSx,
+}: {
+  authors: AuthorStats[];
+  /** Added to the row's style, e.g. one row that scrolls on phones */
+  rowSx?: SxProps<Theme>;
+}) {
   const navigate = useNavigate();
   const [avatarNames, setAvatarNames] = useState<Set<string>>(new Set());
   const key = useMemo(() => authors.map((a) => a.name).join('\n'), [authors]);
@@ -136,7 +143,12 @@ export function WriterChips({ authors }: { authors: AuthorStats[] }) {
 
   if (authors.length === 0) return null;
   return (
-    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+    <Box
+      sx={[
+        { display: 'flex', flexWrap: 'wrap', gap: 1 },
+        ...(Array.isArray(rowSx) ? rowSx : [rowSx]),
+      ]}
+    >
       {authors.map((a) => (
         <Chip
           key={a.name}

@@ -42,6 +42,7 @@ import {
   isLoadingUserNamesAtom,
 } from '../../state/global/userNames';
 import { useIsAccountLoading } from '../../hooks/useAccountStatus';
+import { PUBLICATIONS_STATE } from '../../utils/homeLinks';
 import { HeaderSearchButton, HeaderSearchField } from '../search/HeaderSearch';
 import {
   WHATS_NEW_RELEASE,
@@ -318,6 +319,18 @@ export const Header = () => {
   // Check if we're on the discover page
   const isOnDiscoverPage = location.pathname === '/discover';
 
+  // With a name, the publications are on Home, under what to read next
+  const handleExploreClick = () => {
+    if (auth?.name) {
+      // On Home it only jumps down to the list, so it adds no history entry:
+      // Back would stay where the list is
+      navigate('/', {
+        state: PUBLICATIONS_STATE,
+        replace: location.pathname === '/',
+      });
+    } else navigate('/discover');
+  };
+
   const showEnableHubNotifications =
     Boolean(auth?.address) &&
     hubSupportsNotificationPermission === true &&
@@ -348,7 +361,17 @@ export const Header = () => {
     <StyledAppBar position="sticky">
       <StyledToolbar>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Logo to="/" sx={{ display: 'flex', alignItems: 'center' }}>
+          <Logo
+            to="/"
+            // On Home already: back to its top, which a link to the same
+            // page doesn't do by itself
+            onClick={() => {
+              if (location.pathname === '/') {
+                window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+              }
+            }}
+            sx={{ display: 'flex', alignItems: 'center' }}
+          >
             <Box
               component="img"
               src={logoImg}
@@ -490,7 +513,7 @@ export const Header = () => {
                 <Button
                   variant="outlined"
                   startIcon={<ExploreIcon />}
-                  onClick={() => navigate('/discover')}
+                  onClick={handleExploreClick}
                   aria-label="Explore"
                   sx={{
                     textTransform: 'none',

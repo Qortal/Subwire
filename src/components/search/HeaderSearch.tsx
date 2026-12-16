@@ -1,13 +1,22 @@
 import { Box, IconButton, Tooltip } from '@mui/material';
 import { Search as SearchIcon } from '@mui/icons-material';
 import { useLocation } from 'react-router-dom';
+import { useGlobal } from 'qapp-core';
+import { useIsAccountLoading } from '../../hooks/useAccountStatus';
 import { focusVisibleSearchInput } from '../../hooks/useSearchShortcut';
 import { openSearchDialog } from '../../state/global/search';
 import { SearchBox } from './SearchBox';
 
-/** Discover and the results page have their own big field. */
+/**
+ * Discover, the results page and Home for readers with a name have their own
+ * big field. Home counts while the account loads, as it mostly turns out to
+ * have one, so the header doesn't show a field and then take it away.
+ */
 function usePageHasSearchField(): boolean {
   const { pathname } = useLocation();
+  const { auth } = useGlobal();
+  const isAccountLoading = useIsAccountLoading();
+  if (pathname === '/') return isAccountLoading || !!auth?.name;
   return pathname === '/discover' || pathname === '/search';
 }
 

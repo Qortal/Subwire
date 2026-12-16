@@ -51,11 +51,11 @@ const ITEMS: { icon: ReactNode; text: string }[] = [
   },
   {
     icon: <HomeIcon />,
-    text: 'Home shows your drafts and what you were reading',
+    text: 'Home shows what you were reading, your drafts and every publication',
   },
   {
     icon: <TrendingIcon />,
-    text: "Trending on Home, and Discover sorted by what's liked or discussed",
+    text: "Trending on Home, and publications sorted by what's liked or discussed",
   },
   { icon: <NamesIcon />, text: 'Avatars and a search in the name switcher' },
   {
