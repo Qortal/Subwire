@@ -37,14 +37,11 @@ const TocItem = styled(ButtonBase, {
 interface TocListProps {
   headings: ArticleHeading[];
   activeIndex: number;
-  onNavigate?: () => void;
+  /** Called instead of scrolling, when given. */
+  onSelect?: (heading: ArticleHeading) => void;
 }
 
-export const TocList = ({
-  headings,
-  activeIndex,
-  onNavigate,
-}: TocListProps) => (
+export const TocList = ({ headings, activeIndex, onSelect }: TocListProps) => (
   <Box component="nav" aria-label="Contents">
     {headings.map((heading, index) => (
       <TocItem
@@ -52,10 +49,9 @@ export const TocList = ({
         active={index === activeIndex}
         depth={heading.depth}
         aria-current={index === activeIndex ? 'location' : undefined}
-        onClick={() => {
-          scrollToHeading(heading);
-          onNavigate?.();
-        }}
+        onClick={() =>
+          onSelect ? onSelect(heading) : scrollToHeading(heading)
+        }
       >
         {heading.text}
       </TocItem>

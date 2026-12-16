@@ -1,10 +1,11 @@
-import { RefObject, useState } from 'react';
+import { RefObject, useRef, useState } from 'react';
 import { Box, Button, Collapse, Paper } from '@mui/material';
 import {
   ExpandMore as ExpandMoreIcon,
   FormatListBulleted as ContentsIcon,
 } from '@mui/icons-material';
 import {
+  ArticleHeading,
   scrollToHeading,
   useArticleHeadings,
 } from '../../hooks/useArticleHeadings';
@@ -43,6 +44,9 @@ export const ReaderToolbar = ({
     contentRef
   );
   const [contentsOpen, setContentsOpen] = useState(false);
+  // The section chosen in the open list. It is scrolled to once the list
+  // has collapsed, since collapsing moves the article up by its height.
+  const pendingHeading = useRef<ArticleHeading | null>(null);
 
   // No single-key shortcut publishes anything (such as a like)
   useHotkeys({
@@ -77,7 +81,10 @@ export const ReaderToolbar = ({
               <Button
                 size="small"
                 color="inherit"
-                onClick={() => setContentsOpen((open) => !open)}
+                onClick={() => {
+                  pendingHeading.current = null;
+                  setContentsOpen((open) => !open);
+                }}
                 aria-expanded={contentsOpen}
                 startIcon={<ContentsIcon />}
                 endIcon={
@@ -114,13 +121,21 @@ export const ReaderToolbar = ({
             <Collapse
               in={contentsOpen}
               unmountOnExit
+              onExited={() => {
+                const heading = pendingHeading.current;
+                pendingHeading.current = null;
+                if (heading) scrollToHeading(heading);
+              }}
               sx={{ [TOC_RAIL_MEDIA]: { display: 'none' } }}
             >
               <Paper variant="outlined" sx={{ mt: 1, py: 1, borderRadius: 2 }}>
                 <TocList
                   headings={headings}
                   activeIndex={activeIndex}
-                  onNavigate={() => setContentsOpen(false)}
+                  onSelect={(heading) => {
+                    pendingHeading.current = heading;
+                    setContentsOpen(false);
+                  }}
                 />
               </Paper>
             </Collapse>
