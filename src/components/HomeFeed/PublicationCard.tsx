@@ -15,7 +15,7 @@ import { articlePath } from '../../utils/articlePath';
 import { warmLikeIdentifier } from '../../hooks/useCardLikers';
 import { warmThreadKey } from '../../hooks/useCommentPreview';
 import { CoverWindow, HomeCard } from './CoverCard';
-import { coverTagSx, windowPanelSx } from './coverWindowSx';
+import { PANEL_INSET, coverTagSx, windowPanelSx } from './coverWindowSx';
 import { cardActionSx } from './cardActionSx';
 import type { CardCountsState } from './cardData';
 import { CARD_HEIGHT } from './cardGrid';
@@ -85,7 +85,7 @@ export const CardCounts = ({
     <Box
       sx={{
         position: 'absolute',
-        left: CARD_PADDING,
+        left: PANEL_INSET + CARD_PADDING,
         bottom: CARD_PADDING,
         zIndex: 2,
         display: 'flex',
@@ -205,10 +205,29 @@ export const PublicationCard = ({
   <HomeCard
     ref={cardRef}
     elevation={0}
-    sx={{ minHeight: CARD_HEIGHT, display: 'flex', flexDirection: 'column' }}
+    sx={{
+      minHeight: CARD_HEIGHT,
+      display: 'flex',
+      flexDirection: 'column',
+      borderRadius: '16px',
+      // The page's own colour around the panel, as on the publication's page
+      bgcolor: 'background.default',
+      transition:
+        'transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease, border-color 0.2s ease',
+      '&:hover, &:has(:focus-visible)': {
+        transform: 'translateY(-4px)',
+        boxShadow: (theme) =>
+          theme.palette.mode === 'light'
+            ? '0 14px 28px rgba(0, 0, 0, 0.12)'
+            : '0 14px 28px rgba(0, 0, 0, 0.55)',
+      },
+      '@media (prefers-reduced-motion: reduce)': {
+        '&:hover, &:has(:focus-visible)': { transform: 'none' },
+      },
+    }}
   >
     <CardActionArea onClick={onOpen} sx={{ ...cardActionSx, flex: 1, p: 0 }}>
-      <CoverWindow src={coverSrc} soft={coverSoft} seed={title}>
+      <CoverWindow src={coverSrc} soft={coverSoft}>
         {coverTags && (
           <Box
             sx={{
@@ -224,6 +243,7 @@ export const PublicationCard = ({
         )}
       </CoverWindow>
       <Box
+        className="home-card-panel"
         sx={(theme) => ({
           ...windowPanelSx(theme),
           p: `${CARD_PADDING}px`,
@@ -246,7 +266,12 @@ export const PublicationCard = ({
           variant="subtitle1"
           component="h3"
           fontWeight={700}
-          sx={{ lineHeight: 1.35, ...clampLines(2) }}
+          className="home-card-title"
+          sx={{
+            lineHeight: 1.35,
+            transition: 'color 0.2s ease',
+            ...clampLines(2),
+          }}
         >
           {title}
         </Typography>
