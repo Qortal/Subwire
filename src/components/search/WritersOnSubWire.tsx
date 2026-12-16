@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Avatar,
   Box,
@@ -8,7 +8,7 @@ import {
   Theme,
   Typography,
 } from '@mui/material';
-import { alpha, keyframes } from '@mui/material/styles';
+import { alpha } from '@mui/material/styles';
 import { ArrowForward, Favorite } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useIndexLikes } from '../../hooks/useIndexLikes';
@@ -26,16 +26,12 @@ import { rankColors } from '../writers/rankColors';
 const TOP_WRITERS = 10;
 // Fewer than this fit on screen at once, so they stand still
 const MIN_TO_MOVE = 5;
-// How long one writer takes to pass, so the banner drifts at one speed
-const SECONDS_PER_WRITER = 4.5;
+// How fast the banner drifts, in pixels a second: slow enough to read
+const DRIFT_SPEED = 15;
+// How quickly it eases to a stop on hover and back up after (seconds)
+const EASE_TIME = 0.5;
 const CARD_HEIGHT = 64;
 const GAP = 12;
-
-// The track holds the writers twice, so moving it by half loops seamlessly
-const drift = keyframes`
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-`;
 
 // Fades the banner out at both ends instead of cutting the cards off
 const edgeFade =
@@ -229,7 +225,67 @@ const SeeMoreWriters = () => {
   );
 };
 
-/** The banner: the writers drifting sideways in a loop, still on hover or focus */
+/**
+ * Drifts the track sideways in a loop (it holds the writers twice, so moving
+ * it by half its width starts it over unseen). While `held` is true the
+ * speed eases down to a stop, and back up when it turns false, rather than
+ * stopping at once. It only runs while the banner is on screen, and not at
+ * all for readers who ask for less motion.
+ */
+function useDrift(
+  trackRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  held: RefObject<boolean>
+) {
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!enabled || !track) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let frame = 0;
+    let last = 0;
+    let offset = 0;
+    // Starts from still, so the banner eases into motion when it appears
+    let speed = 0;
+
+    const step = (now: number) => {
+      // A long gap (a hidden tab) counts as one short step, not a jump
+      const seconds = last ? Math.min((now - last) / 1000, 0.1) : 0;
+      last = now;
+      const target = held.current ? 0 : DRIFT_SPEED;
+      speed += (target - speed) * (1 - Math.exp(-seconds / EASE_TIME));
+      const half = track.scrollWidth / 2;
+      offset = half > 0 ? (offset + speed * seconds) % half : 0;
+      track.style.transform = `translate3d(${-offset}px, 0, 0)`;
+      frame = requestAnimationFrame(step);
+    };
+    const start = () => {
+      if (frame) return;
+      last = 0;
+      frame = requestAnimationFrame(step);
+    };
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    };
+
+    const observer =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) start();
+            else stop();
+          });
+    if (observer) observer.observe(track);
+    else start();
+    return () => {
+      stop();
+      observer?.disconnect();
+      track.style.transform = '';
+    };
+  }, [trackRef, enabled, held]);
+}
+
+/** The banner: the writers drifting sideways in a loop, easing to a stop on hover or focus */
 const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
   const [avatarNames, setAvatarNames] = useState<Set<string>>(new Set());
   const key = useMemo(
@@ -237,6 +293,15 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
     [writers]
   );
   const moves = writers.length >= MIN_TO_MOVE;
+  const trackRef = useRef<HTMLDivElement>(null);
+  // Hover and focus each hold the banner still; either one is enough
+  const hovered = useRef(false);
+  const focused = useRef(false);
+  const held = useRef(false);
+  const updateHeld = () => {
+    held.current = hovered.current || focused.current;
+  };
+  useDrift(trackRef, moves, held);
 
   // Only names with an avatar get one, so the others show their letter
   // instead of a broken image
@@ -277,6 +342,23 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
 
   return (
     <Box
+      onMouseEnter={() => {
+        hovered.current = true;
+        updateHeld();
+      }}
+      onMouseLeave={() => {
+        hovered.current = false;
+        updateHeld();
+      }}
+      onFocus={() => {
+        focused.current = true;
+        updateHeld();
+      }}
+      onBlur={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        focused.current = false;
+        updateHeld();
+      }}
       sx={{
         flex: 1,
         minWidth: 0,
@@ -286,9 +368,6 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
         overflow: 'hidden',
         maskImage: moves ? edgeFade : undefined,
         WebkitMaskImage: moves ? edgeFade : undefined,
-        '&:hover .writers-track, &:focus-within .writers-track': {
-          animationPlayState: 'paused',
-        },
         // Without motion, a row to scroll by hand
         '@media (prefers-reduced-motion: reduce)': {
           overflowX: 'auto',
@@ -300,15 +379,8 @@ const WritersBanner = ({ writers }: { writers: TopWriter[] }) => {
       }}
     >
       <Box
-        className="writers-track"
-        sx={{
-          display: 'flex',
-          width: 'max-content',
-          ...(moves && {
-            animation: `${drift} ${writers.length * SECONDS_PER_WRITER}s linear infinite`,
-            '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-          }),
-        }}
+        ref={trackRef}
+        sx={{ display: 'flex', width: 'max-content', willChange: 'transform' }}
       >
         {copy(false)}
         {moves && copy(true)}
