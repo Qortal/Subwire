@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Box, CircularProgress } from '@mui/material';
+import { Box, Button, CircularProgress, Typography } from '@mui/material';
 import {
   ListItem,
   LoaderListStatus,
@@ -171,6 +171,36 @@ function LoadMoreTrigger({
   );
 }
 
+function LoadMoreError({
+  onRetry,
+  isFirstPage,
+}: {
+  onRetry: () => void;
+  isFirstPage: boolean;
+}) {
+  return (
+    <Box
+      role="alert"
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexWrap: 'wrap',
+        gap: 1,
+        minHeight: 50,
+        py: 1,
+      }}
+    >
+      <Typography variant="body2" color="text.secondary">
+        {isFirstPage ? "Couldn't load publications" : "Couldn't load more"}
+      </Typography>
+      <Button size="small" variant="outlined" onClick={onRetry}>
+        Retry
+      </Button>
+    </Box>
+  );
+}
+
 interface ArticleFeedListProps {
   listName: string;
   search: QortalSearchParams;
@@ -249,6 +279,7 @@ export const ArticleFeedList = ({
     isLoading,
     isLoadingMore,
     hasMore,
+    loadError,
     loadMore,
     isRestored,
     resetSearch,
@@ -270,7 +301,9 @@ export const ArticleFeedList = ({
 
   useFeedScrollRestore(listName, isRestored && items.length > 0);
 
-  if (isLoading || items.length === 0) {
+  // A failed first page shows the retry row instead of "No results".
+  const canRetry = hasMore && (loadError || isLoadingMore);
+  if (isLoading || (items.length === 0 && !canRetry)) {
     const status: LoaderListStatus = isLoading ? 'LOADING' : 'NO_RESULTS';
     if (loaderList) return <>{loaderList(status)}</>;
     return <LoaderState status={status} />;
@@ -295,9 +328,12 @@ export const ArticleFeedList = ({
           retryAttempts={retryAttempts}
         />
       ))}
-      {hasMore && (
-        <LoadMoreTrigger onVisible={loadMore} isLoading={isLoadingMore} />
-      )}
+      {hasMore &&
+        (loadError && !isLoadingMore ? (
+          <LoadMoreError onRetry={loadMore} isFirstPage={items.length === 0} />
+        ) : (
+          <LoadMoreTrigger onVisible={loadMore} isLoading={isLoadingMore} />
+        ))}
     </Box>
   );
 };
