@@ -41,10 +41,7 @@ import {
   isLoadingUserNamesAtom,
 } from '../../state/global/userNames';
 import { useIsAccountLoading } from '../../hooks/useAccountStatus';
-import {
-  HeaderSearchButton,
-  HeaderSearchField,
-} from '../search/HeaderSearch';
+import { HeaderSearchButton, HeaderSearchField } from '../search/HeaderSearch';
 
 import logoImg from '../../assets/subwirelogo.svg';
 
