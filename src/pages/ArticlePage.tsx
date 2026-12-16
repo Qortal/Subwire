@@ -45,9 +45,8 @@ import {
   unlikeArticle,
 } from '../utils/articleQdn';
 import { formatDistanceToNow } from 'date-fns';
-import { marked } from 'marked';
 import { SERVICE_DOCUMENT, useTestIdentifiers } from '../constants/qdn';
-import { processLinks } from '../utils/processLinks';
+import { renderArticleHtml } from '../utils/renderArticleHtml';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
@@ -551,24 +550,8 @@ export const ArticlePage = () => {
       content = restoreImagesForDisplay(content, displayArticleData.images);
     }
 
-    // Normalize smart quotes used as code delimiters (e.g. 'word' or 'word') to backticks so they render as inline code
-    const BACKTICK = '\u0060';
-    const LEFT_SINGLE = '\u2018';
-    const RIGHT_SINGLE = '\u2019';
-    content = content.replace(
-      new RegExp(
-        `([${LEFT_SINGLE}${RIGHT_SINGLE}])([^\\s${LEFT_SINGLE}${RIGHT_SINGLE}]+)\\1`,
-        'g'
-      ),
-      `${BACKTICK}$2${BACKTICK}`
-    );
-
-    // Then, convert Markdown to HTML and process bare URLs
-    const html = marked.parse(content, {
-      breaks: true, // Support line breaks
-      gfm: true, // GitHub Flavored Markdown
-    });
-    return processLinks(html as string);
+    // Then, convert Markdown to safe HTML and process bare URLs
+    return renderArticleHtml(content);
   }, [displayArticleData?.content, displayArticleData?.images]);
 
   const handleLike = useCallback(async () => {
