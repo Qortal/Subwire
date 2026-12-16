@@ -50,7 +50,7 @@ import {
   ArticleMedia,
   VideoMetadata,
 } from '../utils/articleQdn';
-import { VideoMetadataDialog } from '../components/VideoMetadataDialog';
+import { LazyVideoMetadataDialog } from '../components/LazyVideoMetadataDialog';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
@@ -1473,7 +1473,7 @@ export const EditArticlePage = () => {
       )}
 
       {/* Video Metadata Dialog */}
-      <VideoMetadataDialog
+      <LazyVideoMetadataDialog
         open={showMetadataDialog}
         onClose={handleCloseMetadataDialog}
         onSave={handleSaveMetadata}

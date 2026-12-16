@@ -36,7 +36,7 @@ import {
   ENTITY_ROOT,
   GROUP_PRIVATE_ARTICLE,
   GROUP_PRIVATE_EPISODE,
-} from '../utils/articleQdn';
+} from '../utils/articleLabels';
 import { ArticleCard } from '../components/ArticleCard';
 import { copyToClipboard } from '../utils/clipboard';
 import { useFetchProfile } from '../hooks/useFetchProfile';

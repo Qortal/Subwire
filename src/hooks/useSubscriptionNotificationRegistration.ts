@@ -12,7 +12,7 @@ import { notificationPermissionAtom } from '../state/global/system';
 import {
   GROUP_PRIVATE_ARTICLE,
   GROUP_PRIVATE_EPISODE,
-} from '../utils/articleQdn';
+} from '../utils/articleLabels';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 
 declare const qortalRequest: (params: any) => Promise<any>;

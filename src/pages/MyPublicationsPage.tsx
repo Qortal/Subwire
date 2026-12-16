@@ -21,12 +21,8 @@ import {
   type QortalMetadata,
 } from 'qapp-core';
 import { useAtomValue } from 'jotai';
-import {
-  ENTITY_ARTICLE,
-  ENTITY_ROOT,
-  deleteArticle,
-  type Article,
-} from '../utils/articleQdn';
+import { ENTITY_ARTICLE, ENTITY_ROOT } from '../utils/articleLabels';
+import { deleteArticle, type Article } from '../utils/articleQdn';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 import {
   isLoadingProfileAtom,

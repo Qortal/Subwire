@@ -9,6 +9,16 @@ import {
   SERVICE_FILE,
 } from '../constants/qdn';
 import ShortUniqueId from 'short-unique-id';
+import {
+  ENTITY_ROOT,
+  ENTITY_ARTICLE,
+  ENTITY_EPISODE,
+  ENTITY_AUDIO,
+  GROUP_PRIVATE_ARTICLE,
+  GROUP_PRIVATE_EPISODE,
+  GROUP_VIDEO_PRIVATE,
+  GROUP_AUDIO_PRIVATE,
+} from './articleLabels';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -39,17 +49,9 @@ function createEncryptionParams() {
   return { key, iv };
 }
 
-// Article entity identifiers
-export const ENTITY_ROOT = 'SUBWIRE_ROOT';
-export const ENTITY_ARTICLE = 'SUBWIRE_ARTICLE';
-export const ENTITY_EPISODE = 'SUBWIRE_EPISODE';
-export const ENTITY_AUDIO = 'ARTICLE_AUDIO';
-
-// Group encrypted content identifiers
-export const GROUP_PRIVATE_ARTICLE = 'GROUP_PRIVATE_ARTICLE';
-export const GROUP_PRIVATE_EPISODE = 'GROUP_PRIVATE_EPISODE';
-export const GROUP_VIDEO_PRIVATE = 'GROUP_VIDEO_PRIVATE';
-export const GROUP_AUDIO_PRIVATE = 'GROUP_AUDIO_PRIVATE';
+// Article entity identifiers and group encrypted content identifiers.
+// New labels belong in articleLabels.ts.
+export * from './articleLabels';
 
 /**
  * Convert a File or Blob to base64 string
