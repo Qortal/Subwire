@@ -6,6 +6,7 @@ import {
   BoltOutlined as FasterIcon,
   ChatBubbleOutline as CommentsIcon,
   EditNoteOutlined as EditorIcon,
+  EmojiEventsOutlined as WritersIcon,
   ExpandMore as ExpandMoreIcon,
   FavoriteBorder as LikesIcon,
   HomeOutlined as HomeIcon,
@@ -56,6 +57,10 @@ const ITEMS: { icon: ReactNode; text: string }[] = [
   {
     icon: <TrendingIcon />,
     text: "Trending on Home, and publications sorted by what's liked or discussed",
+  },
+  {
+    icon: <WritersIcon />,
+    text: 'The top 10 writers on Home, a page of every writer, and the likes and tips each writer got',
   },
   { icon: <NamesIcon />, text: 'Avatars and a search in the name switcher' },
   {
