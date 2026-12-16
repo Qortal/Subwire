@@ -526,8 +526,20 @@ export const ArticlePage = () => {
   // Check if current user is the author
   const isAuthor = !isAccountLoading && auth?.name === name;
 
-  // Disable like button if user is not logged in or is the article author (can't like your own article)
-  const cannotLike = !auth?.name || auth?.name === name;
+  // A subscribers' publication the reader can't open (not a subscriber, or
+  // still decrypting): only subscribers may like it
+  const isLockedToReader = !!articleData?.encryptedContent && !decryptedContent;
+
+  // Why the reader can't like it, if they can't: signed out, their own
+  // publication, or a subscribers' one they can't open
+  const likeBlockedReason = !auth?.name
+    ? 'Sign in to like this publication'
+    : auth.name === name
+      ? "You can't like your own publication"
+      : isLockedToReader
+        ? 'Only subscribers can like this publication'
+        : undefined;
+  const cannotLike = !!likeBlockedReason;
 
   // Inline images as short object URLs instead of megabytes of data URLs
   const imageUrls = useArticleImageUrls(displayArticleData?.images);
@@ -552,8 +564,8 @@ export const ArticlePage = () => {
       return;
     }
 
-    if (cannotLike) {
-      showError("You can't like your own article");
+    if (likeBlockedReason) {
+      showError(likeBlockedReason);
       return;
     }
 
@@ -564,7 +576,7 @@ export const ArticlePage = () => {
 
     // Flips the heart at once and rolls back if the publish fails
     toggleLike();
-  }, [auth, identifier, cannotLike, toggleLike]);
+  }, [auth, identifier, likeBlockedReason, toggleLike]);
 
   const handleBack = () => {
     // Opened from a list in this session: pop back so the list keeps its place
@@ -890,6 +902,7 @@ export const ArticlePage = () => {
                 count={likeCount}
                 loading={isLikeLoading}
                 disabled={cannotLike || isLikePending}
+                disabledReason={likeBlockedReason}
                 onClick={handleLike}
               />
               {!isLikeLoading && (
@@ -1155,6 +1168,7 @@ export const ArticlePage = () => {
                 count={likeCount}
                 loading={isLikeLoading}
                 disabled={cannotLike || isLikePending}
+                disabledReason={likeBlockedReason}
                 onClick={handleLike}
               />
               {!isLikeLoading && (
