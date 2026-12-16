@@ -1,26 +1,18 @@
 import { useEffect } from 'react';
 import { useAtom } from 'jotai';
-import { atomWithStorage } from 'jotai/utils';
 import { Box, IconButton, Tooltip, Typography } from '@mui/material';
 import {
   TextDecrease as SmallerIcon,
   TextIncrease as LargerIcon,
 } from '@mui/icons-material';
-
-/** Text sizes, as a multiple of the article's normal size. */
-const SCALES = [0.9, 1, 1.15, 1.3];
-const DEFAULT_SCALE = 1;
+import {
+  DEFAULT_READER_FONT_SCALE as DEFAULT_SCALE,
+  READER_FONT_SCALES as SCALES,
+  readerFontScaleAtom as fontScaleAtom,
+} from '../../state/global/reader';
 
 /** The CSS variable the article body reads its text size from. */
 const SCALE_VARIABLE = '--reader-font-scale';
-
-// Kept on this device only, like the app's other reader settings
-const fontScaleAtom = atomWithStorage<number>(
-  'subwire_reader_font_scale',
-  DEFAULT_SCALE,
-  undefined,
-  { getOnInit: true }
-);
 
 /** A− and A+ buttons that set the article text size and remember it. */
 export const TextSizeControl = () => {

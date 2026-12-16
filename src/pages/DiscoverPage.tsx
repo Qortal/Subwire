@@ -8,7 +8,6 @@ import {
   LoaderListStatus,
 } from 'qapp-core';
 import { useAtom, useAtomValue } from 'jotai';
-import { atomWithStorage } from 'jotai/utils';
 import {
   groupOwnerPrimaryNamesAtom,
   isLoadingGroupOwnerNamesAtom,
@@ -24,6 +23,7 @@ import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { SearchBox } from '../components/search/SearchBox';
 import { WriterChips } from '../components/search/WriterResultCard';
 import { useSearchIndex } from '../hooks/useSearchIndex';
+import { useHiddenPublishers } from '../hooks/useHiddenPublishers';
 import { topAuthors } from '../utils/searchWriters';
 import {
   ENTITY_ROOT,
@@ -32,6 +32,10 @@ import {
 } from '../utils/articleLabels';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 import { useListRetry } from '../hooks/useListRetry';
+import {
+  DISCOVER_TABS,
+  discoverSelectedTabAtom as selectedTabAtom,
+} from '../state/global/discover';
 
 const PageHeader = styled(Box)(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
@@ -42,7 +46,7 @@ const PageHeader = styled(Box)(({ theme }) => ({
   },
 }));
 
-const tabs = ['All', 'Only public', 'Your Subscriptions'];
+const tabs = DISCOVER_TABS;
 
 const WRITER_CHIPS = 6;
 // Roughly the widths of real name chips, so the placeholder wraps like them.
@@ -62,18 +66,20 @@ const WriterChipsSkeleton = () => (
   </Box>
 );
 
-// Persistent atom for selected tab - remembers user's preference
-const selectedTabAtom = atomWithStorage<number>(
-  'discover_page_selected_tab',
-  0 // Default to "All" tab
-);
-
 export const DiscoverPage = () => {
   const { identifierOperations } = useGlobal();
   const { snapshot: searchIndex, status: searchIndexStatus } = useSearchIndex();
+  const { hidden: hiddenPublishers, isHidden } = useHiddenPublishers();
   const activeWriters = useMemo(
-    () => topAuthors(searchIndex, WRITER_CHIPS),
-    [searchIndex]
+    () =>
+      topAuthors(searchIndex, WRITER_CHIPS + hiddenPublishers.length)
+        .filter((author) => !isHidden(author.name))
+        .slice(0, WRITER_CHIPS),
+    [searchIndex, hiddenPublishers.length, isHidden]
+  );
+  const isHiddenItem = useCallback(
+    (item: QortalMetadata) => isHidden(item.name),
+    [isHidden]
   );
   // Keep the row's space while the index loads, so the list below doesn't
   // jump when the chips arrive. Hide it only when there's nothing to show.
@@ -461,6 +467,7 @@ export const DiscoverPage = () => {
                 enabled: true,
               }}
               secondaryDataSources={secondaryDataSources}
+              hideItem={isHiddenItem}
             />
           </Box>
         </>

@@ -28,6 +28,10 @@ export const ProfilePage = lazyPage(
 export const SearchPage = lazyPage(() =>
   import('./SearchPage').then((m) => m.SearchPage)
 );
+// Opened rarely, so it loads only when first visited
+export const SettingsPage = lazyPage(() =>
+  import('./SettingsPage').then((m) => m.SettingsPage)
+);
 
 // The pages people open most after the home page
 prefetchWhenIdle([

@@ -12,6 +12,7 @@ import {
   MyPublicationsPage,
   ProfilePage,
   SearchPage,
+  SettingsPage,
 } from '../pages';
 
 interface CustomWindow extends Window {
@@ -60,6 +61,10 @@ export function Routes() {
                     <MyPublicationsPage />
                   </AccountGate>
                 ),
+              },
+              {
+                path: 'settings',
+                element: <SettingsPage />,
               },
               {
                 path: 'write',
