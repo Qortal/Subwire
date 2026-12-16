@@ -1,5 +1,6 @@
 import { EnumCollisionStrength, objectToBase64 } from 'qapp-core';
 import { SERVICE_DOCUMENT, useTestIdentifiers } from '../constants/qdn';
+import { articleLink } from './appLinks';
 
 /*
  * Sharing an article as a Torq post.
@@ -65,10 +66,12 @@ function byteLength(text: string): number {
   return encoder.encode(text).length;
 }
 
-/** The article's link, in the form SubWire has always shared. */
+/**
+ * The article's link: the form SubWire has always shared, or, from a copy
+ * published under another name to test it, a link to that copy.
+ */
 export function buildArticleLink(name: string, identifier: string): string {
-  const app = useTestIdentifiers ? 'a-test-2' : 'Subwire';
-  return `qortal://APP/${app}/article/${encodeURIComponent(name)}/${encodeURIComponent(identifier)}`;
+  return articleLink(name, identifier);
 }
 
 /** The link that opens a post in Torq. */
