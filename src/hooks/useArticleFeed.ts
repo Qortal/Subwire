@@ -1,0 +1,266 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  QortalMetadata,
+  QortalSearchParams,
+  useGlobal,
+  useListReturn,
+} from 'qapp-core';
+
+declare const qortalRequest: (
+  params: Record<string, unknown>
+) => Promise<unknown>;
+
+// Same limits qapp-core's lists use: deleted resources are 32 bytes, and
+// anything over 5 MB is left out of lists.
+const DELETED_RESOURCE_SIZE = 32;
+const MAX_RESOURCE_SIZE = 5 * 1024 * 1024;
+// How long a loaded feed is reused when coming back to the page.
+const FEED_CACHE_MS = 5 * 60 * 1000;
+
+interface SourceState {
+  params: QortalSearchParams;
+  buffer: QortalMetadata[];
+  before?: number;
+  done: boolean;
+}
+
+interface FeedState {
+  key: string;
+  expiry: number;
+  sources: SourceState[];
+  items: QortalMetadata[];
+  seen: Set<string>;
+  hasMore: boolean;
+  pending: Promise<void> | null;
+  // A search failed, so the feed may be missing items and isn't reused.
+  failed: boolean;
+}
+
+// Survives page changes, so going back to a list shows the same items.
+const feeds = new Map<string, FeedState>();
+
+export const feedScrollKey = (listName: string) =>
+  `scroll-position-${listName}`;
+
+const isListable = (item: QortalMetadata) =>
+  item.size !== DELETED_RESOURCE_SIZE && item.size < MAX_RESOURCE_SIZE;
+
+async function fillSource(
+  state: FeedState,
+  source: SourceState,
+  pageSize: number
+) {
+  while (!source.done && source.buffer.length < pageSize) {
+    let response: unknown = null;
+    try {
+      response = await qortalRequest({
+        action: 'SEARCH_QDN_RESOURCES',
+        mode: 'ALL',
+        ...source.params,
+        limit: pageSize,
+        before: source.before,
+        includeMetadata: true,
+        excludeBlocked: true,
+      });
+    } catch (error) {
+      console.error('Failed to search publications:', error);
+    }
+    if (!Array.isArray(response)) {
+      // Stop this source for now; the next visit searches again.
+      state.failed = true;
+      source.done = true;
+      break;
+    }
+    if (response.length === 0) {
+      source.done = true;
+      break;
+    }
+    const results = response as QortalMetadata[];
+    source.before = results[results.length - 1].created;
+    source.buffer.push(...results.filter(isListable));
+    if (results.length < pageSize) source.done = true;
+  }
+}
+
+// Takes the newest items across all sources, the way qapp-core merges a
+// primary search with its secondary sources.
+function takeNewest(
+  state: FeedState,
+  page: QortalMetadata[],
+  pageSize: number,
+  dedupeByIdentifier: boolean
+) {
+  while (page.length < pageSize) {
+    // A source that may still have newer items must be refilled first.
+    if (state.sources.some((s) => !s.done && s.buffer.length === 0)) return;
+    let newest: SourceState | null = null;
+    for (const source of state.sources) {
+      if (
+        source.buffer.length > 0 &&
+        (!newest || source.buffer[0].created > newest.buffer[0].created)
+      ) {
+        newest = source;
+      }
+    }
+    if (!newest) return;
+    const item = newest.buffer.shift() as QortalMetadata;
+    const key = dedupeByIdentifier
+      ? item.identifier
+      : `${item.service}-${item.name}-${item.identifier}`;
+    if (state.seen.has(key)) continue;
+    state.seen.add(key);
+    page.push(item);
+  }
+}
+
+async function loadNextPage(
+  state: FeedState,
+  pageSize: number,
+  dedupeByIdentifier: boolean
+) {
+  const page: QortalMetadata[] = [];
+  for (let round = 0; round < 5 && page.length < pageSize; round++) {
+    await Promise.all(
+      state.sources
+        .filter((s) => !s.done && s.buffer.length < pageSize)
+        .map((s) => fillSource(state, s, pageSize))
+    );
+    takeNewest(state, page, pageSize, dedupeByIdentifier);
+    if (state.sources.every((s) => s.done && s.buffer.length === 0)) break;
+  }
+  state.items = [...state.items, ...page];
+  state.hasMore = state.sources.some((s) => !s.done || s.buffer.length > 0);
+  state.expiry = state.failed ? 0 : Date.now() + FEED_CACHE_MS;
+}
+
+// Forgets feeds that can no longer be reused, so visiting many profiles
+// doesn't keep every list in memory.
+function pruneFeeds() {
+  const now = Date.now();
+  for (const [listName, state] of feeds) {
+    if (!state.pending && state.expiry <= now) feeds.delete(listName);
+  }
+}
+
+interface UseArticleFeedOptions {
+  listName: string;
+  // null while the search identifiers are still being built.
+  sources: QortalSearchParams[] | null;
+  pageSize?: number;
+  dedupeByIdentifier?: boolean;
+}
+
+/**
+ * Lists publications from one or more QDN searches, newest first, using only
+ * the search results (with their QDN title and description). Unlike
+ * qapp-core's ResourceListDisplay it does not download every article: each
+ * card fetches its own JSON when it comes into view.
+ *
+ * Items go into qapp-core's list store under `listName`, so articles that
+ * were just published or deleted show up the same way as before.
+ */
+export function useArticleFeed({
+  listName,
+  sources,
+  pageSize = 20,
+  dedupeByIdentifier = false,
+}: UseArticleFeedOptions) {
+  const { lists } = useGlobal();
+  const addList = lists.addList;
+  const items = useListReturn(listName);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [isRestored, setIsRestored] = useState(false);
+
+  const key = useMemo(
+    () =>
+      sources
+        ? JSON.stringify({ sources, pageSize, dedupeByIdentifier })
+        : null,
+    [sources, pageSize, dedupeByIdentifier]
+  );
+
+  useEffect(() => {
+    if (!key) {
+      setIsLoading(true);
+      return;
+    }
+    let active = true;
+    let state = feeds.get(listName);
+    const canReuse =
+      !!state &&
+      state.key === key &&
+      (!!state.pending || state.expiry > Date.now());
+
+    if (!state || !canReuse) {
+      const { sources: parsedSources } = JSON.parse(key) as {
+        sources: QortalSearchParams[];
+      };
+      const fresh: FeedState = {
+        key,
+        expiry: 0,
+        sources: parsedSources.map((params) => ({
+          params,
+          buffer: [],
+          done: false,
+        })),
+        items: [],
+        seen: new Set(),
+        hasMore: false,
+        pending: null,
+        failed: false,
+      };
+      fresh.pending = loadNextPage(fresh, pageSize, dedupeByIdentifier)
+        .then(() => {
+          if (feeds.get(listName) === fresh) addList(listName, fresh.items);
+        })
+        .finally(() => {
+          fresh.pending = null;
+        });
+      pruneFeeds();
+      feeds.set(listName, fresh);
+      state = fresh;
+      sessionStorage.removeItem(feedScrollKey(listName));
+      setIsRestored(false);
+    } else if (!state.pending || state.items.length > 0) {
+      // Show what was loaded, even if the next page is still on its way.
+      addList(listName, state.items);
+      setIsRestored(true);
+    }
+
+    const current = state;
+    const hasItems = current.items.length > 0;
+    setIsLoading(!!current.pending && !hasItems);
+    setIsLoadingMore(!!current.pending && hasItems);
+    (current.pending ?? Promise.resolve()).then(() => {
+      if (!active || feeds.get(listName) !== current) return;
+      setHasMore(current.hasMore);
+      setIsLoading(false);
+      setIsLoadingMore(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [key, listName, pageSize, dedupeByIdentifier, addList]);
+
+  const loadMore = useCallback(async () => {
+    const state = feeds.get(listName);
+    if (!state || state.key !== key || state.pending || !state.hasMore) return;
+    setIsLoadingMore(true);
+    state.pending = loadNextPage(state, pageSize, dedupeByIdentifier);
+    try {
+      await state.pending;
+    } finally {
+      state.pending = null;
+    }
+    if (feeds.get(listName) === state) {
+      addList(listName, state.items);
+      setHasMore(state.hasMore);
+    }
+    setIsLoadingMore(false);
+  }, [key, listName, pageSize, dedupeByIdentifier, addList]);
+
+  return { items, isLoading, isLoadingMore, hasMore, loadMore, isRestored };
+}

@@ -23,7 +23,6 @@ import {
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ResourceListDisplay,
   LoaderListStatus,
   useGlobal,
   showError,
@@ -38,6 +37,7 @@ import {
   GROUP_PRIVATE_EPISODE,
 } from '../utils/articleLabels';
 import { ArticleCard } from '../components/ArticleCard';
+import { ArticleFeedList } from '../components/ArticleFeedList';
 import { copyToClipboard } from '../utils/clipboard';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import { useGroupDetails } from '../hooks/useGroupDetails';
@@ -1049,7 +1049,7 @@ export const ProfilePage = () => {
                     width: '100%',
                   }}
                 >
-                  <ResourceListDisplay
+                  <ArticleFeedList
                     styles={{
                       gap: 24,
                     }}
@@ -1098,7 +1098,7 @@ export const ProfilePage = () => {
                     width: '100%',
                   }}
                 >
-                  <ResourceListDisplay
+                  <ArticleFeedList
                     styles={{
                       gap: 24,
                     }}
@@ -1147,7 +1147,7 @@ export const ProfilePage = () => {
                     width: '100%',
                   }}
                 >
-                  <ResourceListDisplay
+                  <ArticleFeedList
                     styles={{
                       gap: 24,
                     }}
