@@ -91,7 +91,7 @@ export function useUnifiedSearch(q: string, { mode }: { mode: SearchMode }) {
     return () => ctrl.abort();
   }, [wantServer, snapshot, text]);
 
-  const allPublications = useMemo((): PublicationHit[] => {
+  const matchedPublications = useMemo((): PublicationHit[] => {
     if (writersOnly || !snapshot || !text) return [];
     let source: { rows: IndexedPublication[] } = snapshot;
     if (wantServer && serverRows.q === text && serverRows.rows.length) {
@@ -103,17 +103,15 @@ export function useUnifiedSearch(q: string, { mode }: { mode: SearchMode }) {
         ],
       };
     }
-    const hits = searchPublications(source, text);
-    return hasHidden ? hits.filter((hit) => !isHidden(hit.row.name)) : hits;
-  }, [
-    writersOnly,
-    snapshot,
-    text,
-    wantServer,
-    serverRows,
-    hasHidden,
-    isHidden,
-  ]);
+    return searchPublications(source, text);
+  }, [writersOnly, snapshot, text, wantServer, serverRows]);
+  const allPublications = useMemo(
+    () =>
+      hasHidden
+        ? matchedPublications.filter((hit) => !isHidden(hit.row.name))
+        : matchedPublications,
+    [matchedPublications, hasHidden, isHidden]
+  );
 
   const publications = useMemo(
     () =>
@@ -220,11 +218,17 @@ export function useUnifiedSearch(q: string, { mode }: { mode: SearchMode }) {
     return more.q === text ? [...base, ...more.names] : base;
   }, [names, more, text]);
 
-  const rankedWriters = useMemo(() => {
-    if (!text) return [];
-    const ranked = rankWriters(snapshot, text, networkNames, auth?.name);
-    return hasHidden ? ranked.filter((hit) => !isHidden(hit.name)) : ranked;
-  }, [snapshot, text, networkNames, auth?.name, hasHidden, isHidden]);
+  const matchedWriters = useMemo(
+    () => (text ? rankWriters(snapshot, text, networkNames, auth?.name) : []),
+    [snapshot, text, networkNames, auth?.name]
+  );
+  const rankedWriters = useMemo(
+    () =>
+      hasHidden
+        ? matchedWriters.filter((hit) => !isHidden(hit.name))
+        : matchedWriters,
+    [matchedWriters, hasHidden, isHidden]
+  );
 
   const writerLimit =
     mode === 'typeahead'
@@ -281,6 +285,12 @@ export function useUnifiedSearch(q: string, { mode }: { mode: SearchMode }) {
     avatarNames,
     publications,
     publicationsTotal: allPublications.length,
+    /** Matches left out because their publisher is hidden */
+    hiddenMatches:
+      matchedPublications.length -
+      allPublications.length +
+      matchedWriters.length -
+      rankedWriters.length,
     direct,
     status: { index: indexState, names: namesStatus },
     settled:

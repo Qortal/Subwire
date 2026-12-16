@@ -383,10 +383,14 @@ export const SettingsPage = () => {
     };
   }, []);
 
-  // Opened from a link to a section: bring it into view
+  // Opened from a link to a section: bring it into view. Otherwise start
+  // keyboard and screen reader users at the page heading, not back on the
+  // account menu button.
+  const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const hash = window.location.hash.slice(1);
     if (hash) document.getElementById(hash)?.scrollIntoView();
+    else headingRef.current?.focus({ preventScroll: true });
   }, []);
 
   const handleUndoable = (message: string, run: () => void) => {
@@ -402,7 +406,15 @@ export const SettingsPage = () => {
     <>
       <PageHeader>
         <Container maxWidth="md">
-          <Typography variant="h4" component="h1" fontWeight={700} gutterBottom>
+          <Typography
+            ref={headingRef}
+            tabIndex={-1}
+            variant="h4"
+            component="h1"
+            fontWeight={700}
+            gutterBottom
+            sx={{ outline: 'none' }}
+          >
             Settings
           </Typography>
           <Typography variant="body1" color="text.secondary">

@@ -230,7 +230,9 @@ export function SearchBox({
         group: '',
         kind: 'note',
         id: 'empty',
-        text: `No writers or publications match “${trimmed}”. Try fewer or different words.`,
+        text: search.hiddenMatches
+          ? `Only publishers you’ve hidden match “${trimmed}”. You can show them again in Settings.`
+          : `No writers or publications match “${trimmed}”. Try fewer or different words.`,
       });
     }
     return list;
