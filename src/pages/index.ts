@@ -28,6 +28,9 @@ export const ProfilePage = lazyPage(
 export const SearchPage = lazyPage(() =>
   import('./SearchPage').then((m) => m.SearchPage)
 );
+export const WritersPage = lazyPage(() =>
+  import('./WritersPage').then((m) => m.WritersPage)
+);
 // Opened rarely, so it loads only when first visited
 export const SettingsPage = lazyPage(() =>
   import('./SettingsPage').then((m) => m.SettingsPage)

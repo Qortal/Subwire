@@ -1,14 +1,24 @@
 import { useMemo } from 'react';
-import { Box, Skeleton, SxProps, Theme, Typography } from '@mui/material';
+import {
+  Box,
+  Button,
+  Skeleton,
+  SxProps,
+  Theme,
+  Typography,
+} from '@mui/material';
+import { ArrowForward } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import { useIndexLikes } from '../../hooks/useIndexLikes';
 import { useHiddenPublishers } from '../../hooks/useHiddenPublishers';
 import { popularAuthors } from '../../utils/searchWriters';
 import { likesByWriter } from '../../utils/writerLikes';
 import { WriterChips } from './WriterResultCard';
+import { WriterRankInfo } from '../writers/WriterRankInfo';
 
-const WRITER_CHIPS = 6;
+const WRITER_CHIPS = 10;
 // Roughly the widths of real name chips, so the placeholder wraps like them.
-const WRITER_CHIP_WIDTHS = [128, 104, 150, 116, 96, 138];
+const WRITER_CHIP_WIDTHS = [128, 104, 150, 116, 96, 138, 112, 124, 100, 144];
 
 // One row that scrolls sideways on phones, like the card rows below it,
 // so the names don't push the page down
@@ -37,8 +47,32 @@ const WriterChipsSkeleton = () => (
   </Box>
 );
 
+/** The quiet link at the end of the row, to every writer */
+const SeeMoreWriters = () => {
+  const navigate = useNavigate();
+  return (
+    <Button
+      size="small"
+      endIcon={<ArrowForward sx={{ fontSize: '16px !important' }} />}
+      onClick={() => navigate('/writers')}
+      sx={{
+        height: 32,
+        px: 1.25,
+        borderRadius: '8px',
+        color: 'text.secondary',
+        fontWeight: 500,
+        textTransform: 'none',
+        whiteSpace: 'nowrap',
+        '&:hover': { color: 'primary.main' },
+      }}
+    >
+      See more
+    </Button>
+  );
+};
+
 /**
- * "Writers on SubWire": the most liked writers, by the likes their
+ * "Top 10 writers on SubWire": the most liked writers, by the likes their
  * publications got from other readers, each opening their page. It keeps its
  * space while the search index and the likes load, so what is below doesn't
  * jump and the names don't change places when the likes arrive, and leaves
@@ -70,15 +104,22 @@ export const WritersOnSubWire = ({ sx }: { sx?: SxProps<Theme> }) => {
 
   return (
     <Box sx={sx}>
-      <Typography
-        variant="caption"
-        color="text.secondary"
-        sx={{ display: 'block', mb: 1, fontWeight: 600 }}
-      >
-        Writers on SubWire
-      </Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ fontWeight: 600 }}
+        >
+          Top 10 writers on SubWire
+        </Typography>
+        <WriterRankInfo size={15} />
+      </Box>
       {isReady ? (
-        <WriterChips authors={writers} rowSx={chipRowSx} />
+        <WriterChips
+          authors={writers}
+          rowSx={chipRowSx}
+          trailing={<SeeMoreWriters />}
+        />
       ) : (
         <WriterChipsSkeleton />
       )}
