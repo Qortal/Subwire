@@ -19,6 +19,7 @@ import { keyboardLinkProps } from '../../utils/keyboardLink';
 import { rememberCoverFromArticle } from '../../utils/coverThumbCache';
 import type { AuthorStats, IndexedPublication } from '../../utils/searchIndex';
 import type { WriterLikes } from '../../utils/writerLikes';
+import { rankColors } from './rankColors';
 
 export const POSTERS_PER_WRITER = 3;
 const BANNER_HEIGHT = 92;
@@ -85,14 +86,6 @@ const BannerImage = styled('img')({
   objectFit: 'cover',
   transition: 'opacity 0.4s ease, transform 0.6s ease',
 });
-
-/** Gold, silver and bronze for the first three, the theme's blue after */
-const rankColors = (rank: number, primary: string) => {
-  if (rank === 1) return { bg: '#F5C542', fg: '#3D2E00' };
-  if (rank === 2) return { bg: '#C9D1DB', fg: '#25303B' };
-  if (rank === 3) return { bg: '#D9935B', fg: '#3A1D05' };
-  return { bg: alpha(primary, 0.92), fg: '#fff' };
-};
 
 const RankBadge = ({ rank }: { rank: number }) => (
   <Box

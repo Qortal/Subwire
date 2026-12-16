@@ -1,4 +1,4 @@
-import { memo, ReactNode, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { styled, SxProps, Theme } from '@mui/material/styles';
 import { Avatar, Box, Chip, Typography } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
@@ -121,13 +121,10 @@ export const WriterResultCard = memo(function WriterResultCard({
 export function WriterChips({
   authors,
   rowSx,
-  trailing,
 }: {
   authors: AuthorStats[];
   /** Added to the row's style, e.g. one row that scrolls on phones */
   rowSx?: SxProps<Theme>;
-  /** Shown after the last chip, e.g. a See more link */
-  trailing?: ReactNode;
 }) {
   const navigate = useNavigate();
   const [avatarNames, setAvatarNames] = useState<Set<string>>(new Set());
@@ -170,7 +167,6 @@ export function WriterChips({
           sx={{ fontWeight: 500 }}
         />
       ))}
-      {trailing}
     </Box>
   );
 }
