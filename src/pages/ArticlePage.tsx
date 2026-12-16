@@ -75,6 +75,7 @@ import { buildArticleLink } from '../utils/torqShare';
 import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
 import { openSearchDialog } from '../state/global/search';
 import { TipAuthorButton } from '../components/TipAuthorButton';
+import { TipSupporters } from '../components/TipSupporters';
 import { useRecentlyRead } from '../hooks/useRecentlyRead';
 import { ArticlePageSkeleton } from '../components/ArticlePageSkeleton';
 import { keyboardLinkProps } from '../utils/keyboardLink';
@@ -346,6 +347,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
 const ActionBar = styled(Box)(({ theme }) => ({
   display: 'flex',
   alignItems: 'center',
+  flexWrap: 'wrap',
   gap: theme.spacing(2),
   padding: theme.spacing(3, 0),
   borderTop: `1px solid ${theme.palette.divider}`,
@@ -961,7 +963,11 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
-              <TipAuthorButton name={name} appearance="hero-icon" />
+              <TipAuthorButton
+                name={name}
+                articleIdentifier={identifier}
+                appearance="hero-icon"
+              />
               <ArticleShareMenu
                 article={shareArticle}
                 buttonSx={{
@@ -1212,7 +1218,8 @@ export const ArticlePage = () => {
                 disabled={cannotLike || isLikePending}
                 onClick={handleLike}
               />
-              <TipAuthorButton name={name} />
+              <TipAuthorButton name={name} articleIdentifier={identifier} />
+              <TipSupporters article={identifier} author={name} />
               <ArticleShareMenu article={shareArticle} size="large" />
               {!articleData.groupId && (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>

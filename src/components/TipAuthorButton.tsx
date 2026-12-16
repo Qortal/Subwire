@@ -17,26 +17,25 @@ import {
 } from '@mui/material';
 import { VolunteerActivism } from '@mui/icons-material';
 import { useGlobal, showError, showSuccess } from 'qapp-core';
+import {
+  nameOwner,
+  sendResultError,
+  signatureFromSendResult,
+  startTipRecord,
+  tipHashFn,
+  tipRecordErrorMessage,
+} from '../utils/tipQdn';
 
 const PRESET_AMOUNTS = [1, 5, 10];
 const CUSTOM = 'custom';
 const MAX_DECIMALS = 8;
 
-// One lookup per name, shared by every Tip button on the page.
-const ownerCache = new Map<string, Promise<string>>();
-
-const getNameOwner = (name: string): Promise<string> => {
-  const cached = ownerCache.get(name);
-  if (cached) return cached;
-  const lookup = qortalRequest({ action: 'GET_NAME_DATA', name }).then(
-    (data: { owner?: string } | null) => {
-      if (!data?.owner) throw new Error('This name has no owner');
-      return data.owner;
-    }
-  );
-  ownerCache.set(name, lookup);
-  lookup.catch(() => ownerCache.delete(name));
-  return lookup;
+// Shared with the tip list, which checks the same author's address, so the
+// page looks the author up once.
+const getNameOwner = async (name: string): Promise<string> => {
+  const owner = await nameOwner(name);
+  if (!owner) throw new Error('Please try again.');
+  return owner;
 };
 
 const parseAmount = (value: string): number | null => {
@@ -118,6 +117,11 @@ interface TipAuthorButtonProps {
   /** The author's registered name. */
   name?: string;
   /**
+   * The article being read. When set, a tip also publishes a small record
+   * under the tipper's name so it shows on the article.
+   */
+  articleIdentifier?: string;
+  /**
    * `hero-icon`: round icon on a dark cover image (article header).
    * `hero-button`: labelled button on a dark cover image (profile header).
    * `inline`: labelled button on the page background (end of article).
@@ -127,9 +131,10 @@ interface TipAuthorButtonProps {
 
 export const TipAuthorButton = ({
   name,
+  articleIdentifier,
   appearance = 'inline',
 }: TipAuthorButtonProps) => {
-  const { auth } = useGlobal();
+  const { auth, identifierOperations } = useGlobal();
   const [open, setOpen] = useState(false);
   const [owner, setOwner] = useState<string | null>(null);
   const [isLoadingOwner, setIsLoadingOwner] = useState(false);
@@ -141,6 +146,9 @@ export const TipAuthorButton = ({
 
   const isSignedIn = !!auth?.address;
   const isOwnName = !!name && auth?.name === name;
+  // Tips from the profile page, or without a name to publish under, are
+  // payments only.
+  const canRecord = !!articleIdentifier && !!auth?.name;
 
   // Only the latest lookup may set the owner, so a slow answer for a previous
   // author can't replace the current one.
@@ -198,17 +206,42 @@ export const TipAuthorButton = ({
   const handleSend = async () => {
     if (!name || !owner || amount === null || isSending) return;
     setIsSending(true);
+    const since = Date.now();
     try {
-      await qortalRequest({
+      const result = await qortalRequest({
         action: 'SEND_COIN',
         coin: 'QORT',
         recipient: owner,
         amount,
       });
+      const refused = sendResultError(result);
+      if (refused) throw refused;
       showSuccess(
         `Thank you! You sent ${formatAmount(amount)} QORT to ${name}.`
       );
       setOpen(false);
+      // Paid. Now tie the payment to the article; a failure here never
+      // touches the payment, and the reader can try the record again.
+      if (
+        articleIdentifier &&
+        auth?.name &&
+        auth.address &&
+        identifierOperations
+      ) {
+        startTipRecord(
+          {
+            name: auth.name,
+            article: articleIdentifier,
+            author: name,
+            amount,
+            signature: signatureFromSendResult(result),
+            sender: auth.address,
+            recipient: owner,
+            since,
+          },
+          tipHashFn(identifierOperations)
+        ).catch((error) => showError(tipRecordErrorMessage(error)));
+      }
     } catch (error) {
       if (isTimeout(error)) {
         showError(
@@ -345,8 +378,10 @@ export const TipAuthorButton = ({
               </Typography>
             ) : owner ? (
               <Typography variant="caption" color="text.secondary">
-                Goes to {name}&apos;s wallet ({shortAddress(owner)}). Hub will
-                ask you to confirm, and a small network fee applies.
+                Goes to {name}&apos;s wallet ({shortAddress(owner)}).{' '}
+                {canRecord
+                  ? 'Hub will ask you to confirm the payment (a small network fee applies), then a public note so your tip shows on this article.'
+                  : 'Hub will ask you to confirm, and a small network fee applies.'}
               </Typography>
             ) : null}
           </Box>
