@@ -25,7 +25,7 @@ import { SettingsSection } from './SettingsSection';
 const ITEMS: { icon: ReactNode; text: string }[] = [
   {
     icon: <EditorIcon />,
-    text: 'A visual editor that saves your drafts on its own as you write',
+    text: 'A visual editor that keeps the formatting you paste and saves your drafts as you write',
   },
   {
     icon: <CommentsIcon />,
@@ -40,8 +40,14 @@ const ITEMS: { icon: ReactNode; text: string }[] = [
     icon: <ReadingIcon />,
     text: 'Reading extras: contents, a progress bar, text size and more from the author',
   },
-  { icon: <TipIcon />, text: 'Tip writers in QORT and see their supporters' },
-  { icon: <LikesIcon />, text: 'See who liked an article, with their avatars' },
+  {
+    icon: <TipIcon />,
+    text: 'Tip writers in QORT, add a few words if you like, and see their supporters',
+  },
+  {
+    icon: <LikesIcon />,
+    text: 'See who liked and commented, with their avatars, from any card',
+  },
   {
     icon: <HomeIcon />,
     text: 'Home shows your drafts and what you were reading',
