@@ -74,6 +74,8 @@ const SubwireParagraph = Paragraph.extend({
 // Headings with line breaks come from underlined headings ("Title\n===");
 // they are written back the same way. "#" headings cannot hold a break.
 const SubwireHeading = Heading.extend({
+  // Above HardBreak, so its keys are asked first.
+  priority: 101,
   renderMarkdown: (node: JSONContent, h: MarkdownRendererHelpers) => {
     const level = Number(node.attrs?.level) || 1;
     const content = children(node);
@@ -89,6 +91,7 @@ const SubwireHeading = Heading.extend({
       ...this.parent?.(),
       // No line breaks in headings.
       'Shift-Enter': () => this.editor.isActive('heading'),
+      'Mod-Enter': () => this.editor.isActive('heading'),
     };
   },
 }).configure({ levels: [1, 2, 3, 4, 5, 6] });
