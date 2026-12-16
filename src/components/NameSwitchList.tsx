@@ -68,6 +68,14 @@ const visuallyHidden = {
   width: '1px',
 } as const;
 
+/** The rows that can take focus, in the menu around `search`. */
+const enabledRows = (search: HTMLElement | null) =>
+  Array.from(
+    search
+      ?.closest('[role="menu"]')
+      ?.querySelectorAll<HTMLElement>(ROW_SELECTOR) ?? []
+  ).filter((row) => row.getAttribute('aria-disabled') !== 'true');
+
 interface NameRowProps {
   name: string;
   isCurrent: boolean;
@@ -198,20 +206,34 @@ export function NameSwitchList({
   });
 
   const pick = useCallback((name: string) => onSelectRef.current(name), []);
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
-  const getRows = () =>
-    Array.from(
-      searchRef.current
-        ?.closest('[role="menu"]')
-        ?.querySelectorAll<HTMLElement>(ROW_SELECTOR) ?? []
-    ).filter((row) => row.getAttribute('aria-disabled') !== 'true');
+  const getRows = () => enabledRows(searchRef.current);
 
-  // From the first row, ArrowUp goes back to the search field, and typing a
-  // letter continues the search instead of jumping between rows.
+  // From the first row ArrowUp, and from the last row ArrowDown, go back to
+  // the search field. Typing a letter continues the search instead of
+  // jumping between rows, and Escape clears a search before it closes.
   const handleRowKeyDown = useCallback(
     (event: KeyboardEvent<HTMLLIElement>) => {
       const search = searchRef.current;
       if (!search) return;
+      if (event.key === 'Escape' && queryRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuery('');
+        search.focus();
+        return;
+      }
+      if (event.key === 'ArrowDown') {
+        const rows = enabledRows(search);
+        if (rows[rows.length - 1] === event.currentTarget) {
+          event.preventDefault();
+          event.stopPropagation();
+          search.focus();
+        }
+        return;
+      }
       const isFirstRow =
         search.closest('[role="menu"]')?.querySelector(ROW_SELECTOR) ===
         event.currentTarget;
