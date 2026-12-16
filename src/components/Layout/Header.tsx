@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { styled } from '@mui/material/styles';
 import {
@@ -12,21 +12,20 @@ import {
   Avatar,
   Tooltip,
   CircularProgress,
-  Chip,
   Divider,
+  type PopoverActions,
 } from '@mui/material';
 import {
   Edit as EditIcon,
   Person as PersonIcon,
   KeyboardArrowDown as ArrowDownIcon,
-  Check as CheckIcon,
-  Star as StarIcon,
   Explore as ExploreIcon,
 } from '@mui/icons-material';
 import { useGlobal, showError, showSuccess, useAuth } from 'qapp-core';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import { preferredNamesMapAtom } from '../../state/global/profile';
 import { avatarUrl } from '../../utils/avatarUrl';
+import { NameSwitchList } from '../NameSwitchList';
 import {
   hubSupportsNotificationPermissionAtom,
   notificationPermissionAtom,
@@ -135,23 +134,6 @@ const ProfileButton = styled(Button)(({ theme }) => ({
   gap: theme.spacing(1),
 }));
 
-const PrimaryBadge = styled(Chip)(({ theme }) => ({
-  height: '20px',
-  fontSize: '11px',
-  fontWeight: 600,
-  borderRadius: '10px',
-  backgroundColor:
-    theme.palette.mode === 'dark'
-      ? 'rgba(255, 193, 7, 0.2)'
-      : 'rgba(255, 193, 7, 0.15)',
-  color: theme.palette.mode === 'dark' ? '#ffc107' : '#f57c00',
-  '& .MuiChip-icon': {
-    fontSize: '14px',
-    marginLeft: '4px',
-    color: 'inherit',
-  },
-}));
-
 export const Header = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -159,6 +141,7 @@ export const Header = () => {
   const { switchName } = useAuth();
   const isAccountLoading = useIsAccountLoading();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const menuActionRef = useRef<PopoverActions>(null);
   const [showNameList, setShowNameList] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
@@ -228,6 +211,11 @@ export const Header = () => {
   const handleBackToMenu = () => {
     setShowNameList(false);
   };
+
+  // The name list is wider than the main menu: keep the menu inside the window.
+  const updateMenuPosition = useCallback(() => {
+    menuActionRef.current?.updatePosition();
+  }, []);
 
   const handleNameSwitch = async (name: string) => {
     if (!switchName || name === auth?.name) {
@@ -498,6 +486,7 @@ export const Header = () => {
                 anchorEl={anchorEl}
                 open={Boolean(anchorEl)}
                 onClose={handleMenuClose}
+                action={menuActionRef}
                 PaperProps={{
                   sx: {
                     minWidth: 240,
@@ -513,78 +502,48 @@ export const Header = () => {
                     <Typography variant="body2">Back</Typography>
                   </MenuItem>,
                   <Divider key="divider1" />,
-                  ...(isLoadingNames ? [
-                    <MenuItem key="loading">
-                      <CircularProgress size={20} />
-                    </MenuItem>
-                  ] : names.length === 0 ? [
-                    <MenuItem key="no-names" disabled>
-                      <Typography variant="body2" color="text.secondary">
-                        No names found
-                      </Typography>
-                    </MenuItem>
-                  ] : names.map((name) => {
-                    const isPrimary = name === auth?.primaryName;
-                    const isCurrent = name === auth?.name;
-
-                    return (
-                      <MenuItem
-                        key={name}
-                        onClick={() => handleNameSwitch(name)}
-                        disabled={isSwitching}
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                        }}
-                      >
-                        <Box
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 1,
-                            flex: 1,
-                          }}
-                        >
-                          <Typography
-                            variant="body2"
-                            fontWeight={isCurrent ? 700 : 400}
-                          >
-                            @{name}
-                          </Typography>
-                          {isPrimary && (
-                            <PrimaryBadge
-                              icon={<StarIcon />}
-                              label="Primary"
-                              size="small"
-                            />
-                          )}
-                        </Box>
-                        {isCurrent && (
-                          <CheckIcon
-                            sx={{ fontSize: 18, color: 'primary.main' }}
-                          />
-                        )}
-                      </MenuItem>
-                    );
-                  }))
+                  <NameSwitchList
+                    key="names"
+                    names={names}
+                    currentName={auth?.name ?? undefined}
+                    primaryName={auth?.primaryName ?? undefined}
+                    isLoading={isLoadingNames}
+                    disabled={isSwitching}
+                    onSelect={handleNameSwitch}
+                    onLayoutChange={updateMenuPosition}
+                  />
                 ] : [
                   /* Main menu view */
                   ...(auth?.name ? [
-                    <MenuItem key="current-name" onClick={handleShowNameList}>
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          width: '100%',
-                        }}
+                    <MenuItem
+                      key="current-name"
+                      onClick={handleShowNameList}
+                      sx={{ gap: 1.5 }}
+                    >
+                      <Avatar
+                        src={avatarUrl(auth.name)}
+                        alt=""
+                        sx={{ width: 32, height: 32, fontSize: 15 }}
                       >
-                        <Typography variant="body2" fontWeight={600}>
-                          {auth.name}
+                        {auth.name.charAt(0).toUpperCase()}
+                      </Avatar>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography variant="body2" fontWeight={600} noWrap>
+                          @{auth.name}
                         </Typography>
-                        <ArrowDownIcon sx={{ fontSize: 16 }} />
+                        <Typography
+                          variant="caption"
+                          color="text.secondary"
+                          component="div"
+                        >
+                          {names.length > 1
+                            ? `Switch name (${names.length})`
+                            : 'Switch name'}
+                        </Typography>
                       </Box>
+                      <ArrowDownIcon
+                        sx={{ fontSize: 18, transform: 'rotate(-90deg)' }}
+                      />
                     </MenuItem>,
                     <Divider key="divider2" />
                   ] : []),
