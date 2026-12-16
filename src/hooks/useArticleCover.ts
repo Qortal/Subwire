@@ -18,6 +18,15 @@ const requests = new Map<string, Promise<string | null>>();
 // Wide enough for a blurred card background
 const THUMB_WIDTH = 400;
 
+// The cover comes inside the article, so a big article isn't downloaded
+// just for a background. Most published articles are well under this.
+const MAX_ARTICLE_BYTES = 320 * 1024;
+
+/** True when the reader's browser asks to save data */
+const savesData = () =>
+  !!(navigator as Navigator & { connection?: { saveData?: boolean } })
+    .connection?.saveData;
+
 const remember = (key: string, url: string | null) => {
   covers.delete(key);
   covers.set(key, url);
@@ -105,23 +114,28 @@ const loadCover = (
 /**
  * An article's cover image, fetched once the element is near the viewport.
  * Each article is fetched once, and its cover kept among the latest few.
+ * Articles over MAX_ARTICLE_BYTES, or any when the browser saves data, are
+ * not fetched for their cover.
  *
  * @param name - The article's author
  * @param identifier - The article's identifier
  * @param elementRef - The element whose visibility starts the fetch
+ * @param size - The article's size in bytes, when the search gave it
  * @returns The cover as a data URL, or undefined while unknown or if there is none
  */
 export function useArticleCover(
   name: string,
   identifier: string,
-  elementRef: RefObject<HTMLElement | null>
+  elementRef: RefObject<HTMLElement | null>,
+  size?: number
 ): string | undefined {
   const key = coverKey(name, identifier);
   const [loaded, setLoaded] = useState<{ key: string; url: string | null }>();
   const known = covers.has(key);
+  const skip = (size ?? 0) > MAX_ARTICLE_BYTES || savesData();
 
   useEffect(() => {
-    if (known) return;
+    if (known || skip) return;
     const element = elementRef.current;
     if (!element) return;
     let cancelled = false;
@@ -150,7 +164,7 @@ export function useArticleCover(
       cancelled = true;
       observer.disconnect();
     };
-  }, [key, known, name, identifier, elementRef]);
+  }, [key, known, skip, name, identifier, elementRef]);
 
   if (known) return covers.get(key) ?? undefined;
   return loaded?.key === key ? (loaded.url ?? undefined) : undefined;
