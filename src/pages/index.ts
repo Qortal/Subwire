@@ -25,6 +25,9 @@ export const ProfilePage = lazyPage(
   () => import('./ProfilePage').then((m) => m.ProfilePage),
   { fullPage: true }
 );
+export const SearchPage = lazyPage(() =>
+  import('./SearchPage').then((m) => m.SearchPage)
+);
 
 // The pages people open most after the home page
 prefetchWhenIdle([

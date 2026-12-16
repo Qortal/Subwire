@@ -11,6 +11,7 @@ import {
   EditArticlePage,
   MyPublicationsPage,
   ProfilePage,
+  SearchPage,
 } from '../pages';
 
 interface CustomWindow extends Window {
@@ -39,6 +40,10 @@ export function Routes() {
               {
                 path: 'discover',
                 element: <DiscoverPage />,
+              },
+              {
+                path: 'search',
+                element: <SearchPage />,
               },
               {
                 path: 'edit/:name/:identifier',

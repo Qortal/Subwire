@@ -24,6 +24,7 @@ import {
   Delete as DeleteIcon,
   Lock as LockIcon,
   ChatBubbleOutline,
+  Search as SearchIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -61,12 +62,13 @@ import { formatBytes } from '../utils/videoUtils';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useCommentCount } from '../hooks/useCommentCount';
 import { scrollToComments } from '../utils/scrollToComments';
+import { ArticleShareMenu } from '../components/ArticleShareMenu';
+import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
+import { openSearchDialog } from '../state/global/search';
 
 const CommentsSection = lazy(
   () => import('../components/comments/CommentsSection')
 );
-import { ArticleShareMenu } from '../components/ArticleShareMenu';
-import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
 
 declare const qortalRequest: (params: {
   action: string;
@@ -81,6 +83,8 @@ const MinimalHeader = styled(Box)(({ theme }) => ({
   top: theme.spacing(2),
   left: theme.spacing(2),
   zIndex: 100,
+  display: 'flex',
+  gap: theme.spacing(1),
 }));
 
 const BackButton = styled(IconButton)(({ theme }) => ({
@@ -99,6 +103,12 @@ const BackButton = styled(IconButton)(({ theme }) => ({
   },
   transition: 'all 0.2s ease',
 }));
+
+const searchButton = (
+  <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
+    <SearchIcon />
+  </BackButton>
+);
 
 const LoadingContainer = styled(Box)({
   display: 'flex',
@@ -687,6 +697,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <CircularProgress />
@@ -702,6 +713,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <ErrorContainer>
           <ErrorIcon>🔍</ErrorIcon>
@@ -733,6 +745,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <ErrorContainer>
           <ErrorIcon>⚠️</ErrorIcon>
@@ -764,6 +777,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <Box sx={{ textAlign: 'center' }}>
@@ -783,6 +797,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <CircularProgress size={50} />
@@ -798,6 +813,7 @@ export const ArticlePage = () => {
         <BackButton onClick={handleBack} size="large">
           <ArrowBack />
         </BackButton>
+        {searchButton}
       </MinimalHeader>
 
       {/* Hero section with article header info */}

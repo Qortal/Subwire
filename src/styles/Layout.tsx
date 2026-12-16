@@ -6,6 +6,8 @@ import { useInitializeProfile } from '../hooks/useInitializeProfile';
 import { useInitializeOwnedGroups } from '../hooks/useInitializeOwnedGroups';
 import { useGroupOwnerNames } from '../hooks/useGroupOwnerNames';
 import { useSubscriptionNotificationRegistration } from '../hooks/useSubscriptionNotificationRegistration';
+import { useSearchShortcut } from '../hooks/useSearchShortcut';
+import { SearchDialog } from '../components/search/SearchDialog';
 import { useGlobal } from 'qapp-core';
 import { useEffect, useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
@@ -41,6 +43,9 @@ const Layout = () => {
 
   // When notification permission is granted, register subscription NOTIFICATION_ADD globally
   useSubscriptionNotificationRegistration();
+
+  // "/" and Ctrl/Cmd+K open search on every page
+  useSearchShortcut();
 
   const setNotificationPermission = useSetAtom(notificationPermissionAtom);
   const setHubSupportsNotificationPermission = useSetAtom(
@@ -124,6 +129,7 @@ const Layout = () => {
       {/* Add Header here */}
       <main>
         <Outlet /> {/* This is where page content will be rendered */}
+        <SearchDialog />
       </main>
       {/* Add Footer here */}
     </>

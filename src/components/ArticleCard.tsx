@@ -7,6 +7,7 @@ import {
   LockOpen as LockOpenIcon,
 } from '@mui/icons-material';
 import { useNavigate, useLocation, useMatch } from 'react-router-dom';
+import { useEffect } from 'react';
 import { QortalMetadata, useGlobal } from 'qapp-core';
 import { formatDistanceToNow } from 'date-fns';
 import { useAtomValue } from 'jotai';
@@ -22,6 +23,7 @@ import { ownedGroupsMapAtom } from '../state/global/profile';
 import { ArticleCardMeta } from './ArticleCardMeta';
 import { stripInlineMarkdown } from '../utils/cardMeta';
 import { CommentCount } from './comments/CommentCount';
+import { rememberCoverFromArticle } from '../utils/coverThumbCache';
 
 const StyledCard = styled(Card)(({ theme }) => ({
   display: 'flex',
@@ -202,6 +204,11 @@ export const ArticleCard = ({
     qortalMetadata.name
   );
 
+  // Keep a small cover thumb for search results
+  useEffect(() => {
+    if (data?.coverImage?.src) rememberCoverFromArticle(qortalMetadata, data);
+  }, [qortalMetadata, data]);
+
   // Safety check: if no data, show a minimal card with author info
   if (!data) {
     console.warn(
@@ -213,7 +220,7 @@ export const ArticleCard = ({
         onClick={() =>
           navigate(
             `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
-            { state: { from: location.pathname } }
+            { state: { from: location.pathname + location.search } }
           )
         }
         elevation={0}
@@ -276,7 +283,7 @@ export const ArticleCard = ({
   const handleClick = () => {
     navigate(
       `/publication/${qortalMetadata.name}/${qortalMetadata.identifier}`,
-      { state: { from: location.pathname } }
+      { state: { from: location.pathname + location.search } }
     );
   };
 

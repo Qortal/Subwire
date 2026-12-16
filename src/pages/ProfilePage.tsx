@@ -20,6 +20,7 @@ import {
   Share as ShareIcon,
   Edit as EditIcon,
   People as PeopleIcon,
+  Search as SearchIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -47,6 +48,7 @@ import { EditProfileModal } from '../components/EditProfileModal';
 import { useAtom } from 'jotai';
 import { profileDataAtom, profileNameAtom } from '../state/global/profile';
 import { useTestIdentifiers } from '../constants/qdn';
+import { openSearchDialog } from '../state/global/search';
 
 // Minimal header with just a home button
 const MinimalHeader = styled(Box)(({ theme }) => ({
@@ -54,6 +56,8 @@ const MinimalHeader = styled(Box)(({ theme }) => ({
   top: theme.spacing(2),
   left: theme.spacing(2),
   zIndex: 100,
+  display: 'flex',
+  gap: theme.spacing(1),
   [theme.breakpoints.down('sm')]: {
     top: theme.spacing(1.5),
     left: theme.spacing(1.5),
@@ -696,6 +700,9 @@ export const ProfilePage = () => {
       <MinimalHeader>
         <HomeButton onClick={() => navigate('/')} size="large">
           <HomeIcon />
+        </HomeButton>
+        <HomeButton onClick={openSearchDialog} size="large" aria-label="Search">
+          <SearchIcon />
         </HomeButton>
       </MinimalHeader>
 
