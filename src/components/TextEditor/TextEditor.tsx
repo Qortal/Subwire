@@ -1,5 +1,3 @@
-import React from "react";
-
 import ReactQuill, { Quill } from "react-quill-new";
 import "./TextEditor.css";
 
@@ -32,7 +30,15 @@ const modules = {
     ["clean"], // remove formatting
   ],
 };
-export const TextEditor = ({ inlineContent, setInlineContent }) => {
+interface TextEditorProps {
+  inlineContent: string;
+  setInlineContent: (value: string) => void;
+}
+
+export const TextEditor = ({
+  inlineContent,
+  setInlineContent,
+}: TextEditorProps) => {
   return (
     <ReactQuill
       theme="snow"
