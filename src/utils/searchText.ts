@@ -3,6 +3,8 @@
  * highlight ranges and SubWire link parsing. Pure functions, no React.
  */
 
+import { isOwnAppName } from './appLinks';
+
 export const MAX_QUERY_LENGTH = 100;
 const MAX_TOKENS = 6;
 
@@ -78,7 +80,7 @@ export function matchRanges(
 }
 
 const QORTAL_LINK =
-  /^qortal:\/\/app\/subwire\/(?:article|publication)\/([^/]+)\/([A-Za-z0-9._~-]+)\/?(?:[?#].*)?$/i;
+  /^qortal:\/\/app\/([^/]+)\/(?:article|publication)\/([^/]+)\/([A-Za-z0-9._~-]+)\/?(?:[?#].*)?$/i;
 const PATH_LINK =
   /^\/(?:article|publication)\/([^/]+)\/([A-Za-z0-9._~-]+)\/?(?:[?#].*)?$/;
 
@@ -86,14 +88,21 @@ const PATH_LINK =
  * Recognises a pasted SubWire link:
  * qortal://APP/Subwire/article/<name>/<id>,
  * qortal://app/subwire/publication/<name>/<id>, or /publication/<name>/<id>.
+ * In a copy published under another name to test it, links to that copy
+ * count too.
  */
 export function parseSubwireLink(
   q: string
 ): { name: string; identifier: string } | null {
   const s = (q || '').trim();
-  const m = s.match(QORTAL_LINK) || s.match(PATH_LINK);
+  const app = s.match(QORTAL_LINK);
+  const m = app
+    ? isOwnAppName(app[1])
+      ? app.slice(2)
+      : null
+    : s.match(PATH_LINK)?.slice(1);
   if (!m) return null;
-  let name = m[1];
+  let name = m[0];
   try {
     name = decodeURIComponent(name);
   } catch {
@@ -101,5 +110,5 @@ export function parseSubwireLink(
   }
   name = name.trim();
   if (!name) return null;
-  return { name, identifier: m[2] };
+  return { name, identifier: m[1] };
 }
