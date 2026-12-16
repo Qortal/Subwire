@@ -31,6 +31,7 @@ import {
   tipHashFn,
   tipRecordErrorMessage,
   UNIT_FEE,
+  writerTipSubject,
 } from '../utils/tipQdn';
 import { possessive } from '../utils/possessive';
 import {
@@ -163,8 +164,9 @@ export interface TipDialogProps {
   /** The author's registered name. */
   name: string;
   /**
-   * The article being read. When set, a tip also publishes a small record
-   * under the tipper's name so it shows on the article.
+   * The article being read. A tip also publishes a small record under the
+   * tipper's name so it shows on the article, or without one, so it counts
+   * on the writer's page.
    */
   articleIdentifier?: string;
   /** Offer to publish a comment with the tip (public articles only). */
@@ -218,10 +220,10 @@ export const TipDialog = ({
     inputRef: commentRef,
   });
 
-  // Tips from the profile page, or without a name to publish under, are
-  // payments only.
-  const canRecord = !!articleIdentifier && !!auth?.name;
-  const commentOffered = allowComment && canRecord && !thread?.locked;
+  // Without a name to publish under, a tip is a payment only.
+  const canRecord = !!auth?.name;
+  const commentOffered =
+    allowComment && !!articleIdentifier && canRecord && !thread?.locked;
   // Until the thread is known (open or closed) the box waits, so nothing
   // typed in it can vanish or be left out of the send. If it couldn't be
   // checked, Send checks it again.
@@ -378,18 +380,14 @@ export const TipDialog = ({
       keptComments.delete(keptKey(name, articleIdentifier));
       showSuccess(`Thank you! You sent ${formatQort(amount)} QORT to ${name}.`);
       onClose(true);
-      // Paid. Now tie the payment to the article; a failure here never
-      // touches the payment, and the reader can try again.
-      if (
-        articleIdentifier &&
-        auth?.name &&
-        auth.address &&
-        identifierOperations
-      ) {
+      // Paid. Now tie the payment to the article, or to the writer's page;
+      // a failure here never touches the payment, and the reader can try
+      // again.
+      if (auth?.name && auth.address && identifierOperations) {
         startTipRecord(
           {
             name: auth.name,
-            article: articleIdentifier,
+            article: articleIdentifier ?? writerTipSubject(name),
             author: name,
             amount,
             signature: signatureFromSendResult(result),
@@ -400,7 +398,14 @@ export const TipDialog = ({
             hasSubjectRecord,
           },
           tipHashFn(identifierOperations)
-        ).catch((error) => showError(tipRecordErrorMessage(error)));
+        ).catch((error) =>
+          showError(
+            tipRecordErrorMessage(
+              error,
+              articleIdentifier ? 'article' : 'writer'
+            )
+          )
+        );
       }
     } catch (error) {
       if (isTimeout(error)) {
@@ -428,7 +433,9 @@ export const TipDialog = ({
     ? 'Hub will ask you to confirm, and a small network fee applies.'
     : words
       ? 'Hub will ask you to confirm the payment (a small network fee applies), then to publish your tip and comment on this article.'
-      : 'Hub will ask you to confirm the payment (a small network fee applies), then a public note so your tip shows on this article.';
+      : articleIdentifier
+        ? 'Hub will ask you to confirm the payment (a small network fee applies), then a public note so your tip shows on this article.'
+        : 'Hub will ask you to confirm the payment (a small network fee applies), then a public note so your tip counts on their page.';
 
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="xs" fullWidth>
