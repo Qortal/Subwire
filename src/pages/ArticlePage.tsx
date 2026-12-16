@@ -51,6 +51,7 @@ import { useArticleLikes } from '../hooks/useArticleLikes';
 import { LikeButton } from '../components/LikeButton';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
@@ -433,14 +434,17 @@ export const ArticlePage = () => {
     identifier: identifier || '',
   });
 
-  // Use the like hooks
+  // Use the like hooks (whether this account liked it is known once the
+  // account's name is known)
+  const isAccountLoading = useIsAccountLoading();
   const {
     hasLiked,
     likeCount,
-    isLoading: isLikeLoading,
+    isLoading: isLikeCheckLoading,
     isPending: isLikePending,
     toggleLike,
   } = useArticleLikes(identifier || '', !!identifier);
+  const isLikeLoading = isLikeCheckLoading || isAccountLoading;
 
   const articleData = resource?.data as ArticleData | undefined;
   const qortalMetadata = resource?.qortalMetadata;
@@ -535,7 +539,7 @@ export const ArticlePage = () => {
     useAudioMetadata(audioFiles, articleData?.groupId);
 
   // Check if current user is the author
-  const isAuthor = auth?.name === name;
+  const isAuthor = !isAccountLoading && auth?.name === name;
 
   // Disable like button if user is not logged in or is the article author (can't like your own article)
   const cannotLike = !auth?.name || auth?.name === name;

@@ -42,6 +42,7 @@ import { copyToClipboard } from '../utils/clipboard';
 import { useFetchProfile } from '../hooks/useFetchProfile';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useGroupDetails } from '../hooks/useGroupDetails';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { EditProfileModal } from '../components/EditProfileModal';
 import { useAtom } from 'jotai';
 import { profileDataAtom, profileNameAtom } from '../state/global/profile';
@@ -215,8 +216,9 @@ export const ProfilePage = () => {
   const [readyListName, setReadyListName] = useState<string | null>(null);
   const isReadyToShowList = readyListName === (name || '');
 
-  // Check if this is the logged-in user's profile
-  const isOwnProfile = auth?.name === name;
+  // Check if this is the logged-in user's profile (once the account is known)
+  const isAccountLoading = useIsAccountLoading();
+  const isOwnProfile = !isAccountLoading && auth?.name === name;
 
   // Get global profile data for own profile
   const [globalProfileData] = useAtom(profileDataAtom);
@@ -242,13 +244,14 @@ export const ProfilePage = () => {
   const {
     status,
     isOwner,
-    loading: subscriptionLoading,
+    loading: subscriptionCheckLoading,
   } = useCheckSubscriptionStatus({
     address: auth?.address ?? null,
     name: auth?.name ?? null,
     groupId: profile?.groupId ?? null,
     enabled: !isOwnProfile && !!auth?.address && !!profile?.groupId,
   });
+  const subscriptionLoading = subscriptionCheckLoading || isAccountLoading;
 
   // Get avatar URL
   const avatarUrl = name ? getAvatarUrl(name) : undefined;

@@ -13,6 +13,7 @@ import { useAtomValue } from 'jotai';
 import { LazyImage } from './LazyImage';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { useCardMediaSize } from '../hooks/useCardMediaSize';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { LoaderItem } from './LoaderState';
 import { formatBytes } from '../utils/videoUtils';
 import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
@@ -134,6 +135,7 @@ export const ArticleCard = ({
   // On the author's own page every card has the same author, so skip it.
   const isAuthorPage =
     useMatch('/author/:name')?.params.name === qortalMetadata.name;
+  const isAccountLoading = useIsAccountLoading();
 
   // ALL hooks must be called before any early returns (React Rules of Hooks)
   // Decrypt encrypted content inside the component (like example-app does)
@@ -149,7 +151,7 @@ export const ArticleCard = ({
     ? ownedGroupsMap && data?.groupId
       ? ownedGroupsMap.has(data.groupId)
       : false
-    : auth?.name && qortalMetadata?.name
+    : !isAccountLoading && auth?.name && qortalMetadata?.name
       ? auth.name === qortalMetadata.name
       : false;
 

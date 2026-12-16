@@ -40,6 +40,7 @@ import {
   userNamesAtom,
   isLoadingUserNamesAtom,
 } from '../../state/global/userNames';
+import { useIsAccountLoading } from '../../hooks/useAccountStatus';
 
 import logoImg from '../../assets/subwirelogo.svg';
 
@@ -155,6 +156,7 @@ export const Header = () => {
   const location = useLocation();
   const { auth } = useGlobal();
   const { switchName } = useAuth();
+  const isAccountLoading = useIsAccountLoading();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const [showNameList, setShowNameList] = useState(false);
   const [isAuthenticating, setIsAuthenticating] = useState(false);
@@ -382,19 +384,25 @@ export const Header = () => {
               )}
               <SignInButton
                 onClick={handleAuthenticate}
-                disabled={isAuthenticating || auth?.isLoadingUser}
+                disabled={isAuthenticating || isAccountLoading}
                 startIcon={
-                  isAuthenticating || auth?.isLoadingUser ? (
+                  isAuthenticating || isAccountLoading ? (
                     <CircularProgress size={16} color="inherit" />
                   ) : undefined
                 }
               >
-                {isAuthenticating || auth?.isLoadingUser
+                {isAuthenticating || isAccountLoading
                   ? 'Authenticating...'
                   : 'Authenticate'}
               </SignInButton>
               <Tooltip
-                title={!auth?.name ? 'You need a Qortal name to publish' : ''}
+                title={
+                  isAccountLoading
+                    ? 'Loading your account…'
+                    : !auth?.name
+                      ? 'You need a Qortal name to publish'
+                      : ''
+                }
                 arrow
               >
                 <span>
@@ -435,7 +443,13 @@ export const Header = () => {
                 </Button>
               )}
               <Tooltip
-                title={!auth?.name ? 'You need a Qortal name to publish' : ''}
+                title={
+                  isAccountLoading
+                    ? 'Loading your account…'
+                    : !auth?.name
+                      ? 'You need a Qortal name to publish'
+                      : ''
+                }
                 arrow
               >
                 <span>
@@ -443,7 +457,7 @@ export const Header = () => {
                     variant="contained"
                     startIcon={<EditIcon />}
                     onClick={handleWriteClick}
-                    disabled={!auth?.name}
+                    disabled={!auth?.name || isAccountLoading}
                   >
                     <Box sx={{ display: { xs: 'none', sm: 'block' } }}>
                       Write
@@ -451,11 +465,21 @@ export const Header = () => {
                   </WriteButton>
                 </span>
               </Tooltip>
-              <ProfileButton onClick={handleMenuOpen}>
+              <ProfileButton
+                onClick={handleMenuOpen}
+                disabled={isAccountLoading}
+              >
+                {isAccountLoading && (
+                  <CircularProgress
+                    size={24}
+                    aria-label="Loading your account"
+                  />
+                )}
                 <Avatar
                   src={auth?.name ? avatarUrl(auth.name) : undefined}
                   alt={auth?.name ? `${auth.name} avatar` : undefined}
                   sx={{ width: { xs: 28, sm: 32 }, height: { xs: 28, sm: 32 } }}
+                  style={isAccountLoading ? { display: 'none' } : undefined}
                 >
                   {auth?.name ? auth.name[0].toUpperCase() : <PersonIcon />}
                 </Avatar>

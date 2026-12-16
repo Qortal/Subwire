@@ -15,6 +15,7 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useGlobal } from 'qapp-core';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -158,6 +159,7 @@ const features = [
 export const HomePage = () => {
   const navigate = useNavigate();
   const { auth } = useGlobal();
+  const isAccountLoading = useIsAccountLoading();
 
   return (
     <>
@@ -180,7 +182,13 @@ export const HomePage = () => {
             }}
           >
             <Tooltip
-              title={!auth?.name ? 'You need a Qortal name to publish' : ''}
+              title={
+                isAccountLoading
+                  ? 'Loading your account…'
+                  : !auth?.name
+                    ? 'You need a Qortal name to publish'
+                    : ''
+              }
               arrow
             >
               <span>
@@ -190,7 +198,7 @@ export const HomePage = () => {
                   size="large"
                   endIcon={<ArrowForward />}
                   onClick={() => navigate('/write')}
-                  disabled={!auth?.name}
+                  disabled={!auth?.name || isAccountLoading}
                 >
                   Start Writing
                 </CTAButton>

@@ -22,8 +22,10 @@ export function useGroupOwnerNames() {
   const setMySubscriptionGroups = useSetAtom(mySubscriptionGroupsAtom);
   const setOwnedGroupsMap = useSetAtom(ownedGroupsMapAtom);
 
-  // Track previous values to prevent infinite re-renders
-  const prevAuthAddressRef = useRef<string>('');
+  // Track previous values to prevent infinite re-renders. Starts as null so
+  // the first run, before any account is known, already fills the atoms (empty)
+  // and public lists don't wait for the account.
+  const prevAuthAddressRef = useRef<string | null>(null);
 
   useEffect(() => {
     const currentAuthAddress = auth?.address || '';
