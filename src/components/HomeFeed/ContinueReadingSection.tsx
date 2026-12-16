@@ -30,7 +30,7 @@ import { classify, type PubKind } from '../../utils/searchIndex';
 import { useNearViewport } from '../../hooks/useNearViewport';
 import { useIndexPrefixes } from '../../hooks/useIndexPrefixes';
 import { HomeSection } from './HomeSection';
-import { CoverBackdrop } from './CoverCard';
+import { coverControlSx } from './coverWindowSx';
 import { cardRowSx } from './cardGrid';
 import { MetaText, PublicationCard } from './PublicationCard';
 import { kindLabel } from './cardData';
@@ -105,7 +105,7 @@ const ReadingCard = ({ entry, kind, onOpen, onRemove }: ReadingCardProps) => {
   return (
     <PublicationCard
       cardRef={cardRef}
-      backdrop={cover ? <CoverBackdrop src={cover} /> : null}
+      coverSrc={cover}
       meta={
         <MetaText>
           {kind ? `${kindLabel(kind)} · opened ${opened}` : `Opened ${opened}`}
@@ -121,7 +121,7 @@ const ReadingCard = ({ entry, kind, onOpen, onRemove }: ReadingCardProps) => {
             size="small"
             aria-label={`Remove "${title}" from Continue reading`}
             onClick={(event) => onRemove(entry, event.detail === 0)}
-            sx={cardCornerRevealSx}
+            sx={{ ...cardCornerRevealSx, ...coverControlSx }}
           >
             <CloseIcon fontSize="small" />
           </IconButton>

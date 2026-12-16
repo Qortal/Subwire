@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { RefObject, useEffect, useState } from 'react';
+import { useArticleCover } from '../../hooks/useArticleCover';
 import { QortalMetadata } from 'qapp-core';
 import { useCardLikeCount } from '../../hooks/useCardLikeCount';
 import { useCommentCount } from '../../hooks/useCommentCount';
@@ -6,6 +7,7 @@ import {
   coverThumbKey,
   getCoverThumb,
   loadCoverThumb,
+  rememberCoverFromArticle,
 } from '../../utils/coverThumbCache';
 import type { PubKind } from '../../utils/searchIndex';
 
@@ -72,4 +74,23 @@ export function useCardCounts(
     commented,
     hasCounts: likeCount > 0 || shownComments > 0,
   };
+}
+
+/**
+ * A publication's cover for its card: the kept 96px thumb at once, blurred,
+ * then the cover from the article itself (at most 400px wide) once the card
+ * nears the screen. Fetching the article leaves a thumb for later visits,
+ * cards and search.
+ */
+export function usePublicationCover(
+  item: QortalMetadata,
+  cardRef: RefObject<HTMLDivElement | null>
+): { src: string | null; soft: boolean } {
+  const thumb = useKeptThumb(item);
+  const cover = useArticleCover(item.name, item.identifier, cardRef, item.size);
+  useEffect(() => {
+    if (cover) rememberCoverFromArticle(item, { coverImage: { src: cover } });
+  }, [cover, item]);
+  if (cover) return { src: cover, soft: false };
+  return { src: thumb ?? null, soft: !!thumb };
 }

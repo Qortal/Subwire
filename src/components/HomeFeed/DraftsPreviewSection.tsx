@@ -2,8 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
   Button,
-  CardActionArea,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -11,7 +9,6 @@ import {
   DialogTitle,
   IconButton,
   Tooltip,
-  Typography,
 } from '@mui/material';
 import {
   DeleteOutline as DeleteIcon,
@@ -27,9 +24,9 @@ import {
   loadDrafts,
 } from '../../utils/draftStorage';
 import { HomeSection } from './HomeSection';
-import { CoverBackdrop, HomeCard } from './CoverCard';
+import { coverControlSx, coverTagSx } from './coverWindowSx';
+import { MetaText, PublicationCard } from './PublicationCard';
 import {
-  cardActionSx,
   cardCornerActionSx,
   focusFirstCardIfLost,
   sectionToolSx,
@@ -67,67 +64,44 @@ const DraftCard = ({ draft, onOpen, onDelete }: DraftCardProps) => {
   const cover = useMemo(() => draftCoverUrl(draft), [draft]);
 
   return (
-    <HomeCard elevation={0}>
-      {cover && <CoverBackdrop src={cover} />}
-      <CardActionArea
-        onClick={() => onOpen(draft)}
-        sx={{ ...cardActionSx, p: 2.5, pr: 5 }}
-      >
-        <Box sx={{ display: 'flex', gap: 1, mb: 1, flexWrap: 'wrap' }}>
-          <Chip
-            label={draft.type === 'episode' ? 'Episode' : 'Essay'}
-            size="small"
-            variant="outlined"
-          />
+    <PublicationCard
+      coverSrc={cover}
+      coverTags={
+        <>
+          <Box component="span" sx={coverTagSx}>
+            {draft.type === 'episode' ? 'Episode' : 'Essay'}
+          </Box>
           {draft.isEdit && (
-            <Chip
-              label="Edit"
-              size="small"
-              color="warning"
-              variant="outlined"
-            />
+            <Box
+              component="span"
+              sx={{ ...coverTagSx, bgcolor: 'rgba(237, 108, 2, 0.85)' }}
+            >
+              Edit
+            </Box>
           )}
-        </Box>
-        <Typography
-          variant="subtitle1"
-          fontWeight={700}
-          sx={{
-            lineHeight: 1.35,
-            mb: 0.5,
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-            wordBreak: 'break-word',
-          }}
-        >
-          {draftTitle(draft)}
-        </Typography>
-        {draft.subtitle && (
-          <Typography
-            variant="body2"
-            color="text.secondary"
-            noWrap
-            sx={{ mb: 1 }}
-          >
-            {draft.subtitle}
-          </Typography>
-        )}
-        <Typography variant="caption" color="text.secondary">
+        </>
+      }
+      meta={
+        <MetaText>
           Last saved {formatDistanceToNow(draft.updatedAt, { addSuffix: true })}
-        </Typography>
-      </CardActionArea>
-      <Tooltip title="Delete draft" arrow>
-        <IconButton
-          size="small"
-          aria-label={`Delete draft "${draftTitle(draft)}"`}
-          onClick={() => onDelete(draft)}
-          sx={cardCornerActionSx}
-        >
-          <DeleteIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
-    </HomeCard>
+        </MetaText>
+      }
+      title={draftTitle(draft)}
+      subtitle={draft.subtitle || undefined}
+      onOpen={() => onOpen(draft)}
+      corner={
+        <Tooltip title="Delete draft" arrow>
+          <IconButton
+            size="small"
+            aria-label={`Delete draft "${draftTitle(draft)}"`}
+            onClick={() => onDelete(draft)}
+            sx={{ ...cardCornerActionSx, ...coverControlSx }}
+          >
+            <DeleteIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      }
+    />
   );
 };
 
