@@ -7,6 +7,8 @@ interface HomeSectionProps {
   subtitle?: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Shown before the main action, for example a Clear button */
+  secondaryAction?: ReactNode;
   children: ReactNode;
 }
 
@@ -15,6 +17,7 @@ export const HomeSection = ({
   subtitle,
   actionLabel,
   onAction,
+  secondaryAction,
   children,
 }: HomeSectionProps) => (
   <Box component="section" sx={{ mb: { xs: 5, sm: 6 } }}>
@@ -33,7 +36,20 @@ export const HomeSection = ({
           variant="h5"
           component="h2"
           fontWeight={700}
-          sx={{ fontSize: { xs: '1.25rem', sm: '1.5rem' } }}
+          // Focus lands here when a section above or below it goes away
+          tabIndex={-1}
+          sx={{
+            fontSize: { xs: '1.25rem', sm: '1.5rem' },
+            // Clears the sticky header when focus scrolls the heading in
+            scrollMarginTop: 88,
+            '&:focus': { outline: 'none' },
+            '&:focus-visible': {
+              outline: '2px solid',
+              outlineColor: 'primary.main',
+              outlineOffset: 2,
+              borderRadius: 1,
+            },
+          }}
         >
           {title}
         </Typography>
@@ -43,21 +59,35 @@ export const HomeSection = ({
           </Typography>
         )}
       </Box>
-      {actionLabel && onAction && (
-        <Button
-          size="small"
-          endIcon={<ArrowForward fontSize="small" />}
-          onClick={onAction}
+      {(secondaryAction || (actionLabel && onAction)) && (
+        <Box
           sx={{
-            textTransform: 'none',
-            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
             flexShrink: 0,
-            px: 1,
-            mx: -1,
+            // The last button's text lines up with the cards' right edge
+            mr: { sm: -1 },
           }}
         >
-          {actionLabel}
-        </Button>
+          {secondaryAction}
+          {actionLabel && onAction && (
+            <Button
+              size="small"
+              endIcon={<ArrowForward fontSize="small" />}
+              onClick={onAction}
+              sx={{
+                textTransform: 'none',
+                fontWeight: 600,
+                flexShrink: 0,
+                px: 1,
+                ml: -1,
+              }}
+            >
+              {actionLabel}
+            </Button>
+          )}
+        </Box>
       )}
     </Box>
     {children}
