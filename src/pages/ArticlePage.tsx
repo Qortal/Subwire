@@ -55,6 +55,7 @@ import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 
 declare const qortalRequest: (params: {
   action: string;
@@ -644,9 +645,7 @@ export const ArticlePage = () => {
   };
 
   // Get avatar URL
-  const avatarUrl = name
-    ? `/arbitrary/THUMBNAIL/${name}/qortal_avatar?apiVersion=2`
-    : undefined;
+  const avatarUrl = name ? getAvatarUrl(name) : undefined;
 
   // Get cover image URL from data
   const coverImageUrl =
