@@ -1,5 +1,9 @@
 import { RefObject, useEffect, useState } from 'react';
 
+// Space kept above a heading scrolled to, so it clears the fixed back and
+// search buttons (16 px from the top, 48 px high, then a 16 px gap).
+const HEADING_SCROLL_MARGIN = '80px';
+
 export interface ArticleHeading {
   id: string;
   text: string;
@@ -43,7 +47,7 @@ function scanHeadings(root: HTMLElement): ArticleHeading[] {
     for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
     used.add(id);
     element.id = id;
-    element.style.scrollMarginTop = '24px';
+    element.style.scrollMarginTop = HEADING_SCROLL_MARGIN;
     return {
       id,
       text,

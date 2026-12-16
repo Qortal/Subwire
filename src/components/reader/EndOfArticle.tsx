@@ -72,7 +72,7 @@ export const EndOfArticle = ({
           }}
         >
           <Avatar
-            src={`/arbitrary/THUMBNAIL/${name}/qortal_avatar?apiVersion=2`}
+            src={`/arbitrary/THUMBNAIL/${encodeURIComponent(name)}/qortal_avatar?async=true`}
             alt={name}
             onClick={openProfile}
             sx={{ width: 64, height: 64, cursor: 'pointer' }}
