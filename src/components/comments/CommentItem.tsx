@@ -16,6 +16,8 @@ import {
   buildBody,
   COMMENTS_APP,
   lowerName,
+  readBodyTip,
+  tipsAgree,
   type Tqc1Body,
   type Tqc1Node,
 } from '../../utils/tqc1';
@@ -28,8 +30,11 @@ import {
 import { bodyKey } from '../../hooks/useCommentThread';
 import { copyToClipboard } from '../../utils/clipboard';
 import { useTestIdentifiers } from '../../constants/qdn';
+import { formatQort } from '../../utils/tipQdn';
 import { CommentText } from './CommentText';
 import { CommentComposer } from './CommentComposer';
+import { TipBadge, type TipBadgeState } from './TipBadge';
+import type { CommentTips } from '../../hooks/useCommentTips';
 
 const MAX_DEPTH = 3;
 const COLLAPSE_OVER = 3;
@@ -41,8 +46,10 @@ export interface CommentContext {
   publisher: string;
   articleIdentifier: string;
   myName: string;
-  bodies: Map<string, Tqc1Body>;
+  bodies: Map<string, Tqc1Body | null>;
   pendingStates: Map<string, PendingState>;
+  /** The comments' tips, checked on chain. */
+  tips: CommentTips;
   locked: boolean;
   /** Comments the author pinned. */
   pinned: Set<string>;
@@ -53,6 +60,8 @@ export interface CommentContext {
   expanded: Set<string>;
   expand: (C: string) => void;
   glowC: string | null;
+  /** The comment last asked for ("View comment", a link): shown even if hidden. */
+  reveal: { C: string; seq: number } | null;
   reply: (node: Tqc1Node, text: string) => Promise<boolean>;
   edit: (node: Tqc1Node, text: string) => Promise<boolean>;
   askDelete: (node: Tqc1Node) => void;
@@ -72,11 +81,35 @@ const actionSx = {
   color: 'text.secondary',
 } as const;
 
+/** How a comment's tip shows: null when it has none that counts. */
+function tipShown(
+  node: Tqc1Node,
+  ctx: CommentContext,
+  isMine: boolean,
+  pending: PendingState | undefined,
+  body: Tqc1Body | null
+): { amount: number; state: TipBadgeState } | null {
+  if (!node.tip || node.deleted) return null;
+  // Your own, just sent: you paid it, so it shows at once.
+  if (isMine && pending) {
+    const own = readBodyTip(body);
+    if (own && tipsAgree(node.tip, own)) {
+      return { amount: own.amount, state: 'own' };
+    }
+  }
+  const tip = ctx.tips.tips.get(node.identifier);
+  if (tip) return { amount: tip.amount, state: tip.state };
+  // Checked and not counted: a plain comment.
+  if (ctx.tips.checked.has(node.identifier)) return null;
+  return { amount: Number(node.tip.amountText), state: 'checking' };
+}
+
 /** The text to show: the body when it is here, else the description's. */
-function textOf(node: Tqc1Node, bodies: Map<string, Tqc1Body>) {
+function textOf(node: Tqc1Node, bodies: Map<string, Tqc1Body | null>) {
   const body = bodies.get(bodyKey(node));
   if (body) return { text: body.text, whole: true, body };
-  if (node.needsBody) {
+  // A tip alone needs the body only to check it: the text is whole.
+  if (node.needsBody && (node.textCut || node.hasMedia)) {
     return { text: `${node.text ?? ''}…`, whole: false, body: null };
   }
   return { text: node.text ?? '', whole: true, body: null };
@@ -104,6 +137,14 @@ export function CommentItem({
   const [editDraft, setEditDraft] = useState<string | null>(null);
   const [replyDraft, setReplyDraft] = useState('');
   const [showHidden, setShowHidden] = useState(false);
+  const revealSeq =
+    ctx.reveal && ctx.reveal.C === node.C ? ctx.reveal.seq : null;
+
+  // Asked for by name: the reader wants the words, not the fold.
+  useEffect(() => {
+    if (revealSeq !== null) setShowHidden(true);
+  }, [revealSeq]);
+
   // The body an edit starts from, to size the box by the body it publishes.
   const [editBody, setEditBody] = useState<Tqc1Body | null>(null);
 
@@ -133,6 +174,9 @@ export function CommentItem({
       ? node.app.trim()
       : null;
   const created = node.created || Date.now();
+  const tip = tipShown(node, ctx, isMine, pending, body);
+  // The accent tint of a tip that counts (or your own, just sent).
+  const tinted = !!tip && tip.state !== 'checking';
   const known = editBody ?? body;
   // What the edit publishes: its body keeps everything but the text.
   const measureEdit = (next: string) =>
@@ -178,7 +222,8 @@ export function CommentItem({
   } else if (node.hiddenByOwner && !showHidden) {
     content = (
       <Typography variant="body2" color="text.secondary" sx={{ py: 0.5 }}>
-        Hidden by {ctx.publisher}.{' '}
+        Hidden by {ctx.publisher}
+        {tinted && tip ? ` · ${formatQort(tip.amount)} QORT tip` : ''}.{' '}
         <Link
           component="button"
           type="button"
@@ -252,6 +297,7 @@ export function CommentItem({
                 {node.updated ? ' · edited' : ''}
               </Typography>
             </Tooltip>
+            {tip && <TipBadge amount={tip.amount} state={tip.state} />}
             {ctx.pinned.has(node.C) && (
               <Chip
                 label="Pinned"
@@ -402,13 +448,29 @@ export function CommentItem({
           px: 1,
           mx: -1,
           borderRadius: 2,
+          ...(tinted && !(node.hiddenByOwner && !showHidden)
+            ? { bgcolor: alpha(theme.palette.primary.main, 0.12), my: 0.5 }
+            : {}),
+          '&:focus': { outline: 'none' },
+          '&:focus-visible': {
+            outline: '2px solid',
+            outlineColor: 'primary.main',
+          },
           opacity: pending === 'sending' ? 0.6 : 1,
           transition: 'opacity 0.2s ease',
+          // A tipped comment rests tinted: it glows from further up.
           '@keyframes commentGlow': {
             from: {
-              backgroundColor: alpha(theme.palette.primary.main, 0.2),
+              backgroundColor: alpha(
+                theme.palette.primary.main,
+                tinted ? 0.32 : 0.2
+              ),
             },
-            to: { backgroundColor: 'transparent' },
+            to: {
+              backgroundColor: tinted
+                ? alpha(theme.palette.primary.main, 0.12)
+                : 'transparent',
+            },
           },
           ...(ctx.glowC === node.C && !pinnedCopy
             ? {

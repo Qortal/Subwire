@@ -58,8 +58,11 @@ export interface CommentThread {
   status: ThreadStatus;
   S: string | null;
   tree: Tqc1Tree | null;
-  /** Full bodies by bodyKey, for comments whose description is cut. */
-  bodies: Map<string, Tqc1Body>;
+  /**
+   * Full bodies by bodyKey, for comments whose description is cut or that
+   * carry a tip. null: fetched, but not a tqc1 body.
+   */
+  bodies: Map<string, Tqc1Body | null>;
   pendingStates: Map<string, PendingState>;
   refresh: (fresh?: boolean) => Promise<void>;
   post: (text: string, replyTo: Tqc1Node | null) => Promise<boolean>;
@@ -85,7 +88,7 @@ export function useCommentThread({
   const [S, setS] = useState<string | null>(null);
   const [status, setStatus] = useState<ThreadStatus>('idle');
   const [tree, setTree] = useState<Tqc1Tree | null>(null);
-  const [bodies, setBodies] = useState<Map<string, Tqc1Body>>(new Map());
+  const [bodies, setBodies] = useState<Map<string, Tqc1Body | null>>(new Map());
   const [pending, setPending] = useState<Map<string, PendingState>>(new Map());
   const treeRef = useRef<Tqc1Tree | null>(null);
   const rowsRef = useRef<Tqc1Row[]>([]);
@@ -132,10 +135,10 @@ export function useCommentThread({
           setTree(withOwner);
         }
         if (found.size) {
-          const byNode = new Map<string, Tqc1Body>();
+          const byNode = new Map<string, Tqc1Body | null>();
           for (const node of flattenNodes(built.comments)) {
-            const body = found.get(`${node.name}|${node.identifier}`);
-            if (body) byNode.set(bodyKey(node), body);
+            const key = `${node.name}|${node.identifier}`;
+            if (found.has(key)) byNode.set(bodyKey(node), found.get(key)!);
           }
           setBodies((prev) => new Map([...prev, ...byNode]));
         }

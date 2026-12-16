@@ -12,6 +12,7 @@ import {
   buildDescription,
   buildOwnerRecord,
   buildSubjectRecord,
+  bodyTipField,
   commentIdentifier,
   COMMENTS_APP,
   DELETED_DATA64,
@@ -23,10 +24,14 @@ import {
   parseCommentIdentifier,
   parseDescription,
   parseOwnerBody,
+  readBodyTip,
   threadKey,
+  tipAmountText,
   threadSearch,
   TQC1_PREFIX,
   TQC1_SERVICE,
+  type BodyTip,
+  type DescriptionTip,
   type OwnerSettings,
   type Tqc1Body,
   type Tqc1Node,
@@ -62,6 +67,8 @@ const threadCache = new Map<
 const threadInflight = new Map<string, Promise<Tqc1Row[]>>();
 let pendingRows: Map<string, PendingEntry[]> | null = null;
 const bodyCache = new Map<string, unknown>();
+/** Body fetches still running, so two readers of one body share a request. */
+const bodyInflight = new Map<string, Promise<unknown>>();
 const listeners = new Set<(S: string) => void>();
 
 /** Called with a thread key whenever that thread changes here. */
@@ -134,18 +141,22 @@ function pendingStore(): Map<string, PendingEntry[]> {
       if (!Array.isArray(list)) continue;
       const entries = list
         .filter(
-          (e): e is { row: Tqc1Row; expires: number } =>
+          (e): e is { row: Tqc1Row; expires: number; body?: unknown } =>
             !!e &&
             typeof e.expires === 'number' &&
             e.expires > now &&
             typeof e.row?.name === 'string' &&
             typeof e.row?.identifier === 'string'
         )
-        .map((e) => ({
-          row: e.row,
-          expires: e.expires,
-          state: 'syncing' as const,
-        }));
+        .map((e) => {
+          // Its body as published here: Core may not serve it yet.
+          if (parseBody(e.body)) bodyCache.set(versionKey(e.row), e.body);
+          return {
+            row: e.row,
+            expires: e.expires,
+            state: 'syncing' as const,
+          };
+        });
       if (entries.length) pendingRows.set(S, entries);
     }
   } catch {
@@ -156,10 +167,18 @@ function pendingStore(): Map<string, PendingEntry[]> {
 
 function savePending() {
   try {
-    const out: Record<string, { row: Tqc1Row; expires: number }[]> = {};
+    const out: Record<
+      string,
+      { row: Tqc1Row; expires: number; body?: unknown }[]
+    > = {};
     for (const [S, list] of pendingStore()) {
       if (list.length) {
-        out[S] = list.map(({ row, expires }) => ({ row, expires }));
+        out[S] = list.map(({ row, expires }) => {
+          // The body too, so a reload shows the whole text (and your tip)
+          // without asking Core for a body it may not have yet.
+          const body = bodyCache.get(versionKey(row));
+          return body ? { row, expires, body } : { row, expires };
+        });
       }
     }
     if (Object.keys(out).length) {
@@ -418,9 +437,18 @@ async function cachedRaw(row: {
 }): Promise<unknown> {
   const key = versionKey(row);
   if (bodyCache.has(key)) return bodyCache.get(key);
-  const raw = await fetchRaw(row.name, row.identifier);
-  if (raw) bodyCache.set(key, raw);
-  return raw;
+  const running = bodyInflight.get(key);
+  if (running) return running;
+  const request = fetchRaw(row.name, row.identifier)
+    .then((raw) => {
+      if (raw) bodyCache.set(key, raw);
+      return raw;
+    })
+    .finally(() => {
+      if (bodyInflight.get(key) === request) bodyInflight.delete(key);
+    });
+  bodyInflight.set(key, request);
+  return request;
 }
 
 /** A comment's body as published, from the cache when it is there. */
@@ -431,6 +459,20 @@ export async function readCommentBody(row: {
   created?: number;
 }): Promise<Tqc1Body | null> {
   return parseBody(await cachedRaw(row));
+}
+
+/**
+ * A comment's body, telling apart one that isn't a tqc1 body (null) from one
+ * that couldn't be fetched, at least not yet (undefined).
+ */
+export async function readCommentBodyIfThere(row: {
+  name: string;
+  identifier: string;
+  updated?: number | null;
+  created?: number;
+}): Promise<Tqc1Body | null | undefined> {
+  const raw = await cachedRaw(row);
+  return raw == null ? undefined : parseBody(raw);
 }
 
 /** The body's fields that aren't the standard's: an edit keeps them. */
@@ -455,19 +497,25 @@ export async function fetchOwnerBody(
   return parseOwnerBody(await cachedRaw(row));
 }
 
-/** Bodies of the nodes whose description says the text goes on, a few at a time. */
+/**
+ * Bodies of the nodes whose description says the text goes on, a few at a
+ * time. null: fetched, but not a tqc1 body (it never will be). Left out:
+ * not here yet.
+ */
 export async function fetchMissingBodies(
   nodes: Tqc1Node[]
-): Promise<Map<string, Tqc1Body>> {
+): Promise<Map<string, Tqc1Body | null>> {
   const wanted = nodes.filter((node) => node.needsBody && !node.deleted);
-  const bodies = new Map<string, Tqc1Body>();
+  const bodies = new Map<string, Tqc1Body | null>();
   let next = 0;
   const worker = async () => {
     while (next < wanted.length) {
       const node = wanted[next];
       next += 1;
-      const body = parseBody(await cachedRaw(node));
-      if (body) bodies.set(`${node.name}|${node.identifier}`, body);
+      const raw = await cachedRaw(node);
+      if (raw != null) {
+        bodies.set(`${node.name}|${node.identifier}`, parseBody(raw));
+      }
     }
   };
   await Promise.all(
@@ -526,7 +574,12 @@ function commentResource(
   };
 }
 
-/** A new comment (and the thread's subject record when it has none), ready to send. */
+/**
+ * A new comment (and the thread's subject record when it has none), ready to
+ * send. With `tip`, the comment carries a payment already made: the token in
+ * its description and the field in its body. The same input always gives the
+ * same resources, so a comment that failed can be sent again as it was.
+ */
 export async function prepareComment({
   subject,
   myName,
@@ -536,6 +589,8 @@ export async function prepareComment({
   mentions = [],
   tags = [],
   hasSubjectRecord,
+  C = newCommentId(),
+  tip = null,
 }: {
   subject: string;
   myName: string;
@@ -545,9 +600,11 @@ export async function prepareComment({
   mentions?: string[];
   tags?: string[];
   hasSubjectRecord: boolean;
+  /** The comment's id, when it was chosen beforehand. */
+  C?: string;
+  tip?: BodyTip | null;
 }): Promise<PreparedComment> {
   const S = await threadKey(subject);
-  const C = newCommentId();
   const identifier = commentIdentifier(S, parent?.C ?? '0', C);
   const answered = parent ? parent.name : publisher;
   const answersKey = await nameKey(answered);
@@ -562,9 +619,12 @@ export async function prepareComment({
     answersKey,
     mentionKeys,
     tags,
+    tip: tip
+      ? { amountText: tipAmountText(tip.amount), signature: tip.signature }
+      : null,
     text,
   });
-  const body = buildBody({ text });
+  const body = buildBody({ text, extras: tip ? bodyTipField(tip) : undefined });
   const now = Date.now();
   const row: Tqc1Row = {
     name: myName,
@@ -599,6 +659,69 @@ export async function prepareComment({
     });
   }
   return { S, C, identifier, description, body, resources, rows, row };
+}
+
+/** A resource's key in Hub's answer: service, name and identifier. */
+export const resourceKey = (resource: {
+  service?: unknown;
+  name?: unknown;
+  identifier?: unknown;
+}) =>
+  `${String(resource.service ?? '')}|${String(resource.name ?? '').toLowerCase()}|${String(resource.identifier ?? '')}`;
+
+/**
+ * The resources Hub says it could not publish, when it published the others:
+ * PUBLISH_MULTIPLE_QDN_RESOURCES resolves with
+ * `{message, error: {unsuccessfulPublishes: [{identifier, service, name, reason}]}}`.
+ * Null when the answer isn't that one.
+ */
+export function unsuccessfulPublishes(
+  result: unknown
+):
+  | { identifier: string; service?: string; name?: string; reason?: unknown }[]
+  | null {
+  const error = (result as { error?: unknown } | null)?.error as
+    | { unsuccessfulPublishes?: unknown }
+    | null
+    | undefined;
+  const list =
+    error && typeof error === 'object' ? error.unsuccessfulPublishes : null;
+  if (!Array.isArray(list)) return null;
+  return list.filter(
+    (item): item is { identifier: string } =>
+      !!item &&
+      typeof (item as { identifier?: unknown }).identifier === 'string'
+  );
+}
+
+/**
+ * Sends resources together and says which ones didn't go out. Rejects when
+ * nothing went out (declined, timed out, refused). A resource Hub lists as
+ * failed without a service or name is matched by its identifier.
+ */
+export async function sendResourcesReportingFailures(
+  resources: Resource[]
+): Promise<{ failed: Resource[] }> {
+  const request =
+    resources.length === 1
+      ? { action: 'PUBLISH_QDN_RESOURCE', ...resources[0] }
+      : { action: 'PUBLISH_MULTIPLE_QDN_RESOURCES', resources };
+  const result = await qortalRequest(request);
+  const failures = resources.length > 1 ? unsuccessfulPublishes(result) : null;
+  if (failures) {
+    const failed = resources.filter((resource) =>
+      failures.some((item) =>
+        item.service && item.name
+          ? resourceKey(item) === resourceKey(resource)
+          : item.identifier === resource.identifier
+      )
+    );
+    // Hub named nothing it was sent: treat it as a failure of the whole.
+    if (!failed.length && failures.length) throw result;
+    return { failed };
+  }
+  if (isHubError(result)) throw result;
+  return { failed: [] };
 }
 
 /** One resource on its own, several in one request. Never with a progress modal. */
@@ -646,6 +769,17 @@ export async function editCommentText({
   if (!body) throw new Error('That comment could not be read. Try again.');
   const { parent, media } = body;
   const extras = bodyExtras(body);
+  // A tip stays as it was: the token as written, or, if a writer lost it,
+  // rebuilt from the body's field. An edit never adds, changes or removes one.
+  const bodyTip = readBodyTip(body);
+  const tip: DescriptionTip | null = old.tip
+    ? { amountText: old.tip.amountText, signature: old.tip.sigStart }
+    : bodyTip
+      ? {
+          amountText: tipAmountText(bodyTip.amount),
+          signature: bodyTip.signature,
+        }
+      : null;
   const newKeys = await Promise.all(mentions.map((name) => nameKey(name)));
   const mentionKeys = [...new Set([...old.mentions, ...newKeys])];
   const edited = Date.now();
@@ -655,6 +789,7 @@ export async function editCommentText({
     mentionKeys,
     tags: tags.length ? tags : old.tags,
     hasMedia: Boolean(media?.length),
+    tip,
     text,
   });
   const newBody = buildBody({ text, parent, media, edited, extras });
@@ -755,6 +890,7 @@ export function resetCommentCaches() {
   threadCache.clear();
   threadInflight.clear();
   bodyCache.clear();
+  bodyInflight.clear();
   pendingRows = new Map();
   savePending();
 }

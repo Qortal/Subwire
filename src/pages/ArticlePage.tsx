@@ -903,6 +903,7 @@ export const ArticlePage = () => {
               <TipAuthorButton
                 name={name}
                 articleIdentifier={identifier}
+                allowComment={!articleData.groupId}
                 appearance="hero-icon"
               />
               <ArticleShareMenu
@@ -1180,8 +1181,16 @@ export const ArticlePage = () => {
               )}
               {/* Tipping last, so the other actions stay together on the
                   left, and the supporters sit next to Tip or wrap alone */}
-              <TipAuthorButton name={name} articleIdentifier={identifier} />
-              <TipSupporters article={identifier} author={name} />
+              <TipAuthorButton
+                name={name}
+                articleIdentifier={identifier}
+                allowComment={!articleData.groupId}
+              />
+              <TipSupporters
+                article={identifier}
+                author={name}
+                withComments={!articleData.groupId}
+              />
             </ActionBar>
 
             <Suspense fallback={<Skeleton height={120} />}>
