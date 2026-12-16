@@ -1,5 +1,6 @@
 import { RefObject, useEffect, useState } from 'react';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
+import { articleExcerpt } from '../utils/articleExcerpt';
 
 declare const qortalRequest: (
   params: Record<string, unknown>
@@ -27,12 +28,18 @@ const savesData = () =>
   !!(navigator as Navigator & { connection?: { saveData?: boolean } })
     .connection?.saveData;
 
+// The first line of each article fetched for its cover, for cards without a
+// subtitle: '' when it has none (a group article's text is encrypted)
+const excerpts = new Map<string, string>();
+
 const remember = (key: string, url: string | null) => {
   covers.delete(key);
   covers.set(key, url);
   // A Map keeps insertion order, so the first key is the oldest
   while (covers.size > MAX_COVERS) {
-    covers.delete(covers.keys().next().value as string);
+    const oldest = covers.keys().next().value as string;
+    covers.delete(oldest);
+    excerpts.delete(oldest);
   }
 };
 
@@ -92,9 +99,9 @@ const loadCover = (
       identifier,
     })
       .then((response) => {
-        const cover = parseArticle(response)?.coverImage as
-          | { src?: unknown }
-          | undefined;
+        const article = parseArticle(response);
+        excerpts.set(key, articleExcerpt(article?.content));
+        const cover = article?.coverImage as { src?: unknown } | undefined;
         const src =
           typeof cover?.src === 'string' ? ensureImageDataUrl(cover.src) : null;
         return src ? downscale(src) : null;
@@ -168,4 +175,13 @@ export function useArticleCover(
 
   if (known) return covers.get(key) ?? undefined;
   return loaded?.key === key ? (loaded.url ?? undefined) : undefined;
+}
+
+/**
+ * The first line of an article whose cover useArticleCover fetched: '' until
+ * then, and for articles it doesn't fetch. Call it in the same component, so
+ * it renders again when the cover arrives.
+ */
+export function getArticleExcerpt(name: string, identifier: string): string {
+  return excerpts.get(coverKey(name, identifier)) ?? '';
 }

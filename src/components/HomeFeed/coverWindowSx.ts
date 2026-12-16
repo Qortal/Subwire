@@ -10,7 +10,7 @@ export const PANEL_INSET = 8;
 /**
  * The panel over a card's cover, where its words are: like the content of
  * the publication's page, it rises over the cover with curved top corners
- * and a soft shadow, a little in from the sides.
+ * and a soft shadow, a little in from the sides and the foot.
  */
 export const windowPanelSx = ({
   palette,
@@ -25,7 +25,9 @@ export const windowPanelSx = ({
   minWidth: 0,
   mt: `-${PANEL_OVERLAP}px`,
   mx: `${PANEL_INSET}px`,
-  borderRadius: '16px 16px 0 0',
+  mb: `${PANEL_INSET}px`,
+  // Rounded at the foot too, a little less, as it sits inside the card's corners
+  borderRadius: '16px 16px 12px 12px',
   bgcolor: palette.background.paper,
   boxShadow:
     palette.mode === 'light'

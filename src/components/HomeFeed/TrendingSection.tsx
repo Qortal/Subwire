@@ -56,7 +56,7 @@ const TrendingCard = ({
         </MetaText>
       }
       title={title}
-      subtitle={item.metadata?.description?.trim() || undefined}
+      subtitle={item.metadata?.description?.trim() || cover.excerpt}
       name={item.name}
       onOpen={() =>
         navigate(articlePath(item.name, item.identifier), {
