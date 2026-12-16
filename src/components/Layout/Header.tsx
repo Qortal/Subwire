@@ -600,15 +600,15 @@ export const Header = () => {
                   >
                     Profile
                   </MenuItem>,
-                  <MenuItem
-                    key="my-publications"
-                    onClick={() => {
-                      handleMenuClose();
-                      navigate('/my-publications');
-                    }}
-                  >
-                    My Publications
-                  </MenuItem>
+                      <MenuItem
+                        key="my-publications"
+                        onClick={() => {
+                          handleMenuClose();
+                          navigate('/my-publications');
+                        }}
+                      >
+                        My Publications
+                      </MenuItem>,
                 ]}
               </Menu>
             </>

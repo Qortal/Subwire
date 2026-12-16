@@ -1487,6 +1487,14 @@ export async function publishArticle({
   }
 }
 
+/** Thrown by deleteArticle when a group post's media can't be found. */
+export class MediaNotResolvedError extends Error {
+  constructor() {
+    super("The post's video or audio couldn't be found");
+    this.name = 'MediaNotResolvedError';
+  }
+}
+
 /**
  * Delete an article from the Qortal blockchain
  *
@@ -1497,12 +1505,15 @@ export async function publishArticle({
  * @param articleMetadata - The QortalMetadata of the article to delete
  * @param article - The article data
  * @param deleteResourceFn - The deleteResource function from lists
+ * @param options.requireMedia - Throw MediaNotResolvedError, and delete nothing,
+ *   when a group post can't be decrypted to find its media
  * @returns Promise that resolves when deletion is complete
  */
 export async function deleteArticle(
   articleMetadata: any,
   article: Article,
-  deleteResourceFn: (resourcesToDelete: any[]) => Promise<boolean>
+  deleteResourceFn: (resourcesToDelete: any[]) => Promise<boolean>,
+  options: { requireMedia?: boolean } = {}
 ): Promise<void> {
   try {
     const resourcesToDelete: any[] = [articleMetadata];
@@ -1545,9 +1556,12 @@ export async function deleteArticle(
           }
         }
       } catch (error) {
-        // If decryption fails, just log it and continue with article deletion
+        // If decryption fails, log it and continue with article deletion
         // This might happen if user no longer has access to the group
         console.error('Failed to decrypt article for media deletion:', error);
+        // The media identifiers exist only in the encrypted content, so once
+        // the article is gone its media can't be found again. Let the caller ask.
+        if (options.requireMedia) throw new MediaNotResolvedError();
       }
     } else if (article.media && Array.isArray(article.media)) {
       // For public articles, delete all attached media (videos and audios)
