@@ -15,6 +15,25 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useGlobal } from 'qapp-core';
+import { lazy, Suspense } from 'react';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
+import { PageFallback } from '../components/PageFallback';
+import { LoadErrorBoundary } from '../components/LoadErrorBoundary';
+
+// The feed for signed-in readers loads on demand, so the home page (in the
+// main bundle) stays small for everyone else
+const HomeFeed = lazy(() =>
+  import('../components/HomeFeed/HomeFeed').then((m) => ({
+    default: m.HomeFeed,
+  }))
+);
+// Trending loads on demand too, so its code (with the like and comment
+// previews on its cards) stays out of the main bundle
+const TrendingSection = lazy(() =>
+  import('../components/HomeFeed/TrendingSection').then((m) => ({
+    default: m.TrendingSection,
+  }))
+);
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -151,13 +170,30 @@ const features = [
     icon: <TrendingUp sx={{ fontSize: 40 }} />,
     title: 'Monetize Your Work',
     description:
-      'Earn from subscriptions, tips, and exclusive content for your supporters.',
+      'Earn from subscriptions and share exclusive content with your supporters.',
   },
 ];
 
 export const HomePage = () => {
   const navigate = useNavigate();
   const { auth } = useGlobal();
+  const isAccountLoading = useIsAccountLoading();
+
+  // Wait for the account before choosing between the landing page and the
+  // feed, so returning readers don't see the signed-out page flash first
+  if (isAccountLoading) {
+    return <PageFallback />;
+  }
+
+  if (auth?.name) {
+    return (
+      <LoadErrorBoundary>
+        <Suspense fallback={<PageFallback />}>
+          <HomeFeed userName={auth.name} />
+        </Suspense>
+      </LoadErrorBoundary>
+    );
+  }
 
   return (
     <>
@@ -180,7 +216,13 @@ export const HomePage = () => {
             }}
           >
             <Tooltip
-              title={!auth?.name ? 'You need a Qortal name to publish' : ''}
+              title={
+                isAccountLoading
+                  ? 'Loading your account…'
+                  : !auth?.name
+                    ? 'You need a Qortal name to publish'
+                    : ''
+              }
               arrow
             >
               <span>
@@ -190,7 +232,7 @@ export const HomePage = () => {
                   size="large"
                   endIcon={<ArrowForward />}
                   onClick={() => navigate('/write')}
-                  disabled={!auth?.name}
+                  disabled={!auth?.name || isAccountLoading}
                 >
                   Start Writing
                 </CTAButton>
@@ -214,6 +256,22 @@ export const HomePage = () => {
           </Box>
         </Container>
       </HeroSection>
+
+      {/* If its code can't load, the page goes on without it, as it does
+          when the list can't load (quietOnError) */}
+      <LoadErrorBoundary fallback={() => null}>
+        <Suspense fallback={null}>
+          <TrendingSection
+            limit={3}
+            quietOnError
+            frame={(section) => (
+              <Container maxWidth="lg" sx={{ pt: { xs: 5, sm: 8 } }}>
+                <Box sx={{ maxWidth: 900, mx: 'auto' }}>{section}</Box>
+              </Container>
+            )}
+          />
+        </Suspense>
+      </LoadErrorBoundary>
 
       {/* Features Section */}
       <Box

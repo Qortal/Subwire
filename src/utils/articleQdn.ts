@@ -9,6 +9,16 @@ import {
   SERVICE_FILE,
 } from '../constants/qdn';
 import ShortUniqueId from 'short-unique-id';
+import {
+  ENTITY_ROOT,
+  ENTITY_ARTICLE,
+  ENTITY_EPISODE,
+  ENTITY_AUDIO,
+  GROUP_PRIVATE_ARTICLE,
+  GROUP_PRIVATE_EPISODE,
+  GROUP_VIDEO_PRIVATE,
+  GROUP_AUDIO_PRIVATE,
+} from './articleLabels';
 
 declare const qortalRequest: (params: any) => Promise<any>;
 
@@ -39,17 +49,9 @@ function createEncryptionParams() {
   return { key, iv };
 }
 
-// Article entity identifiers
-export const ENTITY_ROOT = 'SUBWIRE_ROOT';
-export const ENTITY_ARTICLE = 'SUBWIRE_ARTICLE';
-export const ENTITY_EPISODE = 'SUBWIRE_EPISODE';
-export const ENTITY_AUDIO = 'ARTICLE_AUDIO';
-
-// Group encrypted content identifiers
-export const GROUP_PRIVATE_ARTICLE = 'GROUP_PRIVATE_ARTICLE';
-export const GROUP_PRIVATE_EPISODE = 'GROUP_PRIVATE_EPISODE';
-export const GROUP_VIDEO_PRIVATE = 'GROUP_VIDEO_PRIVATE';
-export const GROUP_AUDIO_PRIVATE = 'GROUP_AUDIO_PRIVATE';
+// Article entity identifiers and group encrypted content identifiers.
+// New labels belong in articleLabels.ts.
+export * from './articleLabels';
 
 /**
  * Convert a File or Blob to base64 string
@@ -80,6 +82,9 @@ export async function compressImage(
     new Compressor(image, {
       quality,
       maxWidth,
+      // WebP can't be taller than this: a taller picture was cut off, not
+      // scaled down (long screenshots).
+      maxHeight: 16383,
       mimeType: 'image/webp',
       success(result) {
         resolve(result);
@@ -108,95 +113,98 @@ export function extractImageReferences(content: string): string[] {
   return matches;
 }
 
+// Tells the writer which inserted images (by file name) could not be read
+function missingImagesMessage(names: string[]): string {
+  if (names.length === 1) {
+    return `The image "${names[0]}" could not be attached. Please remove it from your article and insert it again.`;
+  }
+  return `${names.length} images could not be attached: ${names
+    .map((name) => `"${name}"`)
+    .join(', ')}. Please remove them from your article and insert them again.`;
+}
+
+/** Images inserted in the editor and not yet published. */
+export const DRAFT_IMAGE_PREFIX = 'subwire-draft-image://';
+
+/** Where publish finds new images: draft refs (or old blob: URLs). */
+export interface NewImageSource {
+  get(
+    ref: string
+  ): { blob: Blob; name: string; compressed?: boolean } | undefined;
+}
+
 /**
  * Process images from markdown content
- * Extracts images, compresses them, and replaces blob URLs with permanent references
+ * Keeps the existing images still referenced (compacted in their old order),
+ * appends new images, and rewrites every image reference in one pass.
  */
 export async function processArticleImages(
   content: string,
-  uploadedImages: Map<string, string>,
+  newImages: NewImageSource,
   existingImages?: ArticleImage[]
 ): Promise<{ content: string; images: ArticleImage[] }> {
+  const imagePattern = /(!\[[^\]]*\]\()([^)\s]+)/g;
+  const refs: string[] = [];
+  for (const match of content.matchAll(imagePattern)) refs.push(match[2]);
+
   const images: ArticleImage[] = [];
-  const imageReferences = extractImageReferences(content);
-  let processedContent = content;
+  const newRefs = new Map<string, string>();
 
-  // First, identify which existing images are still referenced in the content
-  const referencedExistingIndices = new Set<number>();
-
-  if (existingImages && existingImages.length > 0) {
-    imageReferences.forEach((ref) => {
-      if (ref.startsWith('subwire-image://')) {
-        const index = parseInt(ref.replace('subwire-image://', ''), 10);
-        if (!isNaN(index) && index < existingImages.length) {
-          referencedExistingIndices.add(index);
-        }
-      }
-    });
-
-    // Only preserve images that are still referenced in the content
-    // and re-index them sequentially
-    const oldToNewIndexMap = new Map<number, number>();
-
-    Array.from(referencedExistingIndices)
-      .sort((a, b) => a - b)
-      .forEach((oldIndex) => {
-        oldToNewIndexMap.set(oldIndex, images.length);
-        images.push(existingImages[oldIndex]);
-      });
-
-    // Update subwire-image:// references with new indices
-    oldToNewIndexMap.forEach((newIndex, oldIndex) => {
-      processedContent = processedContent.replace(
-        new RegExp(`subwire-image://${oldIndex}`, 'g'),
-        `subwire-image://${newIndex}`
+  const existing = existingImages || [];
+  const keptIndices = new Set<number>();
+  refs.forEach((ref) => {
+    const match = /^subwire-image:\/\/(\d+)$/.exec(ref);
+    if (match && Number(match[1]) < existing.length) {
+      keptIndices.add(Number(match[1]));
+    }
+  });
+  Array.from(keptIndices)
+    .sort((a, b) => a - b)
+    .forEach((oldIndex) => {
+      newRefs.set(
+        `subwire-image://${oldIndex}`,
+        `subwire-image://${images.length}`
       );
+      images.push(existing[oldIndex]);
     });
+
+  for (const ref of refs) {
+    if (newRefs.has(ref)) continue;
+    if (!ref.startsWith(DRAFT_IMAGE_PREFIX) && !ref.startsWith('blob:'))
+      continue;
+    const image = newImages.get(ref);
+    if (!image) continue;
+    const blob = image.compressed
+      ? image.blob
+      : await compressImage(
+          new File([image.blob], image.name, { type: image.blob.type })
+        );
+    images.push({ name: image.name, src: await fileToBase64(blob) });
+    newRefs.set(ref, `subwire-image://${images.length - 1}`);
   }
 
-  // Process new images (blob URLs)
-  for (const imageRef of imageReferences) {
-    // Skip existing subwire-image:// references - already handled above
-    if (imageRef.startsWith('subwire-image://')) {
-      continue;
-    }
+  const processedContent = content.replace(
+    imagePattern,
+    (whole: string, start: string, ref: string) =>
+      newRefs.has(ref) ? start + newRefs.get(ref) : whole
+  );
 
-    // Skip existing data URLs - they shouldn't be reprocessed
-    if (imageRef.startsWith('data:image/')) {
-      continue;
-    }
-
-    // Check if this is a local blob URL (new image)
-    if (imageRef.startsWith('blob:')) {
-      // Find the image name from the uploaded images map
-      const imageName = Array.from(uploadedImages.entries()).find(
-        ([_, url]) => url === imageRef
-      )?.[0];
-
-      if (imageName) {
-        // Fetch the blob and convert to base64
-        const response = await fetch(imageRef);
-        const blob = await response.blob();
-        const file = new File([blob], imageName, { type: blob.type });
-
-        // Compress and convert to base64
-        const compressedImage = await compressImage(file);
-        const base64 = await fileToBase64(compressedImage);
-
-        // Store the image
-        images.push({
-          name: imageName,
-          src: base64,
-        });
-
-        // Replace blob URL with permanent reference using image index
-        // This allows us to reconstruct the image URLs when rendering
-        processedContent = processedContent.replace(
-          imageRef,
-          `subwire-image://${images.length - 1}`
-        );
+  // An image that could not be read (for example a blob: URL left over from
+  // an earlier session) would be broken for every reader, so stop and name it
+  const missingNames: string[] = [];
+  for (const match of processedContent.matchAll(imagePattern)) {
+    if (
+      match[2].startsWith(DRAFT_IMAGE_PREFIX) ||
+      match[2].startsWith('blob:')
+    ) {
+      const alt = match[1].slice(2, -2);
+      if (!missingNames.includes(alt || 'image')) {
+        missingNames.push(alt || 'image');
       }
     }
+  }
+  if (missingNames.length > 0) {
+    throw new Error(missingImagesMessage(missingNames));
   }
 
   return { content: processedContent, images };
@@ -210,20 +218,13 @@ export function restoreImagesForDisplay(
   content: string,
   images: ArticleImage[]
 ): string {
-  let restoredContent = content;
-
-  images.forEach((image, index) => {
-    // Create data URL from base64
-    const dataUrl = `data:image/webp;base64,${image.src}`;
-
-    // Replace subwire-image reference with actual data URL
-    restoredContent = restoredContent.replace(
-      `subwire-image://${index}`,
-      dataUrl
-    );
+  // One pass over every reference: each index is read whole (10 is never
+  // taken for 1), and an image used more than once is restored every time
+  return content.replace(/subwire-image:\/\/(\d+)/g, (ref, index) => {
+    const src = String(images[Number(index)]?.src || '').replace(/\s+/g, '');
+    if (!src) return ref;
+    return src.startsWith('data:') ? src : `data:image/webp;base64,${src}`;
   });
-
-  return restoredContent;
 }
 
 export interface ArticleImage {
@@ -337,7 +338,8 @@ export interface PublishArticleParams {
   media?: MediaAttachment[]; // Video/audio attachments for episodes
   identifierOperations: any;
   userName: string;
-  uploadedImages: Map<string, string>;
+  newImages: NewImageSource; // Images inserted in the editor (draft refs)
+  coverImageCompressed?: boolean; // coverImage is already WebP-compressed
   type?: 'essay' | 'episode';
   publishMultipleResources: (resources: any[]) => Promise<any>;
   addNewResources: any;
@@ -345,6 +347,7 @@ export interface PublishArticleParams {
   existingIdentifier?: string; // For updates
   existingImages?: ArticleImage[]; // Existing images when editing
   existingCoverImage?: string; // Existing cover image base64 when editing
+  existingCoverImageName?: string; // Its original file name, kept on update
   existingTimestamp?: number; // Original creation timestamp when editing
   existingMedia?: ArticleMedia[]; // Existing media when editing
   groupId?: number; // Optional group ID for encrypted articles
@@ -413,7 +416,8 @@ export async function publishArticle({
   media,
   identifierOperations,
   userName,
-  uploadedImages,
+  newImages,
+  coverImageCompressed = false,
   type = 'essay',
   publishMultipleResources,
   addNewResources,
@@ -421,6 +425,7 @@ export async function publishArticle({
   existingIdentifier,
   existingImages,
   existingCoverImage,
+  existingCoverImageName,
   existingTimestamp,
   existingMedia,
   groupId,
@@ -449,17 +454,20 @@ export async function publishArticle({
 
     if (coverImage && coverImage.size > 0) {
       // New cover image uploaded
-      const compressedCover = await compressImage(coverImage, 0.8, 1920);
+      const compressedCover = coverImageCompressed
+        ? coverImage
+        : await compressImage(coverImage, 0.8, 1920);
       const coverBase64 = await fileToBase64(compressedCover);
       coverImageData = {
         name: coverImage.name,
         src: coverBase64,
       };
     } else if (existingCoverImage) {
-      // Use existing cover image (already base64)
+      // Use existing cover image. A WebP cover is stored as raw base64 like a
+      // new one; any other type keeps its data URL so readers can show it.
       coverImageData = {
-        name: 'cover.webp',
-        src: existingCoverImage,
+        name: existingCoverImageName || 'cover.webp',
+        src: existingCoverImage.replace(/^data:image\/webp;base64,/, ''),
       };
     } else {
       throw new Error('Cover image is required');
@@ -469,7 +477,7 @@ export async function publishArticle({
     // Pass existingImages to preserve them
     const { content: processedContent, images } = await processArticleImages(
       content,
-      uploadedImages,
+      newImages,
       existingImages
     );
 
@@ -740,13 +748,18 @@ export async function publishArticle({
 
           const videoTitle =
             attachment.videoMetadata.title || attachment.file.name;
-          const videoDescription = attachment.videoMetadata.description || '';
+          const videoDescription =
+            attachment.videoMetadata.htmlDescription ||
+            attachment.videoMetadata.description ||
+            '';
 
           const videoMetadataDoc: VideoMetadataDocument = {
             title: videoTitle,
             version: 1,
             htmlDescription: videoDescription,
-            fullDescription: stripHtmlTags(videoDescription),
+            fullDescription:
+              attachment.videoMetadata.description ||
+              stripHtmlTags(videoDescription),
             videoReference: {
               name: userName,
               identifier: existingIdentifier,
@@ -1009,14 +1022,19 @@ export async function publishArticle({
             // Use simplified metadata for encrypted videos (no QTube fields)
             const videoTitle =
               attachment.videoMetadata.title || attachment.file.name;
-            const videoDescription = attachment.videoMetadata.description || '';
+            const videoDescription =
+              attachment.videoMetadata.htmlDescription ||
+              attachment.videoMetadata.description ||
+              '';
 
             // Create simplified video metadata document (no QTube-specific fields)
             const videoMetadataDoc: VideoMetadataDocument = {
               title: videoTitle,
               version: 1,
               htmlDescription: videoDescription,
-              fullDescription: stripHtmlTags(videoDescription),
+              fullDescription:
+                attachment.videoMetadata.description ||
+                stripHtmlTags(videoDescription),
               videoReference: {
                 name: userName,
                 identifier: videoIdentifier,
@@ -1140,9 +1158,9 @@ export async function publishArticle({
               title: attachment.videoMetadata.title,
               version: 1,
               htmlDescription: attachment.videoMetadata.htmlDescription || attachment.videoMetadata.description || '',
-              fullDescription: stripHtmlTags(
-                attachment.videoMetadata.htmlDescription || attachment.videoMetadata.description || ''
-              ),
+              fullDescription:
+                attachment.videoMetadata.description ||
+                stripHtmlTags(attachment.videoMetadata.htmlDescription || ''),
               videoReference: {
                 name: userName,
                 identifier: videoIdentifier,
@@ -1169,9 +1187,9 @@ export async function publishArticle({
 
             // Create metadata description with category info
             const subcategoryStr = attachment.videoMetadata.subcategory || '';
-            const fullDescriptionText = stripHtmlTags(
-              attachment.videoMetadata.description || ''
-            );
+            const fullDescriptionText =
+              attachment.videoMetadata.description ||
+              stripHtmlTags(attachment.videoMetadata.htmlDescription || '');
             const metadescription =
               `**category:${attachment.videoMetadata.category};subcategory:${subcategoryStr};code:${videoCode}**` +
               fullDescriptionText.slice(0, 150);
@@ -1472,6 +1490,14 @@ export async function publishArticle({
   }
 }
 
+/** Thrown by deleteArticle when a group post's media can't be found. */
+export class MediaNotResolvedError extends Error {
+  constructor() {
+    super("The post's video or audio couldn't be found");
+    this.name = 'MediaNotResolvedError';
+  }
+}
+
 /**
  * Delete an article from the Qortal blockchain
  *
@@ -1482,12 +1508,15 @@ export async function publishArticle({
  * @param articleMetadata - The QortalMetadata of the article to delete
  * @param article - The article data
  * @param deleteResourceFn - The deleteResource function from lists
+ * @param options.requireMedia - Throw MediaNotResolvedError, and delete nothing,
+ *   when a group post can't be decrypted to find its media
  * @returns Promise that resolves when deletion is complete
  */
 export async function deleteArticle(
   articleMetadata: any,
   article: Article,
-  deleteResourceFn: (resourcesToDelete: any[]) => Promise<boolean>
+  deleteResourceFn: (resourcesToDelete: any[]) => Promise<boolean>,
+  options: { requireMedia?: boolean } = {}
 ): Promise<void> {
   try {
     const resourcesToDelete: any[] = [articleMetadata];
@@ -1530,9 +1559,12 @@ export async function deleteArticle(
           }
         }
       } catch (error) {
-        // If decryption fails, just log it and continue with article deletion
+        // If decryption fails, log it and continue with article deletion
         // This might happen if user no longer has access to the group
         console.error('Failed to decrypt article for media deletion:', error);
+        // The media identifiers exist only in the encrypted content, so once
+        // the article is gone its media can't be found again. Let the caller ask.
+        if (options.requireMedia) throw new MediaNotResolvedError();
       }
     } else if (article.media && Array.isArray(article.media)) {
       // For public articles, delete all attached media (videos and audios)
@@ -1618,26 +1650,24 @@ export async function likeArticle(
     const likeBase64 = btoa(likeData);
 
     // Publish the like
-    await qortalRequest({
+    const publishResult: unknown = await qortalRequest({
       action: 'PUBLISH_QDN_RESOURCE',
       service: 'DOCUMENT',
       name: userName,
       identifier: likeIdentifier,
       data64: likeBase64,
     });
+    // Some bridges resolve with an error instead of rejecting
+    if (
+      publishResult &&
+      typeof publishResult === 'object' &&
+      'error' in publishResult
+    ) {
+      throw new Error(
+        String(publishResult.error || 'The like was not published')
+      );
+    }
 
-    addNewResources(`${likeIdentifier}-${userName}`, [
-      {
-        qortalMetadata: {
-          name: userName,
-          service: 'DOCUMENT',
-          identifier: likeIdentifier,
-          size: 100,
-          created: Date.now(),
-        },
-        data: {},
-      },
-    ]);
     addNewResources(likeIdentifier, [
       {
         qortalMetadata: {

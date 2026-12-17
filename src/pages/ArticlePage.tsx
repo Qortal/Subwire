@@ -1,11 +1,23 @@
 import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { styled } from '@mui/material/styles';
+import {
+  ArticleSubtitle,
+  ArticleTitle,
+  ContentContainer,
+  ContentSection,
+  HeroAvatar as StyledAvatar,
+  HeroContent,
+  HeroSection,
+  heroCoverStyle,
+  heroCoverSx,
+} from '../styles/articleHero';
 import {
   Container,
   Typography,
   Box,
-  Avatar,
   IconButton,
+  type IconButtonProps,
   Button,
   CircularProgress,
   Dialog,
@@ -16,17 +28,17 @@ import {
   Skeleton,
 } from '@mui/material';
 import {
-  Favorite,
-  FavoriteBorder,
-  Share,
   // Bookmark,
   // BookmarkBorder,
   ArrowBack,
   Edit as EditIcon,
   Delete as DeleteIcon,
   Lock as LockIcon,
+  ChatBubbleOutline,
+  Search as SearchIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   usePublish,
   useGlobal,
@@ -37,28 +49,51 @@ import {
   VideoPlayer,
   Service,
 } from 'qapp-core';
-import {
-  restoreImagesForDisplay,
-  deleteArticle,
-  ArticleMedia,
-  likeArticle,
-  unlikeArticle,
-} from '../utils/articleQdn';
+import { deleteArticle, ArticleMedia } from '../utils/articleQdn';
 import { formatDistanceToNow } from 'date-fns';
-import { marked } from 'marked';
 import { SERVICE_DOCUMENT, useTestIdentifiers } from '../constants/qdn';
-import { processLinks } from '../utils/processLinks';
+import { renderArticleHtml } from '../utils/renderArticleHtml';
+import { replaceArticleImageRefs } from '../utils/articleImages';
+import { useArticleImageUrls } from '../hooks/useArticleImageUrls';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
-import { useHasLiked } from '../hooks/useHasLiked';
-import { useLikeCount } from '../hooks/useLikeCount';
+import { useArticleLikes } from '../hooks/useArticleLikes';
+import { LikeButton } from '../components/LikeButton';
+import { ScrollToTop } from '../components/ScrollToTop';
+import { HiddenPublisherNotice } from '../components/HiddenPublisherNotice';
+import { PublisherMenuButton } from '../components/PublisherMenuButton';
+import { floatingMenuButtonSx } from '../components/publisherMenuSx';
+import {
+  ReadingMeta,
+  ReadingProgress,
+  ReaderToolbar,
+  EndOfArticle,
+} from '../components/reader';
+import { LikersAvatars } from '../components/LikersAvatars';
 import { copyToClipboard } from '../utils/clipboard';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { useAtomValue } from 'jotai';
 import { notificationPermissionAtom } from '../state/global/system';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
 import { formatBytes } from '../utils/videoUtils';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
+import { useCommentCount } from '../hooks/useCommentCount';
+import { scrollToComments } from '../utils/scrollToComments';
+import { ArticleShareMenu } from '../components/ArticleShareMenu';
+import { buildArticleLink } from '../utils/torqShare';
+import type { ShareToTorqArticle } from '../components/ShareToTorqDialog';
+import { openSearchDialog } from '../state/global/search';
+import { TipAuthorButton } from '../components/TipAuthorButton';
+import { TipSupporters } from '../components/TipSupporters';
+import { useRecentlyRead } from '../hooks/useRecentlyRead';
+import { ArticlePageSkeleton } from '../components/ArticlePageSkeleton';
+import { keyboardLinkProps } from '../utils/keyboardLink';
+
+const CommentsSection = lazy(
+  () => import('../components/comments/CommentsSection')
+);
 
 declare const qortalRequest: (params: {
   action: string;
@@ -73,9 +108,13 @@ const MinimalHeader = styled(Box)(({ theme }) => ({
   top: theme.spacing(2),
   left: theme.spacing(2),
   zIndex: 100,
+  display: 'flex',
+  gap: theme.spacing(1),
 }));
 
-const BackButton = styled(IconButton)(({ theme }) => ({
+const BackButton = styled((props: IconButtonProps) => (
+  <IconButton aria-label="Go back" {...props} />
+))(({ theme }) => ({
   backgroundColor: theme.palette.background.paper,
   boxShadow:
     theme.palette.mode === 'light'
@@ -91,6 +130,12 @@ const BackButton = styled(IconButton)(({ theme }) => ({
   },
   transition: 'all 0.2s ease',
 }));
+
+const searchButton = (
+  <BackButton onClick={openSearchDialog} size="large" aria-label="Search">
+    <SearchIcon />
+  </BackButton>
+);
 
 const LoadingContainer = styled(Box)({
   display: 'flex',
@@ -129,84 +174,6 @@ const ErrorIcon = styled(Box)(({ theme }) => ({
   }`,
 }));
 
-// Hero section with article info
-const HeroSection = styled(Box)(({ theme }) => ({
-  minHeight: 400,
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  background:
-    theme.palette.mode === 'light'
-      ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
-      : 'linear-gradient(135deg, #4c5fd7 0%, #5a3a7e 100%)',
-  position: 'relative',
-  overflow: 'hidden',
-  paddingTop: theme.spacing(8),
-  paddingBottom: theme.spacing(8),
-  '&::before': {
-    content: '""',
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    background:
-      'radial-gradient(circle at 30% 50%, rgba(255, 255, 255, 0.1) 0%, transparent 60%)',
-    pointerEvents: 'none',
-  },
-}));
-
-const HeroContent = styled(Box)({
-  position: 'relative',
-  zIndex: 1,
-  maxWidth: 800,
-  margin: '0 auto',
-  padding: '0 24px',
-});
-
-const ContentSection = styled(Box)(({ theme }) => ({
-  marginTop: theme.spacing(-6),
-  position: 'relative',
-  zIndex: 2,
-}));
-
-const ContentContainer = styled(Container)(({ theme }) => ({
-  backgroundColor: theme.palette.background.paper,
-  borderRadius: '24px 24px 0 0',
-  minHeight: '60vh',
-  paddingTop: theme.spacing(4),
-  paddingBottom: theme.spacing(8),
-  boxShadow:
-    theme.palette.mode === 'light'
-      ? '0 -4px 24px rgba(0, 0, 0, 0.08)'
-      : '0 -4px 24px rgba(0, 0, 0, 0.4)',
-}));
-
-const ArticleTitle = styled(Typography)(({ theme }) => ({
-  fontWeight: 700,
-  marginBottom: theme.spacing(3),
-  fontSize: '2.5rem',
-  lineHeight: 1.3,
-  color: 'white',
-  textShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
-  [theme.breakpoints.down('md')]: {
-    fontSize: '2rem',
-  },
-  [theme.breakpoints.down('sm')]: {
-    fontSize: '1.75rem',
-  },
-}));
-
-const ArticleSubtitle = styled(Typography)(({ theme }) => ({
-  fontSize: '1.25rem',
-  color: 'rgba(255, 255, 255, 0.9)',
-  marginBottom: theme.spacing(4),
-  lineHeight: 1.6,
-  [theme.breakpoints.down('sm')]: {
-    fontSize: '1.1rem',
-  },
-}));
-
 const AuthorSection = styled(Box)(({ theme }) => ({
   display: 'flex',
   alignItems: 'center',
@@ -227,20 +194,13 @@ const AuthorInfo = styled(Box)({
   },
 });
 
-const StyledAvatar = styled(Avatar)(() => ({
-  width: 56,
-  height: 56,
-  border: '3px solid rgba(255, 255, 255, 0.3)',
-  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)',
-}));
-
 const ArticleContent = styled(Box)(({ theme }) => ({
   width: '100%',
   minWidth: 0, // allow shrinking in flex so content can wrap
   overflowWrap: 'break-word',
   wordBreak: 'break-word',
   overflow: 'hidden',
-  fontSize: '1.125rem',
+  fontSize: 'calc(1.125rem * var(--reader-font-scale, 1))',
   lineHeight: 1.8,
   color: theme.palette.text.primary,
   '& *': {
@@ -253,13 +213,13 @@ const ArticleContent = styled(Box)(({ theme }) => ({
   },
   '& h2': {
     fontWeight: 700,
-    fontSize: '1.75rem',
+    fontSize: 'calc(1.75rem * var(--reader-font-scale, 1))',
     marginTop: theme.spacing(5),
     marginBottom: theme.spacing(2),
   },
   '& h3': {
     fontWeight: 600,
-    fontSize: '1.4rem',
+    fontSize: 'calc(1.4rem * var(--reader-font-scale, 1))',
     marginTop: theme.spacing(4),
     marginBottom: theme.spacing(2),
   },
@@ -283,7 +243,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
     borderRadius: theme.shape.borderRadius,
     overflow: 'auto',
     margin: theme.spacing(3, 0),
-    fontSize: '0.9rem',
+    fontSize: 'calc(0.9rem * var(--reader-font-scale, 1))',
     lineHeight: 1.5,
   },
   '& pre code': {
@@ -313,6 +273,7 @@ const ArticleContent = styled(Box)(({ theme }) => ({
 const ActionBar = styled(Box)(({ theme }) => ({
   display: 'flex',
   alignItems: 'center',
+  flexWrap: 'wrap',
   gap: theme.spacing(2),
   padding: theme.spacing(3, 0),
   borderTop: `1px solid ${theme.palette.divider}`,
@@ -320,12 +281,6 @@ const ActionBar = styled(Box)(({ theme }) => ({
   marginTop: theme.spacing(6),
   marginBottom: theme.spacing(4),
 }));
-
-// const CommentSection = styled(Box)(({ theme }) => ({
-//   maxWidth: 680,
-//   margin: '0 auto',
-//   marginTop: theme.spacing(6),
-// }));
 
 const VideoPlayerContainer = styled(Box)(() => ({
   width: '100%',
@@ -414,7 +369,7 @@ interface ArticleData {
 export const ArticlePage = () => {
   const navigate = useNavigate();
   const location = useLocation() as {
-    state?: { from?: string };
+    state?: { from?: string; scrollTo?: string };
     key: string;
     pathname: string;
     search: string;
@@ -424,27 +379,49 @@ export const ArticlePage = () => {
     name: string;
     identifier: string;
   }>();
-  const { auth, lists, identifierOperations } = useGlobal();
-  // const [comment, setComment] = useState('');
+  const { auth, lists } = useGlobal();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const videoRef = useRef<any>(null);
+  const readerRef = useRef<HTMLDivElement>(null);
 
   // Fetch the article using usePublish
-  const { resource, isLoading, hasResource } = usePublish(2, 'JSON', {
+  const { resource, isLoading, hasResource, refetch } = usePublish(2, 'JSON', {
     service: SERVICE_DOCUMENT,
     name: name || '',
     identifier: identifier || '',
   });
 
-  // Use the like hooks
-  const { hasLiked, isLoading: isLikeLoading } = useHasLiked(
-    identifier || '',
-    !!identifier
-  );
-  const likeCount = useLikeCount(identifier || '', !!identifier);
+  // Use the like hooks (whether this account liked it is known once the
+  // account's name is known)
+  const isAccountLoading = useIsAccountLoading();
+  const {
+    hasLiked,
+    likeCount,
+    likerNames,
+    isLoading: isLikeCheckLoading,
+    isPending: isLikePending,
+    toggleLike,
+  } = useArticleLikes(identifier || '', !!identifier);
+  const isLikeLoading = isLikeCheckLoading || isAccountLoading;
 
   const articleData = resource?.data as ArticleData | undefined;
   const qortalMetadata = resource?.qortalMetadata;
+  const [searchParams] = useSearchParams();
+  const commentsPublisher = qortalMetadata?.name || name || '';
+  const commentCount = useCommentCount(
+    articleData && !articleData.groupId && identifier
+      ? {
+          name: commentsPublisher,
+          identifier,
+          created: qortalMetadata?.created,
+        }
+      : null,
+    { thread: true }
+  );
+  useEffect(() => {
+    if (articleData && location.state?.scrollTo === 'comments')
+      scrollToComments(location.key);
+  }, [articleData, location.state?.scrollTo, location.key]);
   const notificationPermission = useAtomValue(notificationPermissionAtom);
 
   // Track previous values to detect when they actually change
@@ -516,6 +493,14 @@ export const ArticlePage = () => {
     return articleData;
   }, [articleData, decryptedContent]);
 
+  // Remember this visit and the reading position for the home page
+  useRecentlyRead(
+    name,
+    identifier,
+    articleData?.title,
+    !!displayArticleData && !isDecrypting
+  );
+
   // Separate video and audio files based on mimeType
   const videoFiles = useMemo(() => {
     return displayArticleData?.media?.filter(
@@ -536,49 +521,48 @@ export const ArticlePage = () => {
     useAudioMetadata(audioFiles, articleData?.groupId);
 
   // Check if current user is the author
-  const isAuthor = auth?.name === name;
+  const isAuthor = !isAccountLoading && auth?.name === name;
 
-  // Disable like button if user is not logged in or is the article author (can't like your own article)
-  const cannotLike = !auth?.name || auth?.name === name;
+  // A subscribers' publication the reader can't open (not a subscriber, or
+  // still decrypting): only subscribers may like it
+  const isLockedToReader = !!articleData?.encryptedContent && !decryptedContent;
+
+  // Why the reader can't like it, if they can't: signed out, their own
+  // publication, or a subscribers' one they can't open
+  const likeBlockedReason = !auth?.name
+    ? 'Sign in to like this publication'
+    : auth.name === name
+      ? "You can't like your own publication"
+      : isLockedToReader
+        ? 'Only subscribers can like this publication'
+        : undefined;
+  const cannotLike = !!likeBlockedReason;
+
+  // Inline images as short object URLs instead of megabytes of data URLs
+  const imageUrls = useArticleImageUrls(displayArticleData?.images);
 
   // Process content to restore images from subwire-image:// references and convert Markdown to HTML
   const processedContent = useMemo(() => {
     if (!displayArticleData?.content) return '';
 
     // First, restore images if they exist
-    let content = displayArticleData.content;
-    if (displayArticleData?.images && displayArticleData.images.length > 0) {
-      content = restoreImagesForDisplay(content, displayArticleData.images);
-    }
-
-    // Normalize smart quotes used as code delimiters (e.g. 'word' or 'word') to backticks so they render as inline code
-    const BACKTICK = '\u0060';
-    const LEFT_SINGLE = '\u2018';
-    const RIGHT_SINGLE = '\u2019';
-    content = content.replace(
-      new RegExp(
-        `([${LEFT_SINGLE}${RIGHT_SINGLE}])([^\\s${LEFT_SINGLE}${RIGHT_SINGLE}]+)\\1`,
-        'g'
-      ),
-      `${BACKTICK}$2${BACKTICK}`
+    const content = replaceArticleImageRefs(
+      displayArticleData.content,
+      imageUrls
     );
 
-    // Then, convert Markdown to HTML and process bare URLs
-    const html = marked.parse(content, {
-      breaks: true, // Support line breaks
-      gfm: true, // GitHub Flavored Markdown
-    });
-    return processLinks(html as string);
-  }, [displayArticleData?.content, displayArticleData?.images]);
+    // Then, convert Markdown to safe HTML and process bare URLs
+    return renderArticleHtml(content);
+  }, [displayArticleData?.content, imageUrls]);
 
-  const handleLike = useCallback(async () => {
+  const handleLike = useCallback(() => {
     if (!auth?.name) {
       showError('You must be logged in to like an article');
       return;
     }
 
-    if (cannotLike) {
-      showError("You can't like your own article");
+    if (likeBlockedReason) {
+      showError(likeBlockedReason);
       return;
     }
 
@@ -587,80 +571,51 @@ export const ArticlePage = () => {
       return;
     }
 
-    let loadId: string | undefined;
-
-    try {
-      if (hasLiked) {
-        // Unlike the article
-        loadId = showLoading('Unliking article...');
-        await unlikeArticle(
-          identifier,
-          identifierOperations,
-          auth.name,
-          lists.deleteResource
-        );
-        showSuccess('Article unliked');
-      } else {
-        // Like the article
-        loadId = showLoading('Liking article...');
-        await likeArticle(
-          identifier,
-          identifierOperations,
-          auth.name,
-          lists.addNewResources
-        );
-        showSuccess('Article liked');
-      }
-    } catch (error) {
-      console.error('Error liking/unliking article:', error);
-      showError(
-        error instanceof Error
-          ? error.message
-          : 'Failed to like/unlike article. Please try again.'
-      );
-    } finally {
-      if (loadId) {
-        dismissToast(loadId);
-      }
-    }
-  }, [
-    auth,
-    identifier,
-    hasLiked,
-    cannotLike,
-    identifierOperations,
-    lists.deleteResource,
-    lists.addNewResources,
-  ]);
+    // Flips the heart at once and rolls back if the publish fails
+    toggleLike();
+  }, [auth, identifier, likeBlockedReason, toggleLike]);
 
   const handleBack = () => {
-    if (location.state?.from) {
+    // Opened from a list in this session: pop back so the list keeps its place
+    if (location.state?.from && window.history.state?.idx > 0) {
+      navigate(-1);
+    } else if (location.state?.from) {
       navigate(location.state.from);
     } else {
       navigate(`/author/${name}`);
     }
   };
 
-  const handleShare = useCallback(async () => {
+  // The raw resource, never the decrypted copy, so a group article's
+  // encrypted title or content can't end up in a public post.
+  const shareArticle = useMemo<ShareToTorqArticle | null>(
+    () =>
+      !articleData || !identifier || !name
+        ? null
+        : {
+            authorName: qortalMetadata?.name || name,
+            identifier,
+            title: articleData.title || '',
+            type: articleData.type === 'episode' ? 'episode' : 'essay',
+            hideTitle: Boolean(articleData.groupId) && !articleData.title,
+            carryConversation: !articleData.groupId,
+          },
+    [articleData, identifier, name, qortalMetadata?.name]
+  );
+
+  // Copies the article link (the reader's S shortcut), like the share menu
+  const handleCopyLink = useCallback(async () => {
+    if (!shareArticle) return;
     try {
-      if (!identifier) {
-        showError('Failed to copy link. Please try again. Missing article ID.');
-        return;
-      }
-      if (!name) {
-        showError(
-          'Failed to copy link. Please try again. Missing author name.'
-        );
-        return;
-      }
-      const articleUrl = `qortal://APP/${useTestIdentifiers ? 'a-test-2' : 'Subwire'}/article/${encodeURIComponent(name)}/${encodeURIComponent(identifier)}`;
-      await copyToClipboard(articleUrl);
+      await copyToClipboard(
+        buildArticleLink(shareArticle.authorName, shareArticle.identifier)
+      );
       showSuccess('Link copied to clipboard!');
     } catch (error) {
       console.error('Error copying to clipboard:', error);
       showError('Failed to copy link. Please try again.');
     }
-  }, [identifier, name]);
+  }, [shareArticle]);
 
   const handleDelete = async () => {
     if (!qortalMetadata || !articleData) return;
@@ -701,9 +656,7 @@ export const ArticlePage = () => {
   };
 
   // Get avatar URL
-  const avatarUrl = name
-    ? `/arbitrary/THUMBNAIL/${name}/qortal_avatar?apiVersion=2`
-    : undefined;
+  const avatarUrl = name ? getAvatarUrl(name) : undefined;
 
   // Get cover image URL from data
   const coverImageUrl =
@@ -726,10 +679,9 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
-        <LoadingContainer>
-          <CircularProgress />
-        </LoadingContainer>
+        <ArticlePageSkeleton onRetry={refetch} />
       </>
     );
   }
@@ -741,6 +693,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <ErrorContainer>
           <ErrorIcon>🔍</ErrorIcon>
@@ -772,6 +725,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <ErrorContainer>
           <ErrorIcon>⚠️</ErrorIcon>
@@ -803,6 +757,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <Box sx={{ textAlign: 'center' }}>
@@ -822,6 +777,7 @@ export const ArticlePage = () => {
           <BackButton onClick={handleBack} size="large">
             <ArrowBack />
           </BackButton>
+          {searchButton}
         </MinimalHeader>
         <LoadingContainer>
           <CircularProgress size={50} />
@@ -832,24 +788,26 @@ export const ArticlePage = () => {
 
   return (
     <>
+      <ReadingProgress targetRef={readerRef} />
+      <ScrollToTop />
       {/* Minimal header with back button */}
       <MinimalHeader>
         <BackButton onClick={handleBack} size="large">
           <ArrowBack />
         </BackButton>
+        {searchButton}
+        {name && (
+          <PublisherMenuButton
+            name={name}
+            size="large"
+            menuAlign="left"
+            buttonSx={floatingMenuButtonSx}
+          />
+        )}
       </MinimalHeader>
 
       {/* Hero section with article header info */}
-      <HeroSection
-        sx={{
-          backgroundImage: coverImageUrl
-            ? `linear-gradient(rgba(0, 0, 0, 0.65), rgba(0, 0, 0, 0.65)), url(${coverImageUrl})`
-            : undefined,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-        }}
-      >
+      <HeroSection sx={heroCoverSx} style={heroCoverStyle(coverImageUrl)}>
         <HeroContent>
           {/* Title */}
           <ArticleTitle variant="h1">{displayArticleData.title}</ArticleTitle>
@@ -861,8 +819,11 @@ export const ArticlePage = () => {
 
           {/* Author and Actions */}
           <AuthorSection>
-            <AuthorInfo onClick={() => navigate(`/author/${name}`)}>
-              <StyledAvatar src={avatarUrl}>
+            <AuthorInfo
+              onClick={() => navigate(`/author/${name}`)}
+              {...keyboardLinkProps(() => navigate(`/author/${name}`))}
+            >
+              <StyledAvatar src={avatarUrl} alt={name}>
                 {name?.[0]?.toUpperCase()}
               </StyledAvatar>
               <Box>
@@ -880,6 +841,12 @@ export const ArticlePage = () => {
                   >
                     {timeAgo}
                   </Typography>
+                  <ReadingMeta
+                    content={displayArticleData.content}
+                    type={displayArticleData.type}
+                    videos={videosWithMetadata}
+                    audios={audiosWithMetadata}
+                  />
                 </Box>
               </Box>
             </AuthorInfo>
@@ -926,43 +893,50 @@ export const ArticlePage = () => {
                   </Button>
                 </>
               )}
-              <IconButton
+              <LikeButton
+                variant="hero"
+                liked={hasLiked}
+                count={likeCount}
+                loading={isLikeLoading}
+                disabled={cannotLike || isLikePending}
+                disabledReason={likeBlockedReason}
                 onClick={handleLike}
-                disabled={cannotLike || isLikeLoading}
-                sx={{
-                  color: hasLiked ? '#f91880' : 'white',
-                  bgcolor: hasLiked
-                    ? 'rgba(249, 24, 128, 0.2)'
-                    : 'rgba(255, 255, 255, 0.1)',
-                  '&:hover': {
-                    bgcolor: hasLiked
-                      ? 'rgba(249, 24, 128, 0.3)'
-                      : 'rgba(255, 255, 255, 0.2)',
-                  },
-                  '&:disabled': {
-                    opacity: 0.5,
-                    cursor: 'not-allowed',
-                  },
-                }}
-              >
-                {isLikeLoading ? (
-                  <CircularProgress size={24} sx={{ color: 'white' }} />
-                ) : hasLiked ? (
-                  <Favorite />
-                ) : (
-                  <FavoriteBorder />
-                )}
-              </IconButton>
-              <IconButton
-                onClick={handleShare}
-                sx={{
+              />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="hero"
+                  names={likerNames}
+                  currentName={auth?.name}
+                  max={3}
+                />
+              )}
+              <TipAuthorButton
+                name={name}
+                articleIdentifier={identifier}
+                allowComment={!articleData.groupId}
+                appearance="hero-icon"
+              />
+              <ArticleShareMenu
+                article={shareArticle}
+                buttonSx={{
                   color: 'white',
                   bgcolor: 'rgba(255, 255, 255, 0.1)',
                   '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.2)' },
                 }}
-              >
-                <Share />
-              </IconButton>
+              />
+              {!articleData.groupId && (
+                <IconButton
+                  aria-label="Comments"
+                  onClick={() => scrollToComments()}
+                  sx={{
+                    color: 'white',
+                    bgcolor: 'rgba(255, 255, 255, 0.1)',
+                    '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.2)' },
+                  }}
+                >
+                  <ChatBubbleOutline />
+                </IconButton>
+              )}
             </Box>
           </AuthorSection>
         </HeroContent>
@@ -1023,13 +997,9 @@ export const ArticlePage = () => {
                 />
               </VideoPlayerContainer>
             )}
-          {videosWithMetadata[0]?.metadata?.fileSize && (
+          {(videosWithMetadata[0]?.metadata?.fileSize ?? 0) > 0 && (
             <Box sx={{ mt: 1, textAlign: 'center' }}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontSize: '18px' }}
-              >
+              <Typography variant="caption" color="text.secondary">
                 File size:{' '}
                 {formatBytes(videosWithMetadata[0].metadata.fileSize)}
               </Typography>
@@ -1059,13 +1029,9 @@ export const ArticlePage = () => {
                 />
               </Box>
             )}
-          {audiosWithMetadata[0]?.metadata?.fileSize && (
+          {(audiosWithMetadata[0]?.metadata?.fileSize ?? 0) > 0 && (
             <Box sx={{ mt: 1, textAlign: 'center' }}>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontSize: '18px' }}
-              >
+              <Typography variant="caption" color="text.secondary">
                 File size:{' '}
                 {formatBytes(audiosWithMetadata[0].metadata.fileSize)}
               </Typography>
@@ -1074,6 +1040,12 @@ export const ArticlePage = () => {
 
           {/* Article Content */}
           <Container maxWidth="md" sx={{ py: 4 }}>
+            <HiddenPublisherNotice name={name} sx={{ mb: 3 }} />
+            <ReaderToolbar
+              contentRef={readerRef}
+              html={processedContent}
+              onCopyLink={handleCopyLink}
+            />
             {/* Show paywall if content is encrypted and decryption failed */}
             {articleData.encryptedContent && decryptionFailed ? (
               <EncryptedContentContainer>
@@ -1127,6 +1099,7 @@ export const ArticlePage = () => {
               </EncryptedContentContainer>
             ) : (
               <ArticleContent
+                ref={readerRef}
                 onClick={(e) => {
                   const target = e.target as HTMLElement;
                   const link = target.closest('a');
@@ -1186,57 +1159,67 @@ export const ArticlePage = () => {
 
             {/* Action Bar */}
             <ActionBar>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <IconButton
-                  onClick={handleLike}
-                  disabled={cannotLike || isLikeLoading}
-                  size="large"
-                  sx={
-                    hasLiked
-                      ? { color: '#f91880' }
-                      : cannotLike || isLikeLoading
-                        ? { opacity: 0.5, cursor: 'not-allowed' }
-                        : {}
-                  }
-                >
-                  {isLikeLoading ? (
-                    <CircularProgress size={24} />
-                  ) : hasLiked ? (
-                    <Favorite color="error" />
-                  ) : (
-                    <FavoriteBorder />
-                  )}
-                </IconButton>
-                <Typography
-                  variant="body2"
-                  color={hasLiked ? '#f91880' : 'text.secondary'}
-                >
-                  {likeCount}
-                </Typography>
-              </Box>
+              <LikeButton
+                variant="bar"
+                liked={hasLiked}
+                count={likeCount}
+                loading={isLikeLoading}
+                disabled={cannotLike || isLikePending}
+                disabledReason={likeBlockedReason}
+                onClick={handleLike}
+              />
+              {!isLikeLoading && (
+                <LikersAvatars
+                  variant="bar"
+                  names={likerNames}
+                  currentName={auth?.name}
+                />
+              )}
+              <ArticleShareMenu article={shareArticle} size="large" />
+              {!articleData.groupId && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <IconButton
+                    aria-label="Comments"
+                    size="large"
+                    onClick={() => scrollToComments()}
+                  >
+                    <ChatBubbleOutline />
+                  </IconButton>
+                  <Typography variant="body2" color="text.secondary">
+                    {commentCount}
+                  </Typography>
+                </Box>
+              )}
+              {/* Tipping last, so the other actions stay together on the
+                  left, and the supporters sit next to Tip or wrap alone */}
+              <TipAuthorButton
+                name={name}
+                articleIdentifier={identifier}
+                allowComment={!articleData.groupId}
+              />
+              <TipSupporters
+                article={identifier}
+                author={name}
+                withComments={!articleData.groupId}
+              />
             </ActionBar>
 
-            {/* Comments Section */}
-            {/* <CommentSection>
-              <Typography variant="h5" fontWeight={600} gutterBottom>
-                Comments (0)
-              </Typography>
-
-              <Box sx={{ mb: 4 }}>
-                <TextField
-                  fullWidth
-                  multiline
-                  rows={3}
-                  placeholder="Share your thoughts..."
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  sx={{ mb: 2 }}
-                />
-                <Button variant="contained">Post Comment</Button>
-              </Box>
-            </CommentSection> */}
+            <Suspense fallback={<Skeleton height={120} />}>
+              <CommentsSection
+                publisher={commentsPublisher}
+                identifier={identifier || ''}
+                articleTitle={displayArticleData.title}
+                isGroup={!!articleData.groupId}
+                highlightC={searchParams.get('comment')}
+              />
+            </Suspense>
           </Container>
         </ContentContainer>
+        <EndOfArticle
+          name={name}
+          identifier={identifier}
+          hideSubscribe={isAuthor || !!articleData.encryptedContent}
+        />
       </ContentSection>
 
       <Dialog

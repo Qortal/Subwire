@@ -1,22 +1,20 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { styled } from '@mui/system';
 import {
   Typography,
   Menu,
-  MenuItem,
   CircularProgress,
   Avatar,
-  Box,
-  Chip,
+  type PopoverActions,
 } from '@mui/material';
 import PersonIcon from '@mui/icons-material/Person';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
-import CheckIcon from '@mui/icons-material/Check';
-import StarIcon from '@mui/icons-material/Star';
 import { useGlobal, showError, showSuccess, useAuth } from 'qapp-core';
 import { useNavigate } from 'react-router-dom';
 import { useAtom, useSetAtom } from 'jotai';
 import { preferredNamesMapAtom } from '../state/global/profile';
+import { avatarUrl } from '../utils/avatarUrl';
+import { NameSwitchList } from './NameSwitchList';
 import {
   userNamesAtom,
   isLoadingUserNamesAtom,
@@ -70,37 +68,6 @@ const ArrowIcon = styled(KeyboardArrowDownIcon)(() => ({
   flexShrink: 0,
 }));
 
-const StyledMenuItem = styled(MenuItem)(({ theme }) => ({
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  padding: theme.spacing(1.5, 2),
-  minWidth: '240px',
-  '&:hover': {
-    backgroundColor:
-      theme.palette.mode === 'dark'
-        ? 'rgba(99, 102, 241, 0.15)'
-        : 'rgba(99, 102, 241, 0.1)',
-  },
-}));
-
-const PrimaryBadge = styled(Chip)(({ theme }) => ({
-  height: '20px',
-  fontSize: '11px',
-  fontWeight: 600,
-  borderRadius: '10px',
-  backgroundColor:
-    theme.palette.mode === 'dark'
-      ? 'rgba(255, 193, 7, 0.2)'
-      : 'rgba(255, 193, 7, 0.15)',
-  color: theme.palette.mode === 'dark' ? '#ffc107' : '#f57c00',
-  '& .MuiChip-icon': {
-    fontSize: '14px',
-    marginLeft: '4px',
-    color: 'inherit',
-  },
-}));
-
 export function NameSwitcher() {
   const { auth } = useGlobal();
   const { switchName } = useAuth();
@@ -114,6 +81,8 @@ export function NameSwitcher() {
   const setUserNames = useSetAtom(userNamesAtom);
   const setIsLoadingUserNames = useSetAtom(isLoadingUserNamesAtom);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const menuActionRef = useRef<PopoverActions>(null);
+  const menuPaperRef = useRef<HTMLDivElement>(null);
   const [isSwitching, setIsSwitching] = useState(false);
   const menuOpen = Boolean(anchorEl);
 
@@ -154,6 +123,22 @@ export function NameSwitcher() {
   const handleMenuClose = () => {
     setAnchorEl(null);
   };
+
+  // The menu opens above the button and keeps the tallest height it has had
+  // while open. Searching only shrinks the list, and a shorter menu would
+  // move its top, with the search field, down on every keystroke. When the
+  // list grows (names loaded), the menu moves to stay attached to the button.
+  const lockMenuHeight = useCallback(() => {
+    const paper = menuPaperRef.current;
+    if (paper) {
+      paper.style.minHeight = `min(${paper.offsetHeight}px, calc(100% - 32px))`;
+    }
+  }, []);
+
+  const updateMenuPosition = useCallback(() => {
+    lockMenuHeight();
+    menuActionRef.current?.updatePosition();
+  }, [lockMenuHeight]);
 
   const handleNameSwitch = async (name: string) => {
     if (!switchName || name === auth?.name) {
@@ -291,10 +276,15 @@ export function NameSwitcher() {
 
   return (
     <>
-      <NameSwitcherButton onClick={handleMenuClick} disabled={isSwitching}>
+      <NameSwitcherButton
+        onClick={handleMenuClick}
+        disabled={isSwitching}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+      >
         <NameInfo>
           <Avatar
-            src={`/arbitrary/THUMBNAIL/${currentName}/qortal_avatar?async=true`}
+            src={avatarUrl(currentName)}
             alt={`${currentName} avatar`}
             sx={{ width: 32, height: 32 }}
           >
@@ -345,6 +335,8 @@ export function NameSwitcher() {
         anchorEl={anchorEl}
         open={menuOpen}
         onClose={handleMenuClose}
+        action={menuActionRef}
+        TransitionProps={{ onEntering: lockMenuHeight }}
         anchorOrigin={{
           vertical: 'top',
           horizontal: 'center',
@@ -354,6 +346,7 @@ export function NameSwitcher() {
           horizontal: 'center',
         }}
         PaperProps={{
+          ref: menuPaperRef,
           sx: {
             borderRadius: '10px',
             boxShadow: (theme) =>
@@ -364,57 +357,15 @@ export function NameSwitcher() {
           },
         }}
       >
-        {isLoading ? (
-          <StyledMenuItem>
-            <CircularProgress size={20} />
-          </StyledMenuItem>
-        ) : names.length === 0 ? (
-          <StyledMenuItem disabled>
-            <Typography variant="body2" color="text.secondary">
-              No names found
-            </Typography>
-          </StyledMenuItem>
-        ) : (
-          names.map((name) => {
-            const isPrimary = name === auth?.primaryName;
-            const isCurrent = name === currentName;
-
-            return (
-              <StyledMenuItem
-                key={name}
-                onClick={() => handleNameSwitch(name)}
-                disabled={isSwitching}
-              >
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 1,
-                    flex: 1,
-                  }}
-                >
-                  <Typography
-                    variant="body1"
-                    fontWeight={isCurrent ? 700 : 400}
-                    sx={{ fontSize: '14px' }}
-                  >
-                    @{name}
-                  </Typography>
-                  {isPrimary && (
-                    <PrimaryBadge
-                      icon={<StarIcon />}
-                      label="Primary"
-                      size="small"
-                    />
-                  )}
-                </Box>
-                {isCurrent && (
-                  <CheckIcon sx={{ fontSize: '18px', color: 'primary.main' }} />
-                )}
-              </StyledMenuItem>
-            );
-          })
-        )}
+        <NameSwitchList
+          names={names}
+          currentName={currentName}
+          primaryName={auth?.primaryName ?? undefined}
+          isLoading={isLoading}
+          disabled={isSwitching}
+          onSelect={handleNameSwitch}
+          onLayoutChange={updateMenuPosition}
+        />
       </Menu>
     </>
   );

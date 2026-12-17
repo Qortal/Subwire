@@ -14,19 +14,29 @@
 
 // Matches bare qortal:// or http(s):// URLs in plain text.
 // The negative lookbehind prevents matching URLs that are already inside
-// an HTML attribute value (href="..." or src="...").
+// an HTML attribute value (href="..." or src="..."), and the page address
+// inside a blob: URL (an article image ref shown as text in a code block).
 const BARE_URL_REGEX =
-  /(?<!['"=])(qortal:\/\/[^\s<>"']+|https?:\/\/[^\s<>"']+)/g;
+  /(?<!['"=]|blob:)(qortal:\/\/[^\s<>"']+|https?:\/\/[^\s<>"']+)/g;
 
 export function processLinks(html: string): string {
   // Split on HTML tags so we can identify text nodes vs tag content.
   // The capturing group keeps the delimiters in the resulting array.
   const parts = html.split(/(<[^>]*>)/);
+  // How many <a> elements the current text node sits in. Text inside a link
+  // (such as a URL marked already autolinked) must not be wrapped again.
+  let anchorDepth = 0;
 
   return parts
     .map((part) => {
       // If the part looks like an HTML tag, leave it untouched.
-      if (part.startsWith('<')) return part;
+      if (part.startsWith('<')) {
+        if (/^<a[\s>]/i.test(part)) anchorDepth++;
+        else if (/^<\/a\s*>/i.test(part))
+          anchorDepth = Math.max(0, anchorDepth - 1);
+        return part;
+      }
+      if (anchorDepth > 0) return part;
 
       // It's a text node — replace bare URLs.
       return part.replace(BARE_URL_REGEX, (url) => {

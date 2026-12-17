@@ -14,6 +14,7 @@ import {
   SelectChangeEvent,
 } from '@mui/material';
 import { TextEditor } from './TextEditor/TextEditor';
+import { extractTextFromHTML } from './TextEditor/utils';
 import { styled } from '@mui/system';
 import { useState, useEffect, useRef } from 'react';
 import CloseIcon from '@mui/icons-material/Close';
@@ -242,6 +243,12 @@ const SelectedBadge = styled(Box)(({ theme }) => ({
   boxShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
 }));
 
+// Quill's semantic HTML writes every space as &nbsp;, so long descriptions
+// can't wrap. Keep &nbsp; only where HTML would collapse a plain space: in runs
+// of spaces and next to a tag.
+const restoreSpaces = (html: string) =>
+  html.replace(/(?<!>|&nbsp;)&nbsp;(?!<|&nbsp;)/g, ' ');
+
 interface VideoMetadataDialogProps {
   open: boolean;
   onClose: (saved: boolean) => void;
@@ -274,6 +281,7 @@ export const VideoMetadataDialog = ({
 
   // Reset form when dialog opens with new video
   useEffect(() => {
+    let previewUrl: string | undefined;
     if (open && videoFile) {
       // Set default title from filename
       const nameWithoutExt = videoFile.name.replace(/\.[^/.]+$/, '');
@@ -289,7 +297,7 @@ export const VideoMetadataDialog = ({
       setIsExtractingFrames(true);
 
       // Create video preview URL
-      const previewUrl = URL.createObjectURL(videoFile);
+      previewUrl = URL.createObjectURL(videoFile);
       setVideoPreview(previewUrl);
 
       // Extract frames from video
@@ -318,10 +326,10 @@ export const VideoMetadataDialog = ({
         });
     }
 
-    // Cleanup
+    // Cleanup: revoke the URL this run created
     return () => {
-      if (videoPreview) {
-        URL.revokeObjectURL(videoPreview);
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
       }
     };
   }, [open, videoFile]);
@@ -404,7 +412,7 @@ export const VideoMetadataDialog = ({
       onSave({
         title: title.trim(),
         description: description.trim(),
-        htmlDescription: htmlDescription.trim(),
+        htmlDescription: restoreSpaces(htmlDescription.trim()),
         duration,
         videoImage,
         extracts: extractedFrames,
@@ -568,19 +576,23 @@ export const VideoMetadataDialog = ({
               >
                 <TextEditor
                   inlineContent={htmlDescription}
-                  setInlineContent={setHtmlDescription}
+                  setInlineContent={(html: string) => {
+                    setHtmlDescription(html);
+                    // Plain text for Q-Tube's search snippet
+                    setDescription(extractTextFromHTML(html, Infinity));
+                  }}
                 />
               </Box>
             </Box>
 
             <FormControl fullWidth required>
-              <InputLabel id="video-category-label">Category *</InputLabel>
+              <InputLabel id="video-category-label">Category</InputLabel>
               <Select
                 labelId="video-category-label"
                 value={selectedCategory?.id?.toString() || ''}
                 onChange={handleCategoryChange}
                 required
-                input={<OutlinedInput label="Category *" />}
+                input={<OutlinedInput label="Category" />}
                 sx={{
                   borderRadius: 2,
                   '&:hover .MuiOutlinedInput-notchedOutline': {

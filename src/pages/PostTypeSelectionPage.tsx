@@ -18,8 +18,10 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useGlobal } from 'qapp-core';
 import { useState, useEffect } from 'react';
-import { loadDrafts, deleteDraft, type ArticleDraft } from '../utils/draftStorage';
+import { loadDrafts, type ArticleDraft } from '../utils/draftStorage';
+import { useDraftDeleteWithUndo } from '../hooks/useDraftDeleteWithUndo';
 import { formatDistanceToNow } from 'date-fns';
+import { MyPublicationsLink } from '../components/MyPublicationsLink';
 
 const PageContainer = styled(Box)(({ theme }) => ({
   minHeight: 'calc(100vh - 64px)',
@@ -91,6 +93,7 @@ export const PostTypeSelectionPage = () => {
   const navigate = useNavigate();
   const { auth } = useGlobal();
   const [drafts, setDrafts] = useState<ArticleDraft[]>([]);
+  const { deleteWithUndo, undoSnackbar } = useDraftDeleteWithUndo(setDrafts);
 
   useEffect(() => {
     const fetchDrafts = async () => {
@@ -116,26 +119,19 @@ export const PostTypeSelectionPage = () => {
   const handleOpenDraft = (draft: ArticleDraft) => {
     if (draft.isEdit) {
       // Navigate to edit page
-      navigate(`/article/${draft.userName}/${draft.originalIdentifier}/edit`);
+      navigate(`/edit/${draft.userName}/${draft.originalIdentifier}`, {
+        state: { draftId: draft.id },
+      });
     } else {
       // Navigate to write page with draft
       navigate(`/write/${draft.type}`, { state: { draftId: draft.id } });
     }
   };
 
-  const handleDeleteDraft = async (
-    e: React.MouseEvent,
-    draftId: string
-  ) => {
+  const handleDeleteDraft = (e: React.MouseEvent, draft: ArticleDraft) => {
     e.stopPropagation();
     if (!auth?.name) return;
-
-    try {
-      await deleteDraft(auth.name, draftId);
-      setDrafts((prev) => prev.filter((d) => d.id !== draftId));
-    } catch (error) {
-      console.error('Error deleting draft:', error);
-    }
+    deleteWithUndo(auth.name, draft);
   };
 
   return (
@@ -195,6 +191,8 @@ export const PostTypeSelectionPage = () => {
           </TypeCard>
         </CardsContainer>
 
+        <MyPublicationsLink />
+
         {/* Drafts Section */}
         {auth?.name && drafts.length > 0 && (
           <DraftsSection>
@@ -241,8 +239,8 @@ export const PostTypeSelectionPage = () => {
                         </Box>
                         <IconButton
                           edge="end"
-                          aria-label="delete"
-                          onClick={(e) => handleDeleteDraft(e, draft.id)}
+                          aria-label="Delete draft"
+                          onClick={(e) => handleDeleteDraft(e, draft)}
                           sx={{ 
                             '&:hover': { 
                               color: 'error.main',
@@ -262,6 +260,7 @@ export const PostTypeSelectionPage = () => {
           </DraftsSection>
         )}
       </ContentWrapper>
+      {undoSnackbar}
     </PageContainer>
   );
 };

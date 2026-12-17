@@ -20,10 +20,10 @@ import {
   Share as ShareIcon,
   Edit as EditIcon,
   People as PeopleIcon,
+  Search as SearchIcon,
 } from '@mui/icons-material';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ResourceListDisplay,
   LoaderListStatus,
   useGlobal,
   showError,
@@ -36,15 +36,27 @@ import {
   ENTITY_ROOT,
   GROUP_PRIVATE_ARTICLE,
   GROUP_PRIVATE_EPISODE,
-} from '../utils/articleQdn';
+} from '../utils/articleLabels';
 import { ArticleCard } from '../components/ArticleCard';
+import { HiddenPublisherNotice } from '../components/HiddenPublisherNotice';
+import { PublisherMenuButton } from '../components/PublisherMenuButton';
+import { floatingMenuButtonSx } from '../components/publisherMenuSx';
+import { ArticleFeedList } from '../components/ArticleFeedList';
+import { ScrollToTop } from '../components/ScrollToTop';
 import { copyToClipboard } from '../utils/clipboard';
+import { authorLink } from '../utils/appLinks';
 import { useFetchProfile } from '../hooks/useFetchProfile';
+import { avatarUrl as getAvatarUrl } from '../utils/avatarUrl';
 import { useGroupDetails } from '../hooks/useGroupDetails';
+import { useIsAccountLoading } from '../hooks/useAccountStatus';
 import { EditProfileModal } from '../components/EditProfileModal';
 import { useAtom } from 'jotai';
 import { profileDataAtom, profileNameAtom } from '../state/global/profile';
 import { useTestIdentifiers } from '../constants/qdn';
+import { openSearchDialog } from '../state/global/search';
+import { TipAuthorButton } from '../components/TipAuthorButton';
+import { ProfileChip } from '../components/profile/ProfileChip';
+import { WriterSupportChips } from '../components/profile/WriterSupportChips';
 
 // Minimal header with just a home button
 const MinimalHeader = styled(Box)(({ theme }) => ({
@@ -52,6 +64,8 @@ const MinimalHeader = styled(Box)(({ theme }) => ({
   top: theme.spacing(2),
   left: theme.spacing(2),
   zIndex: 100,
+  display: 'flex',
+  gap: theme.spacing(1),
   [theme.breakpoints.down('sm')]: {
     top: theme.spacing(1.5),
     left: theme.spacing(1.5),
@@ -84,7 +98,8 @@ const HomeButton = styled(IconButton)(({ theme }) => ({
 
 // Hero section with author info
 const HeroSection = styled(Box)(({ theme }) => ({
-  height: 500,
+  // Grows with a long bio and a row of chips, so its buttons stay in view
+  minHeight: 500,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
@@ -108,9 +123,10 @@ const HeroSection = styled(Box)(({ theme }) => ({
     pointerEvents: 'none',
   },
   [theme.breakpoints.down('sm')]: {
-    height: 560,
-    paddingTop: theme.spacing(6),
-    paddingBottom: theme.spacing(6),
+    height: 'auto',
+    minHeight: 360,
+    paddingTop: theme.spacing(8),
+    paddingBottom: theme.spacing(4),
   },
 }));
 
@@ -173,25 +189,6 @@ const EmptyState = styled(Box)(({ theme }) => ({
   color: theme.palette.text.secondary,
 }));
 
-const SubscriberChip = styled(Chip)(({ theme }) => ({
-  backgroundColor:
-    theme.palette.mode === 'dark'
-      ? 'rgba(255, 255, 255, 0.15)'
-      : 'rgba(0, 0, 0, 0.08)',
-  color: theme.palette.text.primary,
-  fontWeight: 600,
-  fontSize: '0.9rem',
-  padding: theme.spacing(0.5, 1),
-  height: 'auto',
-  '& .MuiChip-icon': {
-    color: theme.palette.primary.main,
-  },
-  [theme.breakpoints.down('sm')]: {
-    fontSize: '0.8rem',
-    padding: theme.spacing(0.4, 0.8),
-  },
-}));
-
 export const ProfilePage = () => {
   const navigate = useNavigate();
   const { name } = useParams<{ name: string }>();
@@ -209,18 +206,25 @@ export const ProfilePage = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [coverImageLoaded, setCoverImageLoaded] = useState(false);
 
-  // State to control when to show the list (wait for profile groupId check)
-  const [isReadyToShowList, setIsReadyToShowList] = useState(false);
+  // State to control when to show the list (wait for profile groupId check).
+  // Holds the author name the list is ready for, so a new author starts over.
+  const [readyListName, setReadyListName] = useState<string | null>(null);
+  const isReadyToShowList = readyListName === (name || '');
 
-  // Check if this is the logged-in user's profile
-  const isOwnProfile = auth?.name === name;
+  // Check if this is the logged-in user's profile (once the account is known)
+  const isAccountLoading = useIsAccountLoading();
+  const isOwnProfile = !isAccountLoading && auth?.name === name;
 
   // Get global profile data for own profile
   const [globalProfileData] = useAtom(profileDataAtom);
   const [profileName] = useAtom(profileNameAtom);
 
   // Fetch profile data for other users (or own profile if not in global state)
-  const { profile: fetchedProfile, refetch } = useFetchProfile(name || '');
+  const {
+    profile: fetchedProfile,
+    isLoading: isLoadingFetchedProfile,
+    refetch,
+  } = useFetchProfile(name || '');
 
   // Use global state for own profile if it matches, otherwise use fetched profile
   const profile =
@@ -235,18 +239,17 @@ export const ProfilePage = () => {
   const {
     status,
     isOwner,
-    loading: subscriptionLoading,
+    loading: subscriptionCheckLoading,
   } = useCheckSubscriptionStatus({
     address: auth?.address ?? null,
     name: auth?.name ?? null,
     groupId: profile?.groupId ?? null,
     enabled: !isOwnProfile && !!auth?.address && !!profile?.groupId,
   });
+  const subscriptionLoading = subscriptionCheckLoading || isAccountLoading;
 
   // Get avatar URL
-  const avatarUrl = name
-    ? `/arbitrary/THUMBNAIL/${name}/qortal_avatar?async=true`
-    : undefined;
+  const avatarUrl = name ? getAvatarUrl(name) : undefined;
 
   // Handle modal close with refetch
   const handleModalClose = useCallback(() => {
@@ -264,8 +267,7 @@ export const ProfilePage = () => {
         showError('Failed to copy link. Please try again. Missing user name.');
         return;
       }
-      const profileUrl = `qortal://APP/${useTestIdentifiers ? 'a-test-2' : 'Subwire'}/author/${encodeURIComponent(name)}`;
-      await copyToClipboard(profileUrl);
+      await copyToClipboard(authorLink(name));
       showSuccess('Profile link copied to clipboard!');
     } catch (error) {
       console.error('Error copying to clipboard:', error);
@@ -317,43 +319,29 @@ export const ProfilePage = () => {
     img.onload = () => setCoverImageLoaded(true);
   }, [profile?.coverImage]);
 
-  // Track previous profile existence to detect when profile actually loads
-  const prevProfileExistsRef = useRef(false);
-  
-  // Wait up to 3 seconds for profile to load before showing the list
-  // This ensures encrypted content is included from the start if available
-  useEffect(() => {
-    // Reset when name changes
-    setIsReadyToShowList(false);
-    prevProfileExistsRef.current = false;
+  // The list can show once the profile has loaded (or is known to be missing)
+  // and, if it has a group, once the group search prefixes are built, so
+  // group content is included from the start.
+  const profileSettled = !!profile || !isLoadingFetchedProfile;
+  const groupPrefixesSettled =
+    !profile?.groupId || (!!encryptedArticlePrefix && !!encryptedEpisodePrefix);
+  const canShowList = profileSettled && groupPrefixesSettled;
 
-    // Set up 3-second timeout
+  // Wait up to 3 seconds for that before showing the list anyway
+  useEffect(() => {
+    const listName = name || '';
+    if (canShowList) {
+      setReadyListName(listName);
+      return;
+    }
+
     const timeout = setTimeout(() => {
-      setIsReadyToShowList(true);
+      setReadyListName(listName);
     }, 3000);
 
-    // If we get a profile (with or without groupId), we can show the list immediately
-    const checkProfile = () => {
-      const currentProfile =
-        isOwnProfile && profileName === name
-          ? globalProfileData
-          : fetchedProfile;
-
-      const profileExists = currentProfile !== null && currentProfile !== undefined;
-      
-      // Only trigger if profile existence changed from false to true
-      if (profileExists && !prevProfileExistsRef.current) {
-        prevProfileExistsRef.current = true;
-        clearTimeout(timeout);
-        setIsReadyToShowList(true);
-      }
-    };
-
-    checkProfile();
-
-    // Cleanup timeout on unmount or name change
+    // Cleanup timeout on unmount, name change, or once the list can show
     return () => clearTimeout(timeout);
-  }, [name, isOwnProfile, profileName]);
+  }, [name, canShowList]);
 
   // Track previous episode search prefix to detect when it actually changes
   const prevEpisodeSearchPrefixRef = useRef<string | null>(null);
@@ -382,87 +370,63 @@ export const ProfilePage = () => {
     buildPrefix();
   }, [identifierOperations]);
 
-  // Track previous values to detect when they actually change
-  const prevGroupIdRef = useRef<number | undefined>(undefined);
-  const prevEncryptedArticlePrefixRef = useRef<string | null>(null);
-  const prevEncryptedEpisodePrefixRef = useRef<string | null>(null);
-  
+  // Group of the profile shown on this page. A number, so the effect below
+  // re-runs exactly when the group is known or changes.
+  const profileGroupId = profile?.groupId;
+
   // Build encrypted article/episode search prefixes if a groupId is available
   // This runs independently and doesn't block the main content loading
   useEffect(() => {
+    let cancelled = false;
+
     const buildEncryptedPrefixes = async () => {
       if (!identifierOperations || !name) {
         return;
       }
 
-      // Try to get groupId from either source
-      // For own profile: use globalProfileData if available (loads faster)
-      // For other profiles: use fetchedProfile when it loads
-      const groupId = isOwnProfile
-        ? globalProfileData?.groupId
-        : fetchedProfile?.groupId;
-
-      // Only rebuild if groupId actually changed
-      if (groupId === prevGroupIdRef.current) {
-        return;
-      }
-      
-      prevGroupIdRef.current = groupId;
-
-      if (!groupId) {
+      if (!profileGroupId) {
         // No group attached - clear any existing prefixes
-        if (prevEncryptedArticlePrefixRef.current !== null) {
-          prevEncryptedArticlePrefixRef.current = null;
-          setEncryptedArticlePrefix(null);
-        }
-        if (prevEncryptedEpisodePrefixRef.current !== null) {
-          prevEncryptedEpisodePrefixRef.current = null;
-          setEncryptedEpisodePrefix(null);
-        }
+        setEncryptedArticlePrefix(null);
+        setEncryptedEpisodePrefix(null);
         return;
       }
 
       try {
-        // Build prefix for encrypted articles
-        const encryptedArticlePfx =
-          await identifierOperations.buildSearchPrefix(
-            groupId.toString(),
+        // Build prefixes for encrypted articles and episodes
+        const [encryptedArticlePfx, encryptedEpisodePfx] = await Promise.all([
+          identifierOperations.buildSearchPrefix(
+            profileGroupId.toString(),
             '',
             GROUP_PRIVATE_ARTICLE
-          );
-        
-        // Only update if prefix actually changed
-        if (encryptedArticlePfx !== prevEncryptedArticlePrefixRef.current) {
-          prevEncryptedArticlePrefixRef.current = encryptedArticlePfx;
-          setEncryptedArticlePrefix(encryptedArticlePfx);
-        }
-
-        // Build prefix for encrypted episodes
-        const encryptedEpisodePfx =
-          await identifierOperations.buildSearchPrefix(
-            groupId.toString(),
+          ),
+          identifierOperations.buildSearchPrefix(
+            profileGroupId.toString(),
             '',
             GROUP_PRIVATE_EPISODE
-          );
-        
-        // Only update if prefix actually changed
-        if (encryptedEpisodePfx !== prevEncryptedEpisodePrefixRef.current) {
-          prevEncryptedEpisodePrefixRef.current = encryptedEpisodePfx;
-          setEncryptedEpisodePrefix(encryptedEpisodePfx);
-        }
+          ),
+        ]);
+        if (cancelled) return;
+
+        setEncryptedArticlePrefix(encryptedArticlePfx);
+        setEncryptedEpisodePrefix(encryptedEpisodePfx);
       } catch (error) {
         console.error('Failed to build encrypted search prefixes:', error);
       }
     };
 
     buildEncryptedPrefixes();
-  }, [identifierOperations, name, isOwnProfile]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [identifierOperations, name, profileGroupId]);
 
   // Search params for articles
   const articlesSearch = useMemo(() => {
     return {
       service: 'DOCUMENT' as any,
       name: name || '',
+      exactMatchNames: true,
       identifier: '',
       limit: 20,
       reverse: true,
@@ -474,6 +438,7 @@ export const ProfilePage = () => {
     return {
       service: 'DOCUMENT' as any,
       name: name || '',
+      exactMatchNames: true,
       identifier: '',
       limit: 20,
       reverse: true,
@@ -492,6 +457,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: episodeSearchPrefix,
           reverse: true,
           prefix: true,
@@ -505,6 +471,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedArticlePrefix,
           reverse: true,
           prefix: true,
@@ -518,6 +485,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedEpisodePrefix,
           reverse: true,
           prefix: true,
@@ -542,6 +510,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedArticlePrefix,
           reverse: true,
           prefix: true,
@@ -559,6 +528,7 @@ export const ProfilePage = () => {
         params: {
           service: 'DOCUMENT',
           name: name,
+          exactMatchNames: true,
           identifier: encryptedEpisodePrefix,
           reverse: true,
           prefix: true,
@@ -718,9 +688,30 @@ export const ProfilePage = () => {
     <>
       {/* Minimal header with just home button */}
       <MinimalHeader>
-        <HomeButton onClick={() => navigate('/')} size="large">
+        <HomeButton
+          onClick={() => navigate('/')}
+          aria-label="Home"
+          size="large"
+        >
           <HomeIcon />
         </HomeButton>
+        <HomeButton onClick={openSearchDialog} size="large" aria-label="Search">
+          <SearchIcon />
+        </HomeButton>
+        {name && (
+          <PublisherMenuButton
+            name={name}
+            size="large"
+            menuAlign="left"
+            buttonSx={{
+              ...floatingMenuButtonSx,
+              // As small as the home and search buttons on phones
+              width: { xs: 40, sm: 48 },
+              height: { xs: 40, sm: 48 },
+              '& .MuiSvgIcon-root': { fontSize: { xs: 20, sm: 24 } },
+            }}
+          />
+        )}
       </MinimalHeader>
 
       {/* Hero section with author info */}
@@ -773,10 +764,20 @@ export const ProfilePage = () => {
             {profile?.bio || ''}
           </Typography>
 
-          {/* Subscriber count */}
-          {!isOwnProfile && profile?.groupId && (
-            <Box sx={{ mt: 2, display: 'flex', justifyContent: 'center' }}>
-              {subscriptionLoading ? (
+          {/* Subscribers, and the likes and tips the writer's publications got */}
+          <Box
+            sx={{
+              mt: 2,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+              gap: 1,
+              '&:empty': { display: 'none' },
+            }}
+          >
+            {!isOwnProfile &&
+              profile?.groupId &&
+              (subscriptionLoading ? (
                 <Skeleton
                   variant="rectangular"
                   width={180}
@@ -805,14 +806,14 @@ export const ProfilePage = () => {
                     sx={{ borderRadius: 2 }}
                   />
                 ) : (
-                  <SubscriberChip
+                  <ProfileChip
                     icon={<PeopleIcon />}
                     label={`${groupDetails.memberCount} ${groupDetails.memberCount === 1 ? 'Subscriber' : 'Subscribers'}`}
                   />
                 )
-              ) : null}
-            </Box>
-          )}
+              ) : null)}
+            {name && <WriterSupportChips name={name} />}
+          </Box>
 
           <Box
             sx={{
@@ -897,6 +898,7 @@ export const ProfilePage = () => {
                   </Button>
                   <IconButton
                     onClick={handleShare}
+                    aria-label="Copy profile link"
                     sx={{
                       color: 'white',
                       bgcolor: 'rgba(255, 255, 255, 0.2)',
@@ -1000,8 +1002,10 @@ export const ProfilePage = () => {
                     )}
                   </>
                 )}
+                <TipAuthorButton name={name} appearance="hero-button" />
                 <IconButton
                   onClick={handleShare}
+                  aria-label="Copy profile link"
                   sx={{
                     color: 'white',
                     bgcolor: 'rgba(255, 255, 255, 0.2)',
@@ -1025,6 +1029,7 @@ export const ProfilePage = () => {
       {/* Content section */}
       <ContentSection>
         <ContentContainer maxWidth="lg" disableGutters={true}>
+          <HiddenPublisherNotice name={name} sx={{ mb: 3 }} />
           {/* Tabs for different content types */}
           <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 4 }}>
             <Tabs
@@ -1075,7 +1080,7 @@ export const ProfilePage = () => {
                     width: '100%',
                   }}
                 >
-                  <ResourceListDisplay
+                  <ArticleFeedList
                     styles={{
                       gap: 24,
                     }}
@@ -1124,7 +1129,7 @@ export const ProfilePage = () => {
                     width: '100%',
                   }}
                 >
-                  <ResourceListDisplay
+                  <ArticleFeedList
                     styles={{
                       gap: 24,
                     }}
@@ -1173,7 +1178,7 @@ export const ProfilePage = () => {
                     width: '100%',
                   }}
                 >
-                  <ResourceListDisplay
+                  <ArticleFeedList
                     styles={{
                       gap: 24,
                     }}
@@ -1262,6 +1267,7 @@ export const ProfilePage = () => {
           currentProfile={profile || undefined}
         />
       )}
+      <ScrollToTop />
     </>
   );
 };

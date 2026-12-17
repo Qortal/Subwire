@@ -12,7 +12,8 @@ import { notificationPermissionAtom } from '../state/global/system';
 import {
   GROUP_PRIVATE_ARTICLE,
   GROUP_PRIVATE_EPISODE,
-} from '../utils/articleQdn';
+} from '../utils/articleLabels';
+import { alertLinkAppName } from '../utils/appLinks';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
 
 declare const qortalRequest: (params: any) => Promise<any>;
@@ -49,6 +50,13 @@ const SUBSCRIPTION_EPISODE_NOTIFICATION_MESSAGE: NotificationMessage = {
   zh: '你有一集新的订阅内容',
 };
 
+// Keep the current array when the new one holds the same prefixes, so pages
+// using it don't re-render or reload their lists for nothing.
+const keepIfSame =
+  (next: string[]) =>
+  (prev: string[] | null): string[] =>
+    prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+
 /**
  * Global hook: builds subscription search prefixes into atoms and, when
  * notification permission is granted, registers NOTIFICATION_ADD for
@@ -73,81 +81,58 @@ export function useSubscriptionNotificationRegistration() {
     groupEpisodeSearchPrefixesAtom
   );
 
-  // Track previous values to detect when they actually change
-  const prevMemberGroupsRef = useRef<string>('');
-  const prevGroupArticlePrefixesRef = useRef<string>('');
-  const prevGroupEpisodePrefixesRef = useRef<string>('');
-  
+  // The member group ids as a string, so the effect below re-runs when the
+  // groups really change, not when a new Map holds the same ids
+  const memberGroupIdsKey = memberGroups
+    ? JSON.stringify(Array.from(memberGroups.keys()))
+    : null;
+  // The member group ids the stored prefixes were built for
+  const prefixesGroupIdsKeyRef = useRef<string | null>(null);
+
   // Build group subscription prefixes and store in global atoms
   useEffect(() => {
     if (
       isLoadingGroupOwnerNames ||
       !identifierOperations ||
-      memberGroups === null
+      memberGroupIdsKey === null
     ) {
       return;
     }
 
-    const groupIds = Array.from(memberGroups.keys());
-    const groupIdsString = JSON.stringify(groupIds);
-    
-    // Only rebuild if groupIds actually changed
-    if (groupIdsString === prevMemberGroupsRef.current) {
-      return;
-    }
-    
-    prevMemberGroupsRef.current = groupIdsString;
-    
+    const groupIds: number[] = JSON.parse(memberGroupIdsKey);
+
     if (groupIds.length === 0) {
-      if (prevGroupArticlePrefixesRef.current !== '[]') {
-        prevGroupArticlePrefixesRef.current = '[]';
-        setGroupArticleSearchPrefixes([]);
-      }
-      if (prevGroupEpisodePrefixesRef.current !== '[]') {
-        prevGroupEpisodePrefixesRef.current = '[]';
-        setGroupEpisodeSearchPrefixes([]);
-      }
+      prefixesGroupIdsKeyRef.current = memberGroupIdsKey;
+      setGroupArticleSearchPrefixes(keepIfSame([]));
+      setGroupEpisodeSearchPrefixes(keepIfSame([]));
       return;
     }
     let cancelled = false;
     (async () => {
       try {
-        const groupArticlePrefixes = await Promise.all(
-          groupIds.map((groupId) =>
-            identifierOperations.buildSearchPrefix(
-              groupId.toString(),
-              '',
-              GROUP_PRIVATE_ARTICLE
+        // Build both lists before storing either, so the two never hold
+        // prefixes for different groups
+        const [groupArticlePrefixes, groupEpisodePrefixes] = await Promise.all(
+          [GROUP_PRIVATE_ARTICLE, GROUP_PRIVATE_EPISODE].map((label) =>
+            Promise.all(
+              groupIds.map((groupId) =>
+                identifierOperations.buildSearchPrefix(
+                  groupId.toString(),
+                  '',
+                  label
+                )
+              )
             )
           )
         );
         if (cancelled) return;
-        
-        const articlePrefixesString = JSON.stringify(groupArticlePrefixes);
-        if (articlePrefixesString !== prevGroupArticlePrefixesRef.current) {
-          prevGroupArticlePrefixesRef.current = articlePrefixesString;
-          setGroupArticleSearchPrefixes(groupArticlePrefixes);
-        }
-
-        const groupEpisodePrefixes = await Promise.all(
-          groupIds.map((groupId) =>
-            identifierOperations.buildSearchPrefix(
-              groupId.toString(),
-              '',
-              GROUP_PRIVATE_EPISODE
-            )
-          )
-        );
-        if (cancelled) return;
-        
-        const episodePrefixesString = JSON.stringify(groupEpisodePrefixes);
-        if (episodePrefixesString !== prevGroupEpisodePrefixesRef.current) {
-          prevGroupEpisodePrefixesRef.current = episodePrefixesString;
-          setGroupEpisodeSearchPrefixes(groupEpisodePrefixes);
-        }
+        prefixesGroupIdsKeyRef.current = memberGroupIdsKey;
+        setGroupArticleSearchPrefixes(keepIfSame(groupArticlePrefixes));
+        setGroupEpisodeSearchPrefixes(keepIfSame(groupEpisodePrefixes));
       } catch (err) {
         console.error('Failed to build subscription prefixes:', err);
         if (!cancelled) {
+          prefixesGroupIdsKeyRef.current = null;
           setGroupArticleSearchPrefixes([]);
           setGroupEpisodeSearchPrefixes([]);
         }
@@ -159,7 +144,7 @@ export function useSubscriptionNotificationRegistration() {
   }, [
     identifierOperations,
     isLoadingGroupOwnerNames,
-    memberGroups,
+    memberGroupIdsKey,
     setGroupArticleSearchPrefixes,
     setGroupEpisodeSearchPrefixes,
   ]);
@@ -169,7 +154,11 @@ export function useSubscriptionNotificationRegistration() {
   
   // When permission is granted, register subscription notifications (global NOTIFICATION_ADD)
   useEffect(() => {
-    if (!notificationPermission) return;
+    if (!notificationPermission) {
+      // Turned off (Settings removes the alerts): register again when back on
+      prevNotificationValuesRef.current = '';
+      return;
+    }
     if (
       !memberGroups?.size ||
       !primaryNamesGroup?.length ||
@@ -178,13 +167,23 @@ export function useSubscriptionNotificationRegistration() {
     ) {
       return;
     }
+    // Wait until the prefixes belong to the current groups, so new group ids
+    // are never paired with the previous groups' prefixes
+    if (
+      prefixesGroupIdsKeyRef.current !== memberGroupIdsKey ||
+      groupArticleSearchPrefixes.length !== memberGroups.size ||
+      groupEpisodeSearchPrefixes.length !== memberGroups.size
+    ) {
+      return;
+    }
     
-    // Create a string representation of all dependencies to detect actual changes
+    // Compare the actual groups, owner names and prefixes, so switching
+    // account or group re-registers even when the counts stay the same
     const currentValues = JSON.stringify({
-      memberGroupsSize: memberGroups.size,
-      primaryNamesGroupLength: primaryNamesGroup.length,
-      groupArticleSearchPrefixesLength: groupArticleSearchPrefixes.length,
-      groupEpisodeSearchPrefixesLength: groupEpisodeSearchPrefixes.length,
+      groupIds: Array.from(memberGroups.keys()),
+      primaryNamesGroup,
+      groupArticleSearchPrefixes,
+      groupEpisodeSearchPrefixes,
     });
     
     // Only register if values actually changed
@@ -195,7 +194,7 @@ export function useSubscriptionNotificationRegistration() {
     prevNotificationValuesRef.current = currentValues;
     
     const groupIds = Array.from(memberGroups.keys());
-    const appName = 'subwire';
+    const appName = alertLinkAppName();
     const baseFilters = {
       service: SERVICE_DOCUMENT,
       excludeBlocked: true,
@@ -260,6 +259,7 @@ export function useSubscriptionNotificationRegistration() {
   }, [
     notificationPermission,
     memberGroups,
+    memberGroupIdsKey,
     primaryNamesGroup,
     groupArticleSearchPrefixes,
     groupEpisodeSearchPrefixes,

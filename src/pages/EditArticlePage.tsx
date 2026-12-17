@@ -1,31 +1,27 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+  lazy,
+  Suspense,
+} from 'react';
 import { styled } from '@mui/material/styles';
 import {
   Container,
   Typography,
   Box,
-  TextField,
   Button,
   IconButton,
   Paper,
-  Tabs,
-  Tab,
   Chip,
   CircularProgress,
   Alert,
 } from '@mui/material';
 import {
-  FormatBold,
-  FormatItalic,
-  FormatUnderlined,
-  FormatListBulleted,
-  FormatListNumbered,
-  FormatQuote,
-  Code,
-  Image as ImageIcon,
   Publish,
-  Undo,
-  Redo,
+  Visibility as PreviewIcon,
   Close as CloseIcon,
   CloudUpload as UploadIcon,
   ArrowBack,
@@ -33,7 +29,7 @@ import {
   AudioFile as AudioFileIcon,
 } from '@mui/icons-material';
 import { useDropzone } from 'react-dropzone';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   useGlobal,
   showError,
@@ -46,20 +42,46 @@ import {
 } from 'qapp-core';
 import {
   publishArticle,
-  restoreImagesForDisplay,
+  compressImage,
   MediaAttachment,
   ArticleMedia,
   VideoMetadata,
 } from '../utils/articleQdn';
-import { VideoMetadataDialog } from '../components/VideoMetadataDialog';
+import { LazyVideoMetadataDialog } from '../components/LazyVideoMetadataDialog';
 import { AudioPlayerDisplay } from '../components/AudioPlayerDisplay';
 import { useAudioMetadata } from '../hooks/useAudioMetadata';
 import { useVideoMetadata } from '../hooks/useVideoMetadata';
+import { useVideoSupportCheck } from '../hooks/useVideoSupportCheck';
+import { useObjectUrl } from '../hooks/useObjectUrl';
 import { useDecryptArticle } from '../hooks/useDecryptArticle';
 import { SERVICE_DOCUMENT } from '../constants/qdn';
-import { deleteDraft, generateDraftId } from '../utils/draftStorage';
-import { marked } from 'marked';
+import {
+  deleteDraft,
+  generateDraftId,
+  getDraft,
+  migrateLegacyDraft,
+  saveDraft,
+  type ArticleDraft,
+} from '../utils/draftStorage';
+import { fileToBase64, base64ToFile } from '../utils/mapHelpers';
+import { useArticleImageUrls } from '../hooks/useArticleImageUrls';
 import { ensureImageDataUrl } from '../utils/imageDataUrl';
+import type { ArticleEditorHandle } from '../components/ArticleEditor/ArticleEditor';
+import { EditorSkeleton } from '../components/ArticleEditor/EditorSkeleton';
+import { ArticlePreviewDialog } from '../components/ArticleEditor/ArticlePreviewDialog';
+import { createImageStore } from '../components/ArticleEditor/imageStore';
+import { ArticleFrame } from '../components/ArticleEditor/ArticleFrame';
+import { DraftStatusButton } from '../components/ArticleEditor/DraftStatusButton';
+import {
+  draftChangeKey,
+  useDraftAutosave,
+} from '../components/ArticleEditor/useDraftAutosave';
+import { UnsavedChangesDialog } from '../components/ArticleEditor/UnsavedChangesDialog';
+import { EditDraftOffer } from '../components/ArticleEditor/EditDraftOffer';
+
+const ArticleEditor = lazy(
+  () => import('../components/ArticleEditor/ArticleEditor')
+);
 
 const EditorContainer = styled(Box)(({ theme }) => ({
   minHeight: '100vh',
@@ -78,166 +100,11 @@ const EditorHeader = styled(Box)(({ theme }) => ({
   alignItems: 'center',
 }));
 
-const EditorToolbar = styled(Paper)(({ theme }) => ({
-  position: 'fixed',
-  bottom: theme.spacing(3),
-  left: '50%',
-  transform: 'translateX(-50%)',
-  padding: theme.spacing(1, 2),
-  display: 'flex',
-  gap: theme.spacing(0.5),
-  alignItems: 'center',
-  flexWrap: 'wrap',
-  borderRadius: 10,
-  border: `1px solid ${theme.palette.divider}`,
-  backgroundColor: theme.palette.background.paper,
-  zIndex: 1000,
-  boxShadow:
-    theme.palette.mode === 'light'
-      ? '0 4px 20px rgba(0, 0, 0, 0.15)'
-      : '0 4px 20px rgba(0, 0, 0, 0.6)',
-  maxWidth: 'calc(100vw - 32px)',
-}));
-
-const TitleField = styled(TextField)(({ theme }) => ({
-  '& .MuiInputBase-root': {
-    fontSize: '2.5rem',
-    fontWeight: 700,
-    border: 'none',
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-  [theme.breakpoints.down('md')]: {
-    '& .MuiInputBase-root': {
-      fontSize: '2rem',
-    },
-  },
-}));
-
-const SubtitleField = styled(TextField)(({ theme }) => ({
-  '& .MuiInputBase-root': {
-    fontSize: '1.25rem',
-    color: theme.palette.text.secondary,
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-}));
-
-const ContentField = styled(TextField)(() => ({
-  '& .MuiInputBase-root': {
-    fontSize: '1.125rem',
-    lineHeight: 1.8,
-  },
-  '& .MuiOutlinedInput-notchedOutline': {
-    border: 'none',
-  },
-}));
-
 const PublishButton = styled(Button)(() => ({
   borderRadius: 10,
   textTransform: 'none',
   fontWeight: 600,
   padding: '8px 24px',
-}));
-
-const CoverImageContainer = styled(Paper)(({ theme }) => ({
-  border: `2px dashed ${theme.palette.divider}`,
-  borderRadius: 16,
-  padding: theme.spacing(4),
-  textAlign: 'center',
-  cursor: 'pointer',
-  transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-  backgroundColor: theme.palette.background.default,
-  marginBottom: theme.spacing(3),
-  '&:hover': {
-    borderColor: theme.palette.primary.main,
-    backgroundColor: theme.palette.action.hover,
-    transform: 'translateY(-2px)',
-  },
-}));
-
-const CoverImagePreview = styled(Box)(({ theme }) => ({
-  position: 'relative',
-  borderRadius: 12,
-  overflow: 'hidden',
-  marginBottom: theme.spacing(3),
-  border: `1px solid ${theme.palette.divider}`,
-  '& img': {
-    width: '100%',
-    height: 'auto',
-    maxHeight: 400,
-    objectFit: 'cover',
-    display: 'block',
-  },
-}));
-
-const RemoveCoverButton = styled(IconButton)(({ theme }) => ({
-  position: 'absolute',
-  top: theme.spacing(1),
-  right: theme.spacing(1),
-  backgroundColor: theme.palette.background.paper,
-  '&:hover': {
-    backgroundColor: theme.palette.error.main,
-    color: 'white',
-  },
-}));
-
-const PreviewContainer = styled(Box)(({ theme }) => ({
-  maxWidth: 680,
-  margin: '0 auto',
-  padding: theme.spacing(4, 0),
-  '& h1': {
-    fontSize: '2.5rem',
-    fontWeight: 700,
-    marginBottom: theme.spacing(2),
-  },
-  '& h2': {
-    fontSize: '1.25rem',
-    color: theme.palette.text.secondary,
-    marginBottom: theme.spacing(4),
-  },
-  '& p': {
-    fontSize: '1.125rem',
-    lineHeight: 1.8,
-    whiteSpace: 'pre-wrap',
-  },
-  '& blockquote': {
-    borderLeft: `4px solid ${theme.palette.primary.main}`,
-    paddingLeft: theme.spacing(3),
-    marginLeft: 0,
-    marginBottom: theme.spacing(3),
-    fontStyle: 'italic',
-    color: theme.palette.text.secondary,
-  },
-  '& img': {
-    maxWidth: '100%',
-    height: 'auto',
-    borderRadius: theme.shape.borderRadius,
-    margin: theme.spacing(2, 0),
-  },
-  '& code': {
-    backgroundColor: theme.palette.mode === 'light' ? '#f5f5f5' : '#2a2a2a',
-    padding: '2px 6px',
-    borderRadius: 4,
-    fontFamily: 'monospace',
-    fontSize: '0.9em',
-  },
-  '& pre': {
-    backgroundColor: theme.palette.mode === 'light' ? '#f5f5f5' : '#2a2a2a',
-    padding: theme.spacing(2),
-    borderRadius: theme.shape.borderRadius,
-    overflow: 'auto',
-    margin: theme.spacing(3, 0),
-    fontSize: '0.9rem',
-    lineHeight: 1.5,
-  },
-  '& pre code': {
-    padding: 0,
-    backgroundColor: 'transparent',
-    fontSize: 'inherit',
-  },
 }));
 
 const VideoPreviewStyled = styled('video')(({ theme }) => ({
@@ -258,13 +125,6 @@ const VideoPlayerContainer = styled(Box)(({ theme }) => ({
   border: `1px solid ${theme.palette.divider}`,
 }));
 
-const ToolbarDivider = styled(Box)(({ theme }) => ({
-  width: 1,
-  height: 24,
-  backgroundColor: theme.palette.divider,
-  margin: theme.spacing(0, 1),
-}));
-
 const LoadingContainer = styled(Box)({
   display: 'flex',
   justifyContent: 'center',
@@ -280,6 +140,7 @@ interface ArticleData {
   tags?: string[];
   category?: number;
   coverImage?: {
+    name?: string;
     src: string;
   };
   images?: Array<{
@@ -290,34 +151,39 @@ interface ArticleData {
   type?: 'essay' | 'episode';
   groupId?: number; // For encrypted articles
   encryptedContent?: string; // Encrypted article payload (private group)
+  timestamp?: number;
 }
 
 export const EditArticlePage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { name, identifier } = useParams<{
     name: string;
     identifier: string;
   }>();
   const { auth, identifierOperations, lists } = useGlobal();
   const { publishMultipleResources } = usePublish();
-  const [currentTab, setCurrentTab] = useState(0);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
   const [content, setContent] = useState('');
+  // The latest body, also once the editor has gone (saving on leaving).
+  const contentRef = useRef('');
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [coverImagePreview, setCoverImagePreview] = useState<string>('');
+  // The preview shown now, so a replaced blob URL is revoked exactly once.
+  const coverPreviewRef = useRef('');
+  useEffect(() => {
+    coverPreviewRef.current = coverImagePreview;
+  }, [coverImagePreview]);
   const [existingCoverImage, setExistingCoverImage] = useState<string>('');
-  const contentRef = useRef<HTMLTextAreaElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const coverImageInputRef = useRef<HTMLInputElement>(null);
+  // A new cover is compressed once, when chosen.
+  const [coverImageCompressed, setCoverImageCompressed] = useState(false);
+  // The body as loaded; the editor mounts once it is known.
+  const [initialMarkdown, setInitialMarkdown] = useState<string | null>(null);
+  const editorRef = useRef<ArticleEditorHandle>(null);
+  const imageStore = useMemo(() => createImageStore(), []);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [uploadedImages, setUploadedImages] = useState<Map<string, string>>(
-    new Map()
-  );
-  const [history, setHistory] = useState<string[]>(['']);
-  const [historyIndex, setHistoryIndex] = useState(0);
-  const typingTimeoutRef = useRef<number | null>(null);
-  const lastSavedContentRef = useRef('');
   const [isPublishing, setIsPublishing] = useState(false);
   const [articleType, setArticleType] = useState<'essay' | 'episode'>('essay');
 
@@ -332,9 +198,16 @@ export const EditArticlePage = () => {
     null
   );
   const [showMetadataDialog, setShowMetadataDialog] = useState(false);
+  const isVideoSupported = useVideoSupportCheck();
+  const mediaPreviewUrl = useObjectUrl(mediaFile?.file);
 
-  // Draft state - only used for cleanup after successful update
+  // Edit draft (edit_<identifier>): saved while editing, deleted on update
   const [draftId, setDraftId] = useState<string>('');
+  const [editorKey, setEditorKey] = useState('');
+  const draftCreatedAtRef = useRef<number | null>(null);
+  // A saved edit draft newer than the article, offered for restoring
+  const [draftOffer, setDraftOffer] = useState<ArticleDraft | null>(null);
+  const [draftChecked, setDraftChecked] = useState(false);
 
   // Fetch the article using usePublish
   const { resource, isLoading, hasResource } = usePublish(2, 'JSON', {
@@ -347,13 +220,47 @@ export const EditArticlePage = () => {
 
   // Decrypt encrypted article content (for private group articles)
   const { decryptedContent } = useDecryptArticle(articleData || null);
+  // The preview shows stored images as short object URLs, not data URLs
+  const previewImageUrls = useArticleImageUrls(
+    articleData?.images || decryptedContent?.images
+  );
   const isEncryptedArticle =
     !!articleData?.groupId && !!articleData?.encryptedContent;
   const hasInitializedRef = useRef(false);
 
   useEffect(() => {
     hasInitializedRef.current = false;
+    setInitialMarkdown(null);
+    setDraftOffer(null);
+    setDraftChecked(false);
   }, [identifier, name]);
+
+  useEffect(() => () => imageStore.revokeAll(), [imageStore]);
+
+  // Published images, which the body refers to as subwire-image://N
+  const existingImages = useMemo(
+    () =>
+      (articleData?.images || decryptedContent?.images || []) as Array<{
+        name: string;
+        src: string;
+      }>,
+    [articleData?.images, decryptedContent?.images]
+  );
+  const resolveImage = useCallback(
+    (ref: string) => {
+      const match = /^subwire-image:\/\/(\d+)$/.exec(ref);
+      if (match) {
+        // Stored images show as short object URLs, not data URLs
+        return (
+          previewImageUrls[Number(match[1])] ||
+          ensureImageDataUrl(existingImages[Number(match[1])]?.src) ||
+          null
+        );
+      }
+      return imageStore.resolve(ref);
+    },
+    [existingImages, imageStore, previewImageUrls]
+  );
 
   // Filter video and audio files from existing videos
   const videoFiles = useMemo(() => {
@@ -381,36 +288,31 @@ export const EditArticlePage = () => {
   // Check if user is the author
   const isAuthor = auth?.name === name;
 
-  // Handler functions that need to be defined before hooks that use them
-  const handleCoverImageDrop = (files: File[]) => {
-    const file = files[0];
-    if (file && file.type.startsWith('image/')) {
-      setCoverImage(file);
-      const imageUrl = URL.createObjectURL(file);
-      setCoverImagePreview(imageUrl);
-    }
+  // Compress a new cover once, when chosen (publish then uses it as is).
+  const setCover = async (file: File) => {
+    const blob = await compressImage(file, 0.8, 1920);
+    const compressed = blob !== file;
+    const cover = compressed
+      ? new File([blob], file.name, { type: blob.type || 'image/webp' })
+      : file;
+    const url = URL.createObjectURL(cover);
+    const previous = coverPreviewRef.current;
+    if (previous.startsWith('blob:')) URL.revokeObjectURL(previous);
+    coverPreviewRef.current = url;
+    setCoverImage(cover);
+    setCoverImagePreview(url);
+    setCoverImageCompressed(compressed);
   };
 
-  // Dropzone for cover image - MUST be before any conditional returns
-  const {
-    getRootProps: getCoverImageRootProps,
-    getInputProps: getCoverImageInputProps,
-    isDragActive: isCoverImageDragActive,
-  } = useDropzone({
-    onDrop: handleCoverImageDrop,
-    accept: {
-      'image/*': ['.png', '.jpg', '.jpeg', '.gif', '.webp'],
-    },
-    multiple: false,
-    noClick: false,
-  });
-
   // Process media file (same pattern as WritePage) - used by drop and could be used by file input
-  const processMediaFile = (file: File) => {
+  const processMediaFile = async (file: File) => {
     const isVideo = file.type.startsWith('video/');
     const isAudio = file.type.startsWith('audio/');
 
     if (isVideo || isAudio) {
+      // Reject videos that can't be played (HEVC codec or MKV container)
+      if (isVideo && !(await isVideoSupported(file))) return;
+
       setMediaFile({
         file,
         name: file.name,
@@ -445,6 +347,70 @@ export const EditArticlePage = () => {
     noClick: false,
   });
 
+  // Writes the edit draft as it is now (autosave and on leaving)
+  const writeDraft = async () => {
+    if (!auth?.name || !draftId || !identifier) return;
+    const markdown = editorRef.current?.getMarkdown() ?? contentRef.current;
+    const contentImages = await imageStore.toDraftRecord(markdown);
+    // Only a newly chosen cover is kept; the published one stays as it is.
+    const coverImageData = coverImage
+      ? await fileToBase64(coverImage)
+      : undefined;
+    draftCreatedAtRef.current ??= Date.now();
+    await saveDraft(auth.name, {
+      id: draftId,
+      userName: auth.name,
+      type: articleType,
+      version: 2,
+      title,
+      subtitle,
+      content: markdown,
+      coverImageData,
+      coverImageFilename: coverImage?.name,
+      coverImageMimeType: coverImage?.type,
+      contentImages,
+      createdAt: draftCreatedAtRef.current,
+      isEdit: true,
+      originalIdentifier: identifier,
+    });
+  };
+
+  const autosave = useDraftAutosave({
+    // Not while a saved draft is offered, so it is not overwritten.
+    enabled:
+      isAuthor &&
+      !!draftId &&
+      initialMarkdown !== null &&
+      draftChecked &&
+      !draftOffer,
+    changeKey: draftChangeKey(content, title, subtitle, coverImage),
+    isEmpty: !title.trim() && !subtitle.trim() && !content.trim(),
+    save: writeDraft,
+    snapshot: () => {
+      const body = editorRef.current?.getMarkdown() ?? contentRef.current;
+      return {
+        changeKey: draftChangeKey(body, title, subtitle, coverImage),
+        isEmpty: !title.trim() && !subtitle.trim() && !body.trim(),
+      };
+    },
+  });
+  const { setBaseline, markEditorSettled } = autosave;
+  const handleContentChange = useCallback(
+    (markdown: string) => {
+      contentRef.current = markdown;
+      setContent(markdown);
+      markEditorSettled();
+    },
+    [markEditorSettled]
+  );
+
+  // Saves at once: the status button and Ctrl+S / Cmd+S in the editor.
+  const handleSaveDraft = async () => {
+    if (!(await autosave.saveNow(true))) {
+      showError('Your draft could not be saved. Please try again.');
+    }
+  };
+
   // Populate form with existing article data
   useEffect(() => {
     if (!articleData) return;
@@ -469,8 +435,9 @@ export const EditArticlePage = () => {
 
     // Keep content with subwire-image:// references for editing
     setContent(effectiveContent);
-    setHistory([effectiveContent]);
-    lastSavedContentRef.current = effectiveContent;
+    contentRef.current = effectiveContent;
+    setInitialMarkdown(effectiveContent);
+    setEditorKey(identifier || '');
 
     // Cover image: prefer public cover (partial encryption), otherwise use decrypted cover (full encryption)
     const coverSrc =
@@ -497,6 +464,10 @@ export const EditArticlePage = () => {
         generateDraftId(articleData.type || 'essay', true, identifier)
       );
     }
+    // The article as loaded needs no draft.
+    setBaseline(
+      draftChangeKey(effectiveContent, effectiveTitle, effectiveSubtitle, null)
+    );
 
     hasInitializedRef.current = true;
   }, [
@@ -506,7 +477,72 @@ export const EditArticlePage = () => {
     auth?.name,
     identifier,
     name,
+    setBaseline,
   ]);
+
+  // Offer an edit draft saved after the article was last published (or the
+  // one opened from the drafts list).
+  useEffect(() => {
+    if (!draftId || !auth?.name || initialMarkdown === null) return;
+    let cancelled = false;
+    getDraft(auth.name, draftId).then((draft) => {
+      if (cancelled) return;
+      const openedFromDrafts =
+        (location.state as { draftId?: string } | null)?.draftId === draftId;
+      if (
+        draft &&
+        (openedFromDrafts || draft.updatedAt > (articleData?.timestamp ?? 0))
+      ) {
+        setDraftOffer(draft);
+      }
+      setDraftChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Checked once, when the article has loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftId, auth?.name, initialMarkdown !== null]);
+
+  const restoreDraft = () => {
+    if (!draftOffer) return;
+    // Take any pending change now, so the old editor hands nothing over later.
+    editorRef.current?.getMarkdown();
+    const draft = migrateLegacyDraft(draftOffer);
+    imageStore.loadDraftRecord(draft.contentImages || {});
+    let restoredCover: File | null = null;
+    if (draft.coverImageData && draft.coverImageMimeType) {
+      restoredCover = base64ToFile(
+        draft.coverImageData,
+        draft.coverImageFilename || 'cover',
+        draft.coverImageMimeType
+      );
+      setCoverImage(restoredCover);
+      setCoverImagePreview(URL.createObjectURL(restoredCover));
+      setCoverImageCompressed(draftOffer.version === 2);
+    }
+    setTitle(draft.title);
+    setSubtitle(draft.subtitle);
+    setContent(draft.content);
+    contentRef.current = draft.content;
+    setInitialMarkdown(draft.content);
+    setEditorKey(`${identifier}:${draft.updatedAt}`);
+    draftCreatedAtRef.current = draft.createdAt;
+    setBaseline(
+      draftChangeKey(draft.content, draft.title, draft.subtitle, restoredCover),
+      draft.updatedAt
+    );
+    setDraftOffer(null);
+  };
+
+  const discardDraft = () => {
+    if (auth?.name && draftId) {
+      deleteDraft(auth.name, draftId).catch((error) =>
+        console.error('Error deleting draft:', error)
+      );
+    }
+    setDraftOffer(null);
+  };
 
   const handleUpdate = async () => {
     if (!isAuthor) {
@@ -519,7 +555,7 @@ export const EditArticlePage = () => {
       return;
     }
 
-    if (!content.trim()) {
+    if (editorRef.current ? editorRef.current.isEmpty() : !content.trim()) {
       showError('Please add content to your article');
       return;
     }
@@ -567,15 +603,17 @@ export const EditArticlePage = () => {
         !!articleData?.encryptedContent &&
         !articleData?.title;
 
+      const markdown = editorRef.current?.getMarkdown() ?? content;
       const resultIdentifier = await publishArticle({
         title,
         subtitle,
-        content,
+        content: markdown,
         coverImage: coverImage || undefined,
+        coverImageCompressed,
         media: media.length > 0 ? media : undefined,
         identifierOperations,
         userName: auth.name,
-        uploadedImages,
+        newImages: imageStore,
         type: articleType,
         publishMultipleResources,
         addNewResources: lists.addNewResources,
@@ -585,6 +623,8 @@ export const EditArticlePage = () => {
           (articleData?.images as any) || (decryptedContent?.images as any),
         existingCoverImage:
           !coverImage && existingCoverImage ? existingCoverImage : undefined,
+        existingCoverImageName:
+          articleData?.coverImage?.name || decryptedContent?.coverImage?.name,
         existingMedia: articleType === 'episode' ? existingMedia : undefined,
         groupId: articleData?.groupId,
         encryptMetadata: shouldEncryptMetadata,
@@ -600,6 +640,7 @@ export const EditArticlePage = () => {
 
       // Delete draft after successful update
       // Don't let draft deletion errors prevent showing success
+      autosave.stop();
       if (draftId && auth.name) {
         try {
           await deleteDraft(auth.name, draftId);
@@ -629,103 +670,6 @@ export const EditArticlePage = () => {
     }
   };
 
-  const applyFormatting = (before: string, after: string = '') => {
-    const textarea = contentRef.current;
-    if (!textarea) return;
-
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = content.substring(start, end);
-    const beforeText = content.substring(0, start);
-    const afterText = content.substring(end);
-
-    const newText = beforeText + before + selectedText + after + afterText;
-    setContent(newText);
-
-    setTimeout(() => {
-      textarea.focus();
-      const newCursorPos =
-        start + before.length + selectedText.length + after.length;
-      textarea.setSelectionRange(newCursorPos, newCursorPos);
-    }, 0);
-  };
-
-  const handleBold = () => applyFormatting('**', '**');
-  const handleItalic = () => applyFormatting('*', '*');
-  const handleUnderline = () => applyFormatting('<u>', '</u>');
-  const handleBulletList = () => applyFormatting('\n- ', '');
-  const handleNumberedList = () => applyFormatting('\n1. ', '');
-  const handleQuote = () => {
-    const textarea = contentRef.current;
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = content.substring(start, end);
-    const beforeText = content.substring(0, start);
-    const afterText = content.substring(end);
-    const needNewlineBefore = start > 0 && !beforeText.endsWith('\n');
-    const quoted =
-      selectedText.indexOf('\n') === -1
-        ? '> ' + selectedText
-        : selectedText
-            .split('\n')
-            .map((line) => '> ' + line)
-            .join('\n');
-    const newText =
-      beforeText + (needNewlineBefore ? '\n' : '') + quoted + afterText;
-    setContent(newText);
-    setTimeout(() => {
-      textarea.focus();
-      const newEnd = start + (needNewlineBefore ? 1 : 0) + quoted.length;
-      textarea.setSelectionRange(newEnd, newEnd);
-    }, 0);
-  };
-  const handleCode = () => {
-    const textarea = contentRef.current;
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = content.substring(start, end);
-    const beforeText = content.substring(0, start);
-    const afterText = content.substring(end);
-    const fence = '\n```\n';
-    const newText = beforeText + fence + selectedText + fence + afterText;
-    setContent(newText);
-    setTimeout(() => {
-      textarea.focus();
-      const cursorInside = start + fence.length;
-      const cursorEnd = cursorInside + selectedText.length + fence.length;
-      textarea.setSelectionRange(
-        selectedText.length > 0 ? cursorEnd : cursorInside,
-        selectedText.length > 0 ? cursorEnd : cursorInside
-      );
-    }, 0);
-  };
-
-  const handleImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      const imageUrl = URL.createObjectURL(file);
-      const imageName = file.name;
-
-      setUploadedImages((prev) => new Map(prev).set(imageName, imageUrl));
-      applyFormatting(`![${imageName}](${imageUrl})`, '');
-      event.target.value = '';
-    }
-  };
-
-  const handleCoverImageUpload = (
-    event: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = event.target.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      setCoverImage(file);
-      const imageUrl = URL.createObjectURL(file);
-      setCoverImagePreview(imageUrl);
-      event.target.value = '';
-    }
-  };
-
   const handleRemoveCoverImage = () => {
     if (coverImagePreview && coverImagePreview.startsWith('blob:')) {
       URL.revokeObjectURL(coverImagePreview);
@@ -751,61 +695,6 @@ export const EditArticlePage = () => {
     }
     setShowMetadataDialog(false);
   };
-
-  const handleImageClick = () => {
-    imageInputRef.current?.click();
-  };
-
-  const updateContent = (newContent: string) => {
-    setContent(newContent);
-
-    if (typingTimeoutRef.current) {
-      clearTimeout(typingTimeoutRef.current);
-    }
-
-    typingTimeoutRef.current = setTimeout(() => {
-      if (newContent !== lastSavedContentRef.current) {
-        const newHistory = history.slice(0, historyIndex + 1);
-        newHistory.push(newContent);
-        setHistory(newHistory);
-        setHistoryIndex(newHistory.length - 1);
-        lastSavedContentRef.current = newContent;
-      }
-    }, 500);
-  };
-
-  const saveToHistory = () => {
-    if (content !== lastSavedContentRef.current) {
-      const newHistory = history.slice(0, historyIndex + 1);
-      newHistory.push(content);
-      setHistory(newHistory);
-      setHistoryIndex(newHistory.length - 1);
-      lastSavedContentRef.current = content;
-    }
-  };
-
-  const handleUndo = () => {
-    if (historyIndex > 0) {
-      setHistoryIndex(historyIndex - 1);
-      setContent(history[historyIndex - 1]);
-    }
-  };
-
-  const handleRedo = () => {
-    if (historyIndex < history.length - 1) {
-      setHistoryIndex(historyIndex + 1);
-      setContent(history[historyIndex + 1]);
-      lastSavedContentRef.current = history[historyIndex + 1];
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-      }
-    };
-  }, []);
 
   if (isLoading) {
     return (
@@ -905,20 +794,50 @@ export const EditArticlePage = () => {
               alignItems: 'center',
             }}
           >
-            <Tabs
-              value={currentTab}
-              onChange={(_, newValue) => setCurrentTab(newValue)}
+            <Box />
+            <Box
+              sx={{
+                display: 'flex',
+                gap: { xs: 1, sm: 2 },
+                flex: { xs: 1, sm: 'none' },
+              }}
             >
-              <Tab
-                label="Edit"
-                sx={{ textTransform: 'none', fontSize: '1rem' }}
+              <PublishButton
+                variant="outlined"
+                aria-label="Preview"
+                startIcon={<PreviewIcon />}
+                onClick={() => {
+                  editorRef.current?.getMarkdown(); // hands over pending typing
+                  setPreviewOpen(true);
+                }}
+                sx={{
+                  my: 1,
+                  minWidth: { xs: 48, sm: 64 },
+                  px: { xs: 1.5, sm: 3 },
+                  '& .MuiButton-startIcon': {
+                    ml: { xs: 0, sm: -0.5 },
+                    mr: { xs: 0, sm: 1 },
+                  },
+                }}
+              >
+                {/* Icon only on phones, so three buttons fit one row */}
+                <Box
+                  component="span"
+                  sx={{ display: { xs: 'none', sm: 'inline' } }}
+                >
+                  Preview
+                </Box>
+              </PublishButton>
+              <DraftStatusButton
+                store={autosave.store}
+                onSave={() => void handleSaveDraft()}
+                disabled={!!draftOffer}
+                sx={{
+                  my: 1,
+                  flex: { xs: 1, sm: 'none' },
+                  px: { xs: 1.5, sm: 3 },
+                }}
               />
-              <Tab
-                label="Preview"
-                sx={{ textTransform: 'none', fontSize: '1rem' }}
-              />
-            </Tabs>
-            <Box sx={{ display: 'flex', gap: 2 }}>
               <PublishButton
                 variant="contained"
                 startIcon={
@@ -926,547 +845,308 @@ export const EditArticlePage = () => {
                 }
                 onClick={handleUpdate}
                 disabled={isPublishing}
-                sx={{ my: 1 }}
+                sx={{
+                  my: 1,
+                  flex: { xs: 1, sm: 'none' },
+                  px: { xs: 1.5, sm: 3 },
+                  whiteSpace: 'nowrap',
+                }}
               >
-                {isPublishing ? 'Updating...' : 'Update Article'}
+                {isPublishing ? (
+                  'Updating...'
+                ) : (
+                  <>
+                    Update
+                    {/* "Update" only on phones, so three buttons fit */}
+                    <Box
+                      component="span"
+                      sx={{ display: { xs: 'none', sm: 'inline' } }}
+                    >
+                      &nbsp;Article
+                    </Box>
+                  </>
+                )}
               </PublishButton>
             </Box>
           </Box>
         </Container>
       </Box>
 
-      {currentTab === 0 && (
-        <Container maxWidth="lg" sx={{ py: 4, pb: 12 }}>
-          <Box sx={{ maxWidth: 800, margin: '0 auto' }}>
-            <EditorToolbar elevation={0}>
-              <IconButton
-                size="small"
-                title="Undo (Ctrl+Z)"
-                onClick={handleUndo}
-                disabled={historyIndex === 0}
-              >
-                <Undo />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Redo (Ctrl+Y)"
-                onClick={handleRedo}
-                disabled={historyIndex === history.length - 1}
-              >
-                <Redo />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton size="small" title="Bold" onClick={handleBold}>
-                <FormatBold />
-              </IconButton>
-              <IconButton size="small" title="Italic" onClick={handleItalic}>
-                <FormatItalic />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Underline"
-                onClick={handleUnderline}
-              >
-                <FormatUnderlined />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton
-                size="small"
-                title="Bullet List"
-                onClick={handleBulletList}
-              >
-                <FormatListBulleted />
-              </IconButton>
-              <IconButton
-                size="small"
-                title="Numbered List"
-                onClick={handleNumberedList}
-              >
-                <FormatListNumbered />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton size="small" title="Quote" onClick={handleQuote}>
-                <FormatQuote />
-              </IconButton>
-              <IconButton size="small" title="Code" onClick={handleCode}>
-                <Code />
-              </IconButton>
-
-              <ToolbarDivider />
-
-              <IconButton
-                size="small"
-                title="Insert Image"
-                onClick={handleImageClick}
-              >
-                <ImageIcon />
-              </IconButton>
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={handleImageUpload}
-              />
-            </EditorToolbar>
-
-            {/* Cover Image */}
-            <Box sx={{ mb: 3 }}>
-              <Typography variant="subtitle2" gutterBottom fontWeight={600}>
-                Cover Image *
-              </Typography>
-              {coverImagePreview ? (
-                <CoverImagePreview>
-                  <img src={coverImagePreview} alt="Cover" />
-                  <RemoveCoverButton
-                    onClick={handleRemoveCoverImage}
-                    size="small"
-                  >
-                    <CloseIcon />
-                  </RemoveCoverButton>
-                </CoverImagePreview>
-              ) : (
-                <CoverImageContainer
-                  elevation={0}
-                  {...getCoverImageRootProps()}
-                  sx={{
-                    borderColor: isCoverImageDragActive
-                      ? 'primary.main'
-                      : undefined,
-                    backgroundColor: isCoverImageDragActive
-                      ? 'action.hover'
-                      : undefined,
-                  }}
-                >
-                  <input
-                    ref={coverImageInputRef}
-                    {...getCoverImageInputProps()}
-                    onChange={handleCoverImageUpload}
-                  />
-                  <UploadIcon
-                    sx={{ fontSize: 48, color: 'primary.main', mb: 2 }}
-                  />
-                  <Typography variant="h6" fontWeight={600} gutterBottom>
-                    Upload Cover Image
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    {isCoverImageDragActive
-                      ? 'Drop your image here...'
-                      : 'Click to browse or drag and drop your image here'}
-                  </Typography>
-                </CoverImageContainer>
-              )}
-            </Box>
-
-            {/* Video/Audio for Episodes */}
-            {articleType === 'episode' && (
-              <Box sx={{ mb: 3 }}>
-                <Typography variant="subtitle2" gutterBottom fontWeight={600}>
-                  Media{' '}
-                  {existingMedia.length > 0 ? '' : '(optional - keep existing)'}
-                </Typography>
-
-                {/* Show existing video */}
-                {existingMedia.length > 0 && !mediaFile && (
-                  <Paper
-                    sx={{ p: 2, mb: 2, border: 1, borderColor: 'divider' }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                      {existingMedia[0].mimeType?.startsWith('audio/') ? (
-                        <AudioFileIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      ) : (
-                        <VideocamIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      )}
-                      <Box sx={{ flex: 1 }}>
-                        <Typography variant="body1" fontWeight={600}>
-                          Existing Media File
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {existingMedia[0].identifier}
-                        </Typography>
-                      </Box>
-                      <Chip label="Saved" color="success" size="small" />
-                    </Box>
-                  </Paper>
-                )}
-
-                {/* Show new media file */}
-                {mediaFile && (
-                  <Paper
-                    sx={{ p: 2, mb: 2, border: 1, borderColor: 'primary.main' }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-                      {mediaFile.type === 'video' ? (
-                        <VideocamIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      ) : (
-                        <AudioFileIcon
-                          sx={{ fontSize: 40, color: 'primary.main' }}
-                        />
-                      )}
-                      <Box sx={{ flex: 1 }}>
-                        <Typography variant="body1" fontWeight={600}>
-                          New {mediaFile.type === 'video' ? 'Video' : 'Audio'}{' '}
-                          File
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          {mediaFile.file.name}
-                        </Typography>
-                        {mediaFile.type === 'video' && !videoMetadata && (
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={() => setShowMetadataDialog(true)}
-                            sx={{ mt: 1 }}
-                          >
-                            Add Metadata
-                          </Button>
-                        )}
-                        {videoMetadata && (
-                          <Chip
-                            label="Metadata Added"
-                            color="success"
-                            size="small"
-                            sx={{ mt: 1 }}
-                          />
-                        )}
-                      </Box>
-                      <IconButton
-                        onClick={handleRemoveMedia}
-                        size="small"
-                        color="error"
-                      >
-                        <CloseIcon />
-                      </IconButton>
-                    </Box>
-                  </Paper>
-                )}
-
-                {/* Upload button with drag and drop */}
-                <Box
-                  {...getMediaRootProps()}
-                  sx={{
-                    mb: 2,
-                    p: 3,
-                    border: 2,
-                    borderStyle: 'dashed',
-                    borderRadius: 2,
-                    borderColor: isMediaDragActive ? 'primary.main' : 'divider',
-                    backgroundColor: isMediaDragActive
-                      ? 'action.hover'
-                      : 'background.paper',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                    textAlign: 'center',
-                    '&:hover': {
-                      borderColor: 'primary.main',
-                      backgroundColor: 'action.hover',
-                    },
-                  }}
-                >
-                  <input {...getMediaInputProps()} />
-                  <UploadIcon
-                    sx={{ fontSize: 40, color: 'primary.main', mb: 1 }}
-                  />
-                  <Typography variant="body1" fontWeight={600}>
-                    {isMediaDragActive
-                      ? 'Drop media file here'
-                      : mediaFile
-                        ? 'Replace Media File'
-                        : existingMedia.length > 0
-                          ? 'Replace Media File'
-                          : 'Upload Media File'}
-                  </Typography>
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ mt: 0.5 }}
-                  >
-                    {isMediaDragActive
-                      ? ''
-                      : 'Click to browse or drag and drop your video/audio file here'}
-                  </Typography>
-                </Box>
-              </Box>
-            )}
-
-            {/* Title */}
-            <TitleField
-              fullWidth
-              placeholder="Title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              variant="outlined"
-              sx={{ mb: 2 }}
-            />
-
-            {/* Subtitle */}
-            <SubtitleField
-              fullWidth
-              placeholder="Subtitle (optional)"
-              value={subtitle}
-              onChange={(e) => setSubtitle(e.target.value)}
-              variant="outlined"
-              sx={{ mb: 3 }}
-            />
-
-            {/* Content */}
-            <ContentField
-              fullWidth
-              multiline
-              placeholder="Tell your story..."
-              value={content}
-              onChange={(e) => updateContent(e.target.value)}
-              variant="outlined"
-              minRows={20}
-              inputRef={contentRef}
-              onKeyDown={(e) => {
-                if (
-                  e.key === ' ' ||
-                  e.key === '.' ||
-                  e.key === ',' ||
-                  e.key === '!' ||
-                  e.key === '?' ||
-                  e.key === 'Enter'
-                ) {
-                  if (typingTimeoutRef.current) {
-                    clearTimeout(typingTimeoutRef.current);
-                  }
-                  saveToHistory();
-                }
-
-                if (e.ctrlKey || e.metaKey) {
-                  if (e.key === 'z' && !e.shiftKey) {
-                    e.preventDefault();
-                    handleUndo();
-                  } else if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) {
-                    e.preventDefault();
-                    handleRedo();
-                  }
-                }
-              }}
-            />
-          </Box>
+      {draftOffer && (
+        <Container maxWidth="md" sx={{ pt: 3 }}>
+          <EditDraftOffer
+            updatedAt={draftOffer.updatedAt}
+            onRestore={restoreDraft}
+            onDiscard={discardDraft}
+          />
         </Container>
       )}
+      {/* Locked until the saved changes are restored or discarded */}
+      <Box
+        inert={!!draftOffer}
+        sx={{ opacity: draftOffer ? 0.6 : 1, transition: 'opacity 0.2s ease' }}
+      >
+        <ArticleFrame
+          title={title}
+          subtitle={subtitle}
+          onTitleChange={setTitle}
+          onSubtitleChange={setSubtitle}
+          onSubtitleEnter={() => editorRef.current?.focus()}
+          coverUrl={coverImagePreview}
+          onCoverFile={(file) => void setCover(file)}
+          onRemoveCover={handleRemoveCoverImage}
+          authorName={name}
+          authorNote="Editing"
+        >
+          {/* Video/Audio for Episodes */}
+          {articleType === 'episode' && (
+            <Box sx={{ mb: 3 }}>
+              <Typography variant="subtitle2" gutterBottom fontWeight={600}>
+                Media{' '}
+                {existingMedia.length > 0 ? '' : '(optional - keep existing)'}
+              </Typography>
 
-      {currentTab === 1 && (
-        <Box>
-          {/* Full-width hero (title + subtitle only) */}
-          <Box
-            sx={{
-              minHeight: { xs: 220, sm: 280 },
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: coverImagePreview
-                ? `linear-gradient(rgba(0,0,0,0.65), rgba(0,0,0,0.65)), url(${coverImagePreview})`
-                : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              backgroundRepeat: 'no-repeat',
-              position: 'relative',
-              overflow: 'hidden',
-              pt: { xs: 6, sm: 8 },
-              pb: { xs: 6, sm: 8 },
-            }}
-          >
-            <Box sx={{ width: '100%', maxWidth: 800, px: 3 }}>
-              {title && (
-                <Typography
-                  variant="h3"
-                  sx={{
-                    color: 'white',
-                    fontWeight: 800,
-                    lineHeight: 1.2,
-                    textShadow: '0 2px 8px rgba(0,0,0,0.25)',
-                    mb: subtitle ? 2 : 0,
-                  }}
-                >
-                  {title}
-                </Typography>
-              )}
-              {subtitle && (
-                <Typography
-                  variant="h6"
-                  sx={{
-                    color: 'rgba(255,255,255,0.92)',
-                    lineHeight: 1.6,
-                    textShadow: '0 2px 8px rgba(0,0,0,0.18)',
-                  }}
-                >
-                  {subtitle}
-                </Typography>
-              )}
-            </Box>
-          </Box>
-
-          {/* Content card (similar to ArticlePage content container) */}
-          <Container
-            maxWidth="lg"
-            sx={{ mt: { xs: -4, sm: -6 }, position: 'relative', zIndex: 2 }}
-          >
-            <Box
-              sx={(theme) => ({
-                backgroundColor: theme.palette.background.paper,
-                borderRadius: '24px 24px 0 0',
-                minHeight: '50vh',
-                pt: 4,
-                pb: 8,
-                boxShadow:
-                  theme.palette.mode === 'light'
-                    ? '0 -4px 24px rgba(0, 0, 0, 0.08)'
-                    : '0 -4px 24px rgba(0, 0, 0, 0.4)',
-              })}
-            >
-              <Container maxWidth="md" sx={{ py: 4 }}>
-                <PreviewContainer>
-                  {/* Show video preview for new video uploads */}
-                  {mediaFile && mediaFile.type === 'video' && (
-                    <VideoPreviewStyled controls>
-                      <source
-                        src={URL.createObjectURL(mediaFile.file)}
-                        type={mediaFile.file.type}
+              {/* Show existing video */}
+              {existingMedia.length > 0 && !mediaFile && (
+                <Paper sx={{ p: 2, mb: 2, border: 1, borderColor: 'divider' }}>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    {existingMedia[0].mimeType?.startsWith('audio/') ? (
+                      <AudioFileIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
                       />
-                    </VideoPreviewStyled>
-                  )}
-
-                  {/* Show audio preview for new audio uploads */}
-                  {mediaFile && mediaFile.type === 'audio' && (
-                    <Box sx={{ mb: 3 }}>
-                      <audio controls style={{ width: '100%' }}>
-                        <source
-                          src={URL.createObjectURL(mediaFile.file)}
-                          type={mediaFile.file.type}
-                        />
-                      </audio>
+                    ) : (
+                      <VideocamIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
+                      />
+                    )}
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="body1" fontWeight={600}>
+                        Existing Media File
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {existingMedia[0].identifier}
+                      </Typography>
                     </Box>
-                  )}
+                    <Chip label="Saved" color="success" size="small" />
+                  </Box>
+                </Paper>
+              )}
 
-                  {/* Show existing video with VideoPlayer (only for video mimeType) */}
-                  {!mediaFile &&
-                    videosWithMetadata &&
-                    videosWithMetadata.length > 0 && (
-                      <VideoPlayerContainer>
-                        <VideoPlayer
-                          videoRef={videoRef}
-                          poster={
-                            videosWithMetadata[0].metadata.videoImage
-                              ? ensureImageDataUrl(
-                                  videosWithMetadata[0].metadata.videoImage
-                                )
-                              : undefined
-                          }
-                          qortalVideoResource={{
-                            name: videosWithMetadata[0].metadata.videoReference
-                              .name,
-                            service: videosWithMetadata[0].metadata
-                              .videoReference.service as Service,
-                            identifier:
-                              videosWithMetadata[0].metadata.videoReference
-                                .identifier,
-                          }}
-                          autoPlay={false}
-                          styling={{
-                            progressSlider: {
-                              thumbColor: 'white',
-                              railColor: '',
-                              trackColor: '#4285f4',
-                            },
-                          }}
-                          {...(videosWithMetadata[0].key &&
-                            videosWithMetadata[0].iv && {
-                              encryption: {
-                                encryptionType: 'streamed-v1',
-                                iv: videosWithMetadata[0].iv,
-                                key: videosWithMetadata[0].key,
-                                mimeType:
-                                  videosWithMetadata[0].mimeType || 'video/mp4',
-                              },
-                            })}
-                        />
-                      </VideoPlayerContainer>
+              {/* Show new media file */}
+              {mediaFile && (
+                <Paper
+                  sx={{ p: 2, mb: 2, border: 1, borderColor: 'primary.main' }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                    {mediaFile.type === 'video' ? (
+                      <VideocamIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
+                      />
+                    ) : (
+                      <AudioFileIcon
+                        sx={{ fontSize: 40, color: 'primary.main' }}
+                      />
                     )}
-
-                  {/* Show existing audio with AudioPlayerDisplay (only for audio mimeType) */}
-                  {!mediaFile &&
-                    audiosWithMetadata &&
-                    audiosWithMetadata.length > 0 &&
-                    audiosWithMetadata[0].metadata?.audioReference && (
-                      <Box sx={{ mb: 3 }}>
-                        <AudioPlayerDisplay
-                          articleTitle={title}
-                          audioMetadata={audiosWithMetadata[0].metadata}
-                          encryptionKey={audiosWithMetadata[0].key}
-                          encryptionIv={audiosWithMetadata[0].iv}
-                          mimeType={audiosWithMetadata[0].mimeType}
+                    <Box sx={{ flex: 1 }}>
+                      <Typography variant="body1" fontWeight={600}>
+                        New {mediaFile.type === 'video' ? 'Video' : 'Audio'}{' '}
+                        File
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {mediaFile.file.name}
+                      </Typography>
+                      {mediaFile.type === 'video' && !videoMetadata && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          onClick={() => setShowMetadataDialog(true)}
+                          sx={{ mt: 1 }}
+                        >
+                          Add Metadata
+                        </Button>
+                      )}
+                      {videoMetadata && (
+                        <Chip
+                          label="Metadata Added"
+                          color="success"
+                          size="small"
+                          sx={{ mt: 1 }}
                         />
-                      </Box>
-                    )}
-
-                  {content && (
-                    <div
-                      dangerouslySetInnerHTML={{
-                        __html: (() => {
-                          // First restore subwire-image:// references with actual base64 data for preview
-                          let previewContent = content;
-                          const previewImages =
-                            (articleData?.images as any[]) ||
-                            (decryptedContent?.images as any[]) ||
-                            [];
-                          if (previewImages.length > 0) {
-                            previewContent = restoreImagesForDisplay(
-                              content,
-                              previewImages
-                            );
-                          }
-
-                          // Then render markdown like ArticlePage
-                          return marked.parse(previewContent, {
-                            breaks: true,
-                            gfm: true,
-                          });
-                        })(),
-                      }}
-                    />
-                  )}
-
-                  {!title && !subtitle && !content && (
-                    <Box
-                      sx={{
-                        textAlign: 'center',
-                        py: 8,
-                        color: 'text.secondary',
-                      }}
+                      )}
+                    </Box>
+                    <IconButton
+                      onClick={handleRemoveMedia}
+                      size="small"
+                      color="error"
                     >
-                      <Typography variant="h6">
-                        Nothing to preview yet
-                      </Typography>
-                      <Typography variant="body2">
-                        Start editing to see a preview
-                      </Typography>
-                    </Box>
-                  )}
-                </PreviewContainer>
-              </Container>
+                      <CloseIcon />
+                    </IconButton>
+                  </Box>
+                </Paper>
+              )}
+
+              {/* Upload button with drag and drop */}
+              <Box
+                {...getMediaRootProps()}
+                sx={{
+                  mb: 2,
+                  p: 3,
+                  border: 2,
+                  borderStyle: 'dashed',
+                  borderRadius: 2,
+                  borderColor: isMediaDragActive ? 'primary.main' : 'divider',
+                  backgroundColor: isMediaDragActive
+                    ? 'action.hover'
+                    : 'background.paper',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  textAlign: 'center',
+                  '&:hover': {
+                    borderColor: 'primary.main',
+                    backgroundColor: 'action.hover',
+                  },
+                }}
+              >
+                <input {...getMediaInputProps()} />
+                <UploadIcon
+                  sx={{ fontSize: 40, color: 'primary.main', mb: 1 }}
+                />
+                <Typography variant="body1" fontWeight={600}>
+                  {isMediaDragActive
+                    ? 'Drop media file here'
+                    : mediaFile
+                      ? 'Replace Media File'
+                      : existingMedia.length > 0
+                        ? 'Replace Media File'
+                        : 'Upload Media File'}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ mt: 0.5 }}
+                >
+                  {isMediaDragActive
+                    ? ''
+                    : 'Click to browse or drag and drop your video/audio file here'}
+                </Typography>
+              </Box>
             </Box>
-          </Container>
-        </Box>
-      )}
+          )}
+
+          <Suspense fallback={<EditorSkeleton />}>
+            {initialMarkdown !== null && (
+              <ArticleEditor
+                key={editorKey}
+                ref={editorRef}
+                initialMarkdown={initialMarkdown}
+                resolveImage={resolveImage}
+                imageStore={imageStore}
+                onChange={handleContentChange}
+                onEdit={autosave.markEditing}
+                onSaveShortcut={() => void handleSaveDraft()}
+              />
+            )}
+          </Suspense>
+        </ArticleFrame>
+      </Box>
+
+      <UnsavedChangesDialog autosave={autosave} />
+
+      <ArticlePreviewDialog
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title={title}
+        subtitle={subtitle}
+        coverUrl={coverImagePreview}
+        markdown={content}
+        resolveImage={resolveImage}
+        authorName={auth?.name}
+        media={
+          previewOpen && (
+            <>
+              {/* Show video preview for new video uploads */}
+              {mediaFile && mediaFile.type === 'video' && (
+                <VideoPreviewStyled controls key={mediaPreviewUrl}>
+                  <source src={mediaPreviewUrl} type={mediaFile.file.type} />
+                </VideoPreviewStyled>
+              )}
+
+              {/* Show audio preview for new audio uploads */}
+              {mediaFile && mediaFile.type === 'audio' && (
+                <Box sx={{ mb: 3 }} key={mediaPreviewUrl}>
+                  <audio controls style={{ width: '100%' }}>
+                    <source src={mediaPreviewUrl} type={mediaFile.file.type} />
+                  </audio>
+                </Box>
+              )}
+
+              {/* Show existing video with VideoPlayer (only for video mimeType) */}
+              {!mediaFile &&
+                videosWithMetadata &&
+                videosWithMetadata.length > 0 && (
+                  <VideoPlayerContainer>
+                    <VideoPlayer
+                      videoRef={videoRef}
+                      poster={
+                        videosWithMetadata[0].metadata.videoImage
+                          ? ensureImageDataUrl(
+                              videosWithMetadata[0].metadata.videoImage
+                            )
+                          : undefined
+                      }
+                      qortalVideoResource={{
+                        name: videosWithMetadata[0].metadata.videoReference
+                          .name,
+                        service: videosWithMetadata[0].metadata.videoReference
+                          .service as Service,
+                        identifier:
+                          videosWithMetadata[0].metadata.videoReference
+                            .identifier,
+                      }}
+                      autoPlay={false}
+                      styling={{
+                        progressSlider: {
+                          thumbColor: 'white',
+                          railColor: '',
+                          trackColor: '#4285f4',
+                        },
+                      }}
+                      {...(videosWithMetadata[0].key &&
+                        videosWithMetadata[0].iv && {
+                          encryption: {
+                            encryptionType: 'streamed-v1',
+                            iv: videosWithMetadata[0].iv,
+                            key: videosWithMetadata[0].key,
+                            mimeType:
+                              videosWithMetadata[0].mimeType || 'video/mp4',
+                          },
+                        })}
+                    />
+                  </VideoPlayerContainer>
+                )}
+
+              {/* Show existing audio with AudioPlayerDisplay (only for audio mimeType) */}
+              {!mediaFile &&
+                audiosWithMetadata &&
+                audiosWithMetadata.length > 0 &&
+                audiosWithMetadata[0].metadata?.audioReference && (
+                  <Box sx={{ mb: 3 }}>
+                    <AudioPlayerDisplay
+                      articleTitle={title}
+                      audioMetadata={audiosWithMetadata[0].metadata}
+                      encryptionKey={audiosWithMetadata[0].key}
+                      encryptionIv={audiosWithMetadata[0].iv}
+                      mimeType={audiosWithMetadata[0].mimeType}
+                    />
+                  </Box>
+                )}
+            </>
+          )
+        }
+      />
 
       {/* Video Metadata Dialog */}
-      <VideoMetadataDialog
+      <LazyVideoMetadataDialog
         open={showMetadataDialog}
         onClose={handleCloseMetadataDialog}
         onSave={handleSaveMetadata}
